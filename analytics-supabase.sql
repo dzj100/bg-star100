@@ -213,20 +213,28 @@ revoke all on public.v_retention from anon, authenticated;
 -- 旧版口令表如已建过，一并清理
 drop function if exists public.analytics_set_dashboard_password(text);
 drop function if exists public.analytics_dashboard(text, int);
+drop function if exists public.analytics_dashboard(int);
 drop table if exists public.analytics_config;
 
-create or replace function public.analytics_dashboard(p_days int default 30)
+create or replace function public.analytics_dashboard(
+  p_days int default 30,
+  p_from date default null,
+  p_to   date default null
+)
 returns jsonb
 language plpgsql
 security definer
 set search_path = public, extensions, pg_temp
 as $$
 declare
+  v_today  date := (now() at time zone 'Asia/Shanghai')::date;
+  v_to     date := least(coalesce(p_to, v_today), v_today);
   v_days   int := greatest(1, least(coalesce(p_days, 30), 180));
-  v_since  date;
+  v_from   date;
   v_result jsonb;
 begin
-  v_since := (now() at time zone 'Asia/Shanghai')::date - (v_days - 1);
+  v_from := coalesce(p_from, v_to - (v_days - 1));
+  v_from := greatest(least(v_from, v_to), v_to - 179);
 
   with ev as (
     select
@@ -241,7 +249,7 @@ begin
         then (props->>'ms')::numeric
       end as ms
     from public.analytics_events
-    where (ts at time zone 'Asia/Shanghai')::date >= v_since
+    where (ts at time zone 'Asia/Shanghai')::date between v_from and v_to
   ),
   daily as (
     select
@@ -321,7 +329,7 @@ begin
            and d.day = f.first_day + 7
       )) as d7_visitors
     from first_seen f
-    where f.first_day >= v_since
+    where f.first_day between v_from and v_to
     group by f.first_day
     order by f.first_day desc
     limit 30
@@ -330,7 +338,7 @@ begin
     select
       count(distinct visitor_hash) as visitors,
       count(distinct visitor_hash) filter (where visitor_hash in (
-        select visitor_hash from first_seen where first_day >= v_since
+        select visitor_hash from first_seen where first_day between v_from and v_to
       )) as new_visitors,
       count(distinct session_id) as sessions,
       count(*) filter (where name = 'game_enter') as opens,
@@ -344,14 +352,16 @@ begin
     'switches', coalesce((select jsonb_agg(to_jsonb(s)) from switches s), '[]'::jsonb),
     'retention', coalesce((select jsonb_agg(to_jsonb(r) order by r.cohort_day) from retention r), '[]'::jsonb),
     'totals', (select to_jsonb(t) from totals t),
-    'range_days', v_days
+    'range_days', (v_to - v_from + 1),
+    'range_from', v_from,
+    'range_to', v_to
   ) into v_result;
 
   return v_result;
 end;
 $$;
 
-revoke all on function public.analytics_dashboard(int) from public;
-grant execute on function public.analytics_dashboard(int) to anon, authenticated;
+revoke all on function public.analytics_dashboard(int, date, date) from public;
+grant execute on function public.analytics_dashboard(int, date, date) to anon, authenticated;
 
 notify pgrst, 'reload schema';

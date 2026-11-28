@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#12121f">
+<title>狼人真言 · 联机版</title>
+<link rel="stylesheet" href="style-ol.css?v=20261128t">
+</head>
+<body>
+
+<div id="boot" class="boot">
+  <div class="spinner"></div>
+  <p>载入中…</p>
+</div>
+
+<div id="app" class="app hidden">
+
+  <!-- 视觉首页 -->
+  <section id="screenHome" class="screen home-screen">
+    <div class="home-scene" aria-hidden="true">
+      <div class="home-sky"></div>
+      <div class="home-stars"></div>
+      <div class="home-moon"></div>
+      <div class="home-haze"></div>
+
+      <svg class="home-forest far" viewBox="0 0 600 240" preserveAspectRatio="none">
+        <defs>
+          <path id="pineFar" d="M0 0 L-17 56 L-8 56 L-22 98 L-10 98 L-26 140 L26 140 L10 98 L22 98 L8 56 L17 56 Z"/>
+          <linearGradient id="forestFar" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#173c5c"/>
+            <stop offset="1" stop-color="#0a1b2d"/>
+          </linearGradient>
+        </defs>
+        <g fill="url(#forestFar)">
+          <use href="#pineFar" transform="translate(-17 140.6) scale(0.71)"/>
+          <use href="#pineFar" transform="translate(8 111.2) scale(0.92)"/>
+          <use href="#pineFar" transform="translate(35 130.8) scale(0.78)"/>
+          <use href="#pineFar" transform="translate(62 115.4) scale(0.89)"/>
+          <use href="#pineFar" transform="translate(80 111.2) scale(0.92)"/>
+          <use href="#pineFar" transform="translate(106 144.8) scale(0.68)"/>
+          <use href="#pineFar" transform="translate(140 150.4) scale(0.64)"/>
+          <use href="#pineFar" transform="translate(159 151.8) scale(0.63)"/>
+          <use href="#pineFar" transform="translate(181 125.2) scale(0.82)"/>
+          <use href="#pineFar" transform="translate(215 119.6) scale(0.86)"/>
+          <use href="#pineFar" transform="translate(239 150.4) scale(0.64)"/>
+          <use href="#pineFar" transform="translate(263 132.2) scale(0.77)"/>
+          <use href="#pineFar" transform="translate(284 115.4) scale(0.89)"/>
+          <use href="#pineFar" transform="translate(308 119.6) scale(0.86)"/>
+          <use href="#pineFar" transform="translate(335 151.8) scale(0.63)"/>
+          <use href="#pineFar" transform="translate(366 122.4) scale(0.84)"/>
+          <use href="#pineFar" transform="translate(393 118.2) scale(0.87)"/>
+          <use href="#pineFar" transform="translate(418 122.4) scale(0.84)"/>
+          <use href="#pineFar" transform="translate(435 139.2) scale(0.72)"/>
+          <use href="#pineFar" transform="translate(462 125.2) scale(0.82)"/>
+          <use href="#pineFar" transform="translate(490 140.6) scale(0.71)"/>
+          <use href="#pineFar" transform="translate(519 140.6) scale(0.71)"/>
+          <use href="#pineFar" transform="translate(545 129.4) scale(0.79)"/>
+          <use href="#pineFar" transform="translate(564 133.6) scale(0.76)"/>
+          <use href="#pineFar" transform="translate(593 136.4) scale(0.74)"/>
+          <use href="#pineFar" transform="translate(616 118.2) scale(0.87)"/>
+        </g>
+      </svg>
+
+      <svg class="home-forest near" viewBox="0 0 600 240" preserveAspectRatio="none">
+        <defs>
+          <path id="pineNear" d="M0 0 L-17 56 L-8 56 L-22 98 L-10 98 L-26 140 L26 140 L10 98 L22 98 L8 56 L17 56 Z"/>
+          <linearGradient id="forestNear" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#0b1d30"/>
+            <stop offset="1" stop-color="#040a13"/>
+          </linearGradient>
+        </defs>
+        <g fill="url(#forestNear)">
+          <use href="#pineNear" transform="translate(-21 76.2) scale(1.17)"/>
+          <use href="#pineNear" transform="translate(10 87.4) scale(1.09)"/>
+          <use href="#pineNear" transform="translate(46 60.8) scale(1.28)"/>
+          <use href="#pineNear" transform="translate(74 59.4) scale(1.29)"/>
+          <use href="#pineNear" transform="translate(114 80.4) scale(1.14)"/>
+          <use href="#pineNear" transform="translate(149 67.8) scale(1.23)"/>
+          <use href="#pineNear" transform="translate(178 81.8) scale(1.13)"/>
+          <use href="#pineNear" transform="translate(213 76.2) scale(1.17)"/>
+          <use href="#pineNear" transform="translate(253 90.2) scale(1.07)"/>
+          <use href="#pineNear" transform="translate(283 59.4) scale(1.29)"/>
+          <use href="#pineNear" transform="translate(317 81.8) scale(1.13)"/>
+          <use href="#pineNear" transform="translate(349 60.8) scale(1.28)"/>
+          <use href="#pineNear" transform="translate(384 87.4) scale(1.09)"/>
+          <use href="#pineNear" transform="translate(416 95.8) scale(1.03)"/>
+          <use href="#pineNear" transform="translate(452 55.2) scale(1.32)"/>
+          <use href="#pineNear" transform="translate(484 79.0) scale(1.15)"/>
+          <use href="#pineNear" transform="translate(521 83.2) scale(1.12)"/>
+          <use href="#pineNear" transform="translate(555 100.0) scale(1.00)"/>
+          <use href="#pineNear" transform="translate(589 91.6) scale(1.06)"/>
+          <use href="#pineNear" transform="translate(629 73.4) scale(1.19)"/>
+        </g>
+      </svg>
+
+      <div class="home-ground"></div>
+      <div class="home-fog"></div>
+
+      <div class="home-eyes" aria-hidden="true">
+        <span class="eye-pair pair-far"><i></i><i></i></span>
+        <span class="eye-pair pair-near"><i></i><i></i></span>
+      </div>
+
+      <div class="home-fireflies">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+    </div>
+
+    <div class="home-content">
+      <p class="home-kicker"><span>✦</span> 欢乐猜词 · 4~10 人 <span>✦</span></p>
+      <h1 class="home-title">狼人真言</h1>
+      <p class="home-en">WEREWORDS</p>
+      <p class="home-sub">月光洒落松林，狼影藏在雾中。<br>找出魔法咒语抵御狼人。</p>
+
+      <div class="home-actions">
+        <button type="button" class="btn btn-primary home-btn home-btn-online" id="btnGoOnline">联机模式</button>
+        <button type="button" class="btn btn-secondary home-btn home-btn-rules" id="btnRulesHome">规则</button>
+      </div>
+      <p class="home-tip">创建房间，或输入 4 位房间号加入</p>
+      <p class="home-foot">@imStar100</p>
+    </div>
+  </section>
+
+  <!-- 联机设置 -->
+  <section id="screenLanding" class="screen">
+    <div class="landing-top">
+      <div class="landing-brand">
+        <button type="button" class="btn btn-icon btn-ghost" id="btnHomeBack" aria-label="返回首页">←</button>
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">🐺</span>
+          <div>
+            <h1>狼人真言</h1>
+            <p>联机版 · 发牌助手</p>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-icon btn-ghost" id="btnRulesLanding" aria-label="规则">📖</button>
+    </div>
+
+    <div class="card landing-card">
+      <p class="kicker">4~10 人 · 实时联机</p>
+
+      <label class="field">
+        <span>你的昵称</span>
+        <input id="inputName" maxlength="12" autocomplete="nickname" placeholder="输入昵称">
+      </label>
+
+      <button type="button" class="btn btn-primary btn-block" id="btnCreateRoom">创建房间</button>
+
+      <div class="join-row">
+        <input id="inputJoinCode" class="code-input" inputmode="numeric" maxlength="4" placeholder="4位房间号" aria-label="房间号">
+        <button type="button" class="btn btn-secondary" id="btnJoinRoom">加入</button>
+      </div>
+
+      <p id="landingHint" class="hint"></p>
+
+      <button type="button" class="btn btn-ghost btn-block hidden" id="btnResume">继续上局</button>
+
+      <a href="index.html" class="link">← 单机发牌助手</a>
+    </div>
+
+    <div class="landing-foot">
+      <p class="credit">@imStar100</p>
+    </div>
+  </section>
+
+  <!-- 等候室 -->
+  <section id="screenRoom" class="screen">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="phase-chip">等候室</span>
+        <button type="button" class="room-code-btn" id="btnCopyRoom" title="复制房间号">房间 <b id="roomCode">----</b></button>
+      </div>
+      <button type="button" class="btn btn-icon btn-ghost" id="btnLeaveRoom">离开</button>
+    </header>
+
+    <div class="card room-card">
+      <div class="room-head">
+        <div>
+          <p class="muted">把房间号发给朋友</p>
+          <div class="room-code-big" id="roomCodeBig">----</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnCopyRoom2">复制</button>
+      </div>
+
+      <div id="roomSeats" class="seat-grid"></div>
+      <p id="roomHint" class="hint"></p>
+
+      <button type="button" class="btn btn-primary btn-block" id="btnStartGame">开始游戏</button>
+      <button type="button" class="btn btn-ghost btn-block btn-sm" id="btnRulesRoom">查看规则</button>
+    </div>
+
+    <div class="card room-tips">
+      <p>4~10 人 · 至少 4 人开局</p>
+      <p>刷新 / 锁屏后可回到本页继续</p>
+    </div>
+  </section>
+
+  <!-- 对局 -->
+  <section id="screenGame" class="screen">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="room-code-btn" id="btnCopyRoomGame" title="复制房间号">房间 <b id="gameRoomCode">----</b></button>
+        <span id="phaseBadge" class="phase-chip">发牌</span>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-icon btn-ghost" id="btnRulesGame" aria-label="规则">📖</button>
+        <button type="button" class="btn btn-icon btn-ghost" id="btnLeaveGame">离开</button>
+      </div>
+    </header>
+
+    <div class="game-status card">
+      <div class="status-left">
+        <span id="mySeatBadge" class="badge"></span>
+        <span id="mayorBadge" class="badge badge-mayor hidden">村长</span>
+      </div>
+      <div id="timerBadge" class="timer-badge hidden">04:00</div>
+    </div>
+
+    <div id="gameBody" class="game-body"></div>
+    <div id="playerStrip" class="player-strip"></div>
+  </section>
+
+</div>
+
+<div id="modalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+  <div id="modalCard" class="modal-card"></div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="netBanner" class="net-banner hidden">网络连接中…</div>
+
+<script src="supabase.min.js?v=20260101"></script>
+<script src="words.js?v=20261129a"></script>
+<script src="net.js?v=20261128b"></script>
+<script src="game.js?v=20261128b"></script>
+<script src="online.js?v=20261129c"></script>
+<script src="../track.js?v=20261111" data-mode="online"></script>
+</body>
+</html>
