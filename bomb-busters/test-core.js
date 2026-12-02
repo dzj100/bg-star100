@@ -756,6 +756,10 @@ await t('#10 自由剪线资格：>2 人不能连续剪线；2 人可连续；�
   const b = C('blue', 6);
   use(g, sc(3, [[[]], [[b]], [[b]]], { freeCut: true }));
   assert(!g._freeCutEligible(0), '手牌已全部公开的玩家不可剪');
+
+  use(g, sc(3, [[[]], [[b]], [[]]], { freeCut: true, lastCutterSeat: 1 }));
+  assert(g._freeCutEligible(1), '其他人已无手牌时，上一位剪线者可继续剪线');
+  assert(!g._freeCutEligible(0) && !g._freeCutEligible(2), '空手玩家仍不可剪');
 });
 
 await t('#10 自由剪线结算：记录上一位剪线者并回到无人锁定态', () => {

@@ -1030,7 +1030,9 @@ function _playerRowHTML(seat) {
   if (!p) return '';
   const isCur = S.phase === 'play' && !S.result && seat === _actorSeat();
   const noMark = (S.noMarkSeats || []).indexOf(seat) >= 0;
-  const lastCut = S.freeCut && S.phase === 'play' && S.lastCutterSeat === seat;
+  // 其他人已无手牌时不再展示「刚剪线」限制（唯一持牌者可以继续剪）
+  const lastCut = S.freeCut && S.phase === 'play' && S.lastCutterSeat === seat
+    && !(S.pCount > 2 && !_freeCutEligible(seat));
   const color = PLAYER_COLORS[seat % PLAYER_COLORS.length];
   const shares = (p.shares || []).map((share, si) =>
     `<div class="cards" data-share="${si}">${share.map((c, i) => _enemyCardHTML(c, share, i, seat, si)).join('')}</div>`).join('');

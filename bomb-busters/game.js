@@ -614,12 +614,20 @@ function _canAct() {
   return isActor();
 }
 
-/** #10 自由剪线：本座是否还能发起剪线（>2 人时不能连续两次） */
+/** #10 自由剪线：本座是否还能发起剪线（>2 人时不能连续两次；若其他人都已无手牌则解除限制） */
 function _freeCutEligible(seat) {
   if (!S || !S.players || !S.players[seat]) return false;
   if (hiddenCards(seat).length === 0) return false;
-  if (S.pCount > 2 && S.lastCutterSeat === seat) return false;
+  if (S.pCount > 2 && S.lastCutterSeat === seat && _otherHiddenExists(seat)) return false;
   return true;
+}
+
+/** 除 seat 外是否还有人持有未公开手牌（都没有时，唯一持牌者可连续剪线） */
+function _otherHiddenExists(seat) {
+  for (let s = 0; s < S.pCount; s++) {
+    if (s !== seat && hiddenCards(s).length > 0) return true;
+  }
+  return false;
 }
 
 /** 当前本设备要代表的操作座位（自由剪线时取自己；单机由座位上选择器指定） */
@@ -940,7 +948,7 @@ function dealGame(names, missionId) {
     addLog(`⏳ 倒计时 ${timeLimitSec / 60} 分钟开始！未在倒计时内公开全部导线即失败`, 'warn');
   }
   if (setup.freeCut) {
-    addLog('🔓 自由剪线：任意玩家可行动；须等待上一位剪线完成，>2 人时不能连续剪线', 'warn');
+    addLog('🔓 自由剪线：任意玩家可行动；须等待上一位剪线完成，>2 人时不能连续剪线（仅剩一人有牌时除外）', 'warn');
   }
   if (setup.equipLocks) {
     addLog(`🔒 本关道具额外上锁：${equipment.map(e =>
@@ -2646,7 +2654,7 @@ function waitingExtrasHTML() {
       ${mission.orderCount ? `<div class="we-line">本关追加：开场公开 ${mission.orderCount} 个蓝线数字的剪线顺序；前一个数字公开 ≥${mission.orderNeed || 2} 根后才能公开下一个${(mission.orderNeed || 2) > 2 ? '（4/4 全部公开）' : ''}，违者立即爆炸</div>` : ''}
       ${mission.liar ? '<div class="we-line">本关追加：队长成为「匹诺曹」，不能自行标记、不能使用双重探测器或任何道具；系统在其手牌放置 2 个错误信息标记</div>' : ''}
       ${mission.bat ? '<div class="we-line">本关追加：没有开局信息标记；每回合开始自动揭示数字 N 并同步触发【通用雷达】，当前玩家指定 1 名持有未公开蓝色 N 的玩家（可为自己）执行本回合行动，行动者只能剪 N；结算后从当前玩家下一位继续。仅红手则不揭示、只公开红线</div>' : ''}
-      ${mission.freeCut ? `<div class="we-line">本关追加：发牌即开始 ${Math.round((mission.timerSec || 0) / 60)} 分钟倒计时（2 人局 ${Math.round((mission.timerSecTwo || mission.timerSec || 0) / 60)} 分钟），超时失败；自由剪线（须等待上一位完成，3 人及以上不能连续剪线）</div>` : ''}
+      ${mission.freeCut ? `<div class="we-line">本关追加：发牌即开始 ${Math.round((mission.timerSec || 0) / 60)} 分钟倒计时（2 人局 ${Math.round((mission.timerSecTwo || mission.timerSec || 0) / 60)} 分钟），超时失败；自由剪线（须等待上一位完成，3 人及以上不能连续剪线；仅剩一人有牌时除外）</div>` : ''}
       ${mission.timerSec && !mission.freeCut ? `<div class="we-line">本关追加：发牌即开始 ${Math.round((mission.timerSec || 0) / 60)} 分钟倒计时，超时仍未公开全部导线即失败</div>` : ''}
       ${mission.wolf ? '<div class="we-line">本关追加：每份手牌随机 1 张被标记【X】并固定在最右侧；所有道具不能以【X】标记的导线为目标；剪线与标记落标不受限制</div>' : ''}
       ${mission.parity ? '<div class="we-line">本关追加：所有信息标记（开局标记、剪线失误等）只显示【奇】/【偶】</div>' : ''}
