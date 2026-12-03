@@ -53,6 +53,9 @@
   let allReadySince = 0;
   let allVotedSince = 0;
   let lastAutoAt = 0;
+  let pendingReady = false;
+  let pendingWordConfirm = null;
+  let pendingVote = null;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
@@ -417,6 +420,9 @@
     allVotedSince = 0;
     lastAutoAt = 0;
     lastSessionSave = 0;
+    pendingReady = false;
+    pendingWordConfirm = null;
+    pendingVote = null;
     saveSession();
     hideBoot();
     renderAll(true);
@@ -584,6 +590,9 @@
     allReadySince = 0;
     allVotedSince = 0;
     lastAutoAt = 0;
+    pendingReady = false;
+    pendingWordConfirm = null;
+    pendingVote = null;
   }
 
   function checkSeatPresence() {
@@ -993,9 +1002,10 @@
         });
         html += '</div>';
         var pickLeft = selectedWord ? Math.max(0, Math.ceil((selectedAt + PICK_CONFIRM_MS - Date.now()) / 1000)) : 0;
+        var confirmPending = !!(pendingWordConfirm && selectedWord && pendingWordConfirm === selectedWord);
         html += '<button type="button" class="btn btn-primary btn-block" id="btnConfirmWord"' +
-          ((!selectedWord || pickLeft > 0) ? ' disabled' : '') + '>' +
-          (selectedWord ? (pickLeft > 0 ? '确认咒语（' + pickLeft + '）' : '确认咒语') : '先选一个词') +
+          ((!selectedWord || pickLeft > 0 || confirmPending) ? ' disabled' : '') + '>' +
+          (confirmPending ? '提交中…' : selectedWord ? (pickLeft > 0 ? '确认咒语（' + pickLeft + '）' : '确认咒语') : '先选一个词') +
           '</button>' +
           '<p class="hint">选定后请确认；确认后咒语会发给先知和狼人。</p>' +
           '</div>';
@@ -1020,7 +1030,7 @@
     }
 
     var info = readyInfo();
-    var isReady = !!(game.ready && game.ready[mySeat]);
+    var isReady = !!(game.ready && game.ready[mySeat]) || pendingReady;
     var unlockLeft = info.can ? Math.max(0, Math.ceil((info.at - Date.now()) / 1000)) : 0;
     var readyLabel;
     if (isReady) readyLabel = '已确认，等待其他人';
@@ -1032,7 +1042,7 @@
     var active = activeSeats();
     var readyCount = 0;
     active.forEach(function (seat) {
-      if (game.ready && game.ready[seat]) readyCount++;
+      if ((game.ready && game.ready[seat]) || (pendingReady && Number(seat) === Number(mySeat))) readyCount++;
     });
     var pct = active.length ? Math.round(readyCount * 100 / active.length) : 0;
     html += '<div class="card ready-panel">' +
@@ -1041,7 +1051,7 @@
       '<span>' + readyCount + '/' + active.length + '</span></div>' +
       '<button type="button" class="btn btn-primary btn-block" id="btnReady"' +
       (readyDisabled ? ' disabled' : '') + '>' + esc(readyLabel) + '</button>' +
-      (role === '村民' && !isMayor ? '<p class="hint">村民无需等待咒语，确认后即可等待开始。</p>' : '') +
+      (role === '村民' && !isMayor ? '<p class="hint">村民无需查看咒语，等村长选好词后即可确认。</p>' : '') +
       '</div>';
 
     if (isHost) {
@@ -1080,8 +1090,8 @@
       if (!game.word) return { can: false, at: 0, reason: '请先选择咒语' };
       return { can: true, at: wordSeenAt ? wordSeenAt + READY_READ_MS : 0, reason: '' };
     }
-    if (role === '村民') return { can: true, at: 0, reason: '' };
     if (!game.word) return { can: false, at: 0, reason: '等待村长选词' };
+    if (role === '村民') return { can: true, at: 0, reason: '' };
     return { can: true, at: wordSeenAt ? wordSeenAt + READY_READ_MS : 0, reason: '' };
   }
 
@@ -1132,9 +1142,8 @@
       if (left) badges.push('<span class="badge">已离开</span>');
       var mark = '';
       if (!left && game.phase === 'deal') {
-        mark = (game.ready && game.ready[seat])
-          ? '<span class="mark">✓</span>'
-          : '<span class="mark wait">○</span>';
+        var seatReady = !!(game.ready && game.ready[seat]) || (pendingReady && seat === Number(mySeat));
+        mark = seatReady ? '<span class="mark">✓</span>' : '<span class="mark wait">○</span>';
       }
       html += '<span class="player-pill' + (isMe ? ' is-me' : '') + (left ? ' is-left' : '') + '">' +
         mark + '<span class="who">' + esc(p.name) + '</span>' + badges.join('') + '</span>';
@@ -1152,24 +1161,34 @@
       '</div>';
 
     html += '<div class="word-box is-hidden"><div class="word-label">魔法咒语</div>' +
-      '<div class="word-placeholder">' + (wordVisible ? '咒语已隐藏，点击上方按钮查看' : '咒语保密中，结算时公开') + '</div></div>';
+      '<div class="word-placeholder">' + (wordVisible ? '咒语已隐藏，点击上方按钮查看' : '咒语保密中，投票开始时公开') + '</div></div>';
 
     html += '<div class="card">' +
       '<p class="hint">通过提问缩小范围。先知和狼人都知道咒语，注意谁在带节奏。</p></div>';
 
-    if (isHost) {
+    if (isHost || isMayor) {
       html += '<div class="card host-panel">' +
-        '<div class="panel-title"><span>房主宣布</span><span class="sub">人工判定</span></div>' +
+        '<div class="panel-title"><span>' + (isMayor ? '村长宣布' : '房主宣布') + '</span><span class="sub">人工判定</span></div>' +
         '<div class="action-row">' +
         '<button type="button" class="btn btn-green" id="btnGuessCorrect">已猜对</button>' +
         '<button type="button" class="btn btn-danger" id="btnDeclareFail">提前判负</button>' +
         '</div>' +
-        '<p class="hint">时间到自动进入“找狼人”投票。房主锁屏时，其他玩家会在宽限期后兜底推进。</p>' +
+        '<p class="hint">猜中咒语点“已猜对”，进入“狼人找先知”投票；未猜中点“提前判负”或超时，进入“村民找狼人”投票。</p>' +
         '</div>';
     } else {
-      html += '<p class="hint">等待房主宣布结果，或时间到自动进入投票。</p>';
+      html += '<p class="hint">等待房主或村长宣布结果，或时间到自动进入投票。</p>';
     }
     return html;
+  }
+
+  function effectiveVote() {
+    if (!game || !game.vote) return { vote: null, target: null, pending: false };
+    var serverVote = (game.vote.votes && game.vote.votes[mySeat]) || null;
+    var opt = pendingVote;
+    if (opt && (opt.kind !== game.vote.kind || opt.startedAt !== game.vote.startedAt)) opt = null;
+    var useOpt = !!opt && (!serverVote || Number(serverVote.at || 0) < opt.at);
+    var chosen = useOpt ? { target: opt.target, at: opt.at } : serverVote;
+    return { vote: chosen, target: chosen && chosen.target != null ? Number(chosen.target) : null, pending: useOpt };
   }
 
   function voteHTML() {
@@ -1180,8 +1199,9 @@
     var iCanVote = eligible.indexOf(Number(mySeat)) >= 0;
     var targets = iCanVote && window.WWG ? WWG.targetableSeats(game, mySeat, active, kind) : [];
     var tally = window.WWG ? WWG.tallyVotes(game, active, kind) : { eligible: eligible, votedCount: 0, counts: {}, topSeats: [] };
-    var rawVote = (game.vote.votes && game.vote.votes[mySeat]) ? game.vote.votes[mySeat] : null;
-    var myTarget = (rawVote && rawVote.target != null) ? Number(rawVote.target) : null;
+    var ev = effectiveVote();
+    var rawVote = ev.vote;
+    var myTarget = ev.target;
     var targetStale = myTarget !== null && targets.indexOf(myTarget) < 0;
     if (targetStale) myTarget = null;
     var hasMyVote = !!(rawVote && !targetStale);
@@ -1217,7 +1237,7 @@
 
     if (iCanVote) {
       html += '<div class="card">' +
-        '<div class="panel-title"><span>选择你的投票</span><span class="sub">匿名 · 可改票</span></div>';
+        '<div class="panel-title"><span>选择你的投票</span><span class="sub">可改票 · 结算公开</span></div>';
       if (!targets.length) {
         html += '<p class="hint">没有可投目标。</p>';
       } else {
@@ -1237,7 +1257,7 @@
       if (hasMyVote) {
         html += '<p class="hint">你已投给 <b>' + esc(nameOf(myTarget)) + '</b>，截止前可改票。</p>';
       } else {
-        html += '<p class="hint">投票匿名，只公开最高票，不公开谁投了谁。</p>';
+        html += '<p class="hint">投票过程中不显示其他人投给谁；结算复盘会公开每位投票人的选择。</p>';
       }
       if (deadlinePassed) html += '<p class="hint">投票已截止，等待结算…</p>';
       html += '<div class="vote-progress"><span>已投</span>' +
@@ -1269,6 +1289,43 @@
     if (r.reason === 'no-votes') return '无人投票，狼人获胜。';
     if (r.reason === 'abort') return '本局中止。';
     return '';
+  }
+
+  function validVoteEntries() {
+    if (!game || !game.vote || !window.WWG) return [];
+    var kind = game.vote.kind;
+    var active = activeSeats();
+    var votes = game.vote.votes || {};
+    var deadline = Number(game.vote.deadline);
+    var out = [];
+    Object.keys(votes).forEach(function (k) {
+      var voter = Number(k);
+      var v = votes[k];
+      if (!v || v.target == null) return;
+      var target = Number(v.target);
+      var at = Number(v.at);
+      if (Number.isFinite(deadline) && (!Number.isFinite(at) || at > deadline)) return;
+      if (WWG.eligibleSeats(game, active, kind).indexOf(voter) < 0) return;
+      if (WWG.targetableSeats(game, voter, active, kind).indexOf(target) < 0) return;
+      out.push({ voter: voter, target: target });
+    });
+    return out;
+  }
+
+  function votersByTarget() {
+    var map = {};
+    validVoteEntries().forEach(function (e) {
+      (map[e.target] = map[e.target] || []).push(e.voter);
+    });
+    return map;
+  }
+
+  function voterChipsHtml(voters) {
+    if (!voters || !voters.length) return '';
+    var chips = voters.map(function (seat) {
+      return '<span class="voter-chip">' + esc(nameOf(seat)) + '</span>';
+    }).join('');
+    return '<div class="tally-voters"><span class="voter-label">投票人</span>' + chips + '</div>';
   }
 
   function resultHTML() {
@@ -1304,8 +1361,9 @@
 
     var counts = r.counts || {};
     var keys = Object.keys(counts);
+    var votersMap = votersByTarget();
     html += '<div class="card"><div class="panel-title"><span>投票统计</span>' +
-      '<span class="sub">匿名</span></div>';
+      '<span class="sub">结算公开</span></div>';
     if (!keys.length) {
       html += '<p class="hint">本局无人投票。</p>';
     } else {
@@ -1315,14 +1373,18 @@
       }).forEach(function (seat) {
         var isTop = top.indexOf(seat) >= 0;
         html += '<div class="tally-row' + (isTop ? ' is-top' : '') + '">' +
-          '<span>' + esc(nameOf(seat)) + '</span>' +
-          '<span>' + (Number(counts[seat]) || 0) + ' 票' + (isTop ? ' · 最高票' : '') + '</span>' +
+          '<div class="tally-main"><span>' + esc(nameOf(seat)) + '</span>' +
+          '<span>' + (Number(counts[seat]) || 0) + ' 票' + (isTop ? ' · 最高票' : '') + '</span></div>' +
+          voterChipsHtml(votersMap[seat]) +
           '</div>';
       });
     }
     html += '</div>';
 
-    html += '<button type="button" class="btn btn-ghost btn-block" id="btnReview">完整复盘</button>';
+    html += '<div class="card review-cta">' +
+      '<p class="review-cta-text">想知道每个人的身份、谁把票投给了谁？</p>' +
+      '<button type="button" class="btn btn-secondary btn-block btn-review" id="btnReview">查看完整复盘</button>' +
+      '</div>';
 
     if (isHost) {
       var enough = activeSeats().length >= MIN_PLAYERS;
@@ -1374,7 +1436,7 @@
       var readyBtn = $('#btnReady');
       if (readyBtn) {
         var info = readyInfo();
-        var isReady = !!(game.ready && game.ready[mySeat]);
+        var isReady = !!(game.ready && game.ready[mySeat]) || pendingReady;
         var left = info.can ? Math.max(0, Math.ceil((info.at - now) / 1000)) : 0;
         readyBtn.disabled = isReady || !info.can || left > 0;
         if (isReady) readyBtn.textContent = '已确认，等待其他人';
@@ -1384,7 +1446,11 @@
       }
       var confirmBtn = $('#btnConfirmWord');
       if (confirmBtn) {
-        if (!selectedWord) {
+        var confirmPending = !!(pendingWordConfirm && selectedWord && pendingWordConfirm === selectedWord);
+        if (confirmPending) {
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = '提交中…';
+        } else if (!selectedWord) {
           confirmBtn.disabled = true;
           confirmBtn.textContent = '先选一个词';
         } else {
@@ -1550,35 +1616,40 @@
       toast('再看一眼身份和咒语');
       return;
     }
-    await commit(function (s, row) {
+    pendingReady = true;
+    renderAll(true);
+    var ok = await commit(function (s, row) {
       if (s.phase !== 'deal') return false;
       var active = activeFromRow(row);
       if (active.indexOf(Number(mySeat)) < 0) return false;
       var role = WWG.roleOf(s, mySeat);
       if (!role) return false;
-      if (Number(s.mayorSeat) === Number(mySeat)) {
-        if (!s.word) return false;
-      } else if (role !== '村民') {
-        if (!s.word || !WWG.canSeeWord(s, mySeat)) return false;
-      }
+      if (!s.word) return false;
+      if (Number(s.mayorSeat) !== Number(mySeat) && role !== '村民' && !WWG.canSeeWord(s, mySeat)) return false;
       s.ready = s.ready || {};
       s.ready[mySeat] = true;
       return true;
     });
+    pendingReady = false;
+    if (!ok) renderAll(true);
   }
 
   async function chooseWordAction(word) {
     if (!game || Number(game.mayorSeat) !== Number(mySeat)) return;
+    pendingWordConfirm = word;
+    renderAll(true);
     var ok = await commit(function (s, row) {
       if (s.phase !== 'deal') return false;
       return WWG.chooseWord(s, mySeat, word, Date.now());
     });
+    pendingWordConfirm = null;
     if (ok) {
       selectedWord = null;
       selectedAt = 0;
     } else {
       toast('选词失败，可能已进入下一阶段');
     }
+    renderAll(true);
   }
 
   async function forceStartDiscussion() {
@@ -1603,7 +1674,7 @@
   }
 
   async function declareGuess(correct) {
-    if (!isHost) return;
+    if (!isHost && !(game && Number(game.mayorSeat) === Number(mySeat))) return;
     var ok = await commit(function (s, row) {
       if (s.phase !== 'discussion' || !s.word) return false;
       return WWG.enterVote(s, correct ? 'seer' : 'wolf', Date.now());
@@ -1617,6 +1688,14 @@
       toast('投票已截止');
       return;
     }
+    var myPending = {
+      kind: game.vote.kind,
+      startedAt: game.vote.startedAt,
+      target: Number(target),
+      at: Date.now()
+    };
+    pendingVote = myPending;
+    renderAll(true);
     var ok = await commit(function (s, row) {
       if (s.phase !== 'voteSeer' && s.phase !== 'voteWolf') return false;
       if (!s.vote) return false;
@@ -1629,6 +1708,10 @@
       s.vote.votes[mySeat] = { target: Number(target), at: t };
       return true;
     });
+    if (pendingVote === myPending) {
+      pendingVote = null;
+      renderAll(true);
+    }
     if (!ok) toast('投票未提交，可能已截止');
   }
 
@@ -1705,24 +1788,61 @@
     closeRoom('已离开房间');
   }
 
+  function legacyCopy(text) {
+    var ok = false;
+    var ta = document.createElement('textarea');
+    try {
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.left = '0';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    } finally {
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+    }
+    return ok;
+  }
+
+  function showCopyFallback(text) {
+    openModal('复制房间号',
+      '<p>浏览器拦截了自动复制，请长按选中下面的房间号手动复制：</p>' +
+      '<div class="copy-code"><input id="copyCodeInput" value="' + esc(text) + '" readonly></div>',
+      [{ label: '知道了', kind: 'btn-primary', onClick: closeModal }],
+      { onDismiss: closeModal });
+    var input = $('#copyCodeInput');
+    if (input) {
+      setTimeout(function () {
+        try { input.focus(); input.select(); } catch (e) {}
+      }, 50);
+    }
+  }
+
   async function copyRoom() {
     if (!roomCode) return;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(roomCode);
-      } else {
-        var ta = document.createElement('textarea');
-        ta.value = roomCode;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
+    var text = roomCode;
+    var copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (e) {
+        copied = false;
       }
-      toast('房间号已复制：' + roomCode);
-    } catch (e) {
-      toast('复制失败，请手动记下：' + roomCode);
+    }
+    if (!copied) copied = legacyCopy(text);
+    if (copied) {
+      toast('房间号已复制：' + text);
+    } else {
+      showCopyFallback(text);
     }
   }
 
@@ -1806,13 +1926,13 @@
       '<tbody>' + rows + '</tbody></table>' +
       '<p>每局随机一位玩家担任<b>村长</b>（不额外增加身份牌）。村长也拥有上表中的一种身份，但具体身份隐藏；大家只知道谁是村长。</p>' +
       '<h3>流程</h3>' +
-      '<p>1. 房主开局，随机村长；2. 村长从 5 个词中选 1 个；3. 所有人查看自己的身份（村长、先知、狼人可见咒语）；4. 4 分钟讨论；5. 房主宣布“已猜对”或“提前判负”，超时自动判负。</p>' +
+      '<p>1. 房主开局，随机村长；2. 村长从 5 个词中选 1 个；3. 所有人查看自己的身份（村长、先知、狼人可见咒语）；4. 4 分钟讨论；5. 村长或房主宣布“已猜对”、房主“提前判负”，超时自动判负。进入投票时，本局咒语会向所有人公开。</p>' +
       '<h3>猜对后的投票：狼人找先知</h3>' +
       '<p>公开所有狼人。每位狼人选 1 名非狼人；最高票（并列全算）中包含先知则狼人胜，否则好人胜。</p>' +
       '<h3>失败 / 超时后的投票：村民找狼人</h3>' +
       '<p>所有身份保持隐藏。除狼人外，每位玩家各投 1 名其他玩家；最高票（并列全算）玩家公开身份。只要其中有狼人，好人胜；否则狼人胜。无人投票则狼人胜。</p>' +
       '<h3>投票规则</h3>' +
-      '<p>匿名投票，30 秒内可改票；只公开最高票，不公开谁投了谁。全部有效票投完后会短暂等待再结算。</p>' +
+      '<p>30 秒内可改票，投票过程中不显示票型；结算复盘会公开每位投票人的选择。全部有效票投完后会短暂等待再结算。</p>' +
       '<h3>结算公开</h3>' +
       '<p>结算只公开判定所需的身份；“完整复盘”会公开所有人的身份。</p>';
   }
@@ -1866,14 +1986,16 @@
     html += '</div>';
     if (r && r.counts && Object.keys(r.counts).length) {
       var top = (r.topSeats || []).map(Number);
+      var votersMap = votersByTarget();
       html += '<h3>投票统计</h3><div class="tally-list">';
       Object.keys(r.counts).map(Number).sort(function (a, b) {
         return (Number(r.counts[b]) - Number(r.counts[a])) || (a - b);
       }).forEach(function (seat) {
         var isTop = top.indexOf(seat) >= 0;
         html += '<div class="tally-row' + (isTop ? ' is-top' : '') + '">' +
-          '<span>' + esc(nameOf(seat)) + '</span>' +
-          '<span>' + (Number(r.counts[seat]) || 0) + ' 票' + (isTop ? ' · 最高票' : '') + '</span>' +
+          '<div class="tally-main"><span>' + esc(nameOf(seat)) + '</span>' +
+          '<span>' + (Number(r.counts[seat]) || 0) + ' 票' + (isTop ? ' · 最高票' : '') + '</span></div>' +
+          voterChipsHtml(votersMap[seat]) +
           '</div>';
       });
       html += '</div>';
@@ -1909,9 +2031,7 @@
     var confirmBtn = $('#btnConfirmWord');
     if (confirmBtn) {
       confirmBtn.addEventListener('click', function () {
-        if (!selectedWord) return;
-        confirmBtn.disabled = true;
-        confirmBtn.textContent = '提交中…';
+        if (!selectedWord || pendingWordConfirm) return;
         chooseWordAction(selectedWord);
       });
     }
@@ -1919,8 +2039,7 @@
     var readyBtn = $('#btnReady');
     if (readyBtn) {
       readyBtn.addEventListener('click', function () {
-        readyBtn.disabled = true;
-        readyBtn.textContent = '确认中…';
+        if (pendingReady || readyBtn.disabled) return;
         markReady();
       });
     }
@@ -1970,8 +2089,8 @@
         btn.addEventListener('click', function () {
           var target = Number(btn.getAttribute('data-target'));
           if (!Number.isInteger(target)) return;
-          var mine = game && game.vote && game.vote.votes ? game.vote.votes[mySeat] : null;
-          if (mine && Number(mine.target) === target) return;
+          var ev = effectiveVote();
+          if (ev.target === target) return;
           castVote(target);
         });
       })(targetBtns[j]);

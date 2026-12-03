@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#12121f">
 <title>狼人真言 · 联机版</title>
-<link rel="stylesheet" href="style-ol.css?v=20261128t">
+<link rel="stylesheet" href="style-ol.css?v=20261203b">
 </head>
 <body>
 
@@ -172,7 +172,7 @@
         <span class="phase-chip">等候室</span>
         <button type="button" class="room-code-btn" id="btnCopyRoom" title="复制房间号">房间 <b id="roomCode">----</b></button>
       </div>
-      <button type="button" class="btn btn-icon btn-ghost" id="btnLeaveRoom">离开</button>
+      <button type="button" class="btn btn-sm btn-ghost" id="btnLeaveRoom">离开</button>
     </header>
 
     <div class="card room-card">
@@ -187,8 +187,10 @@
       <div id="roomSeats" class="seat-grid"></div>
       <p id="roomHint" class="hint"></p>
 
-      <button type="button" class="btn btn-primary btn-block" id="btnStartGame">开始游戏</button>
-      <button type="button" class="btn btn-ghost btn-block btn-sm" id="btnRulesRoom">查看规则</button>
+      <div class="room-actions">
+        <button type="button" class="btn btn-primary btn-block" id="btnStartGame">开始游戏</button>
+        <button type="button" class="btn btn-ghost btn-block" id="btnRulesRoom">查看规则</button>
+      </div>
     </div>
 
     <div class="card room-tips">
@@ -206,7 +208,7 @@
       </div>
       <div class="topbar-actions">
         <button type="button" class="btn btn-icon btn-ghost" id="btnRulesGame" aria-label="规则">📖</button>
-        <button type="button" class="btn btn-icon btn-ghost" id="btnLeaveGame">离开</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnLeaveGame">离开</button>
       </div>
     </header>
 
@@ -234,8 +236,8 @@
 <script src="supabase.min.js?v=20260101"></script>
 <script src="words.js?v=20261129a"></script>
 <script src="net.js?v=20261128b"></script>
-<script src="game.js?v=20261128b"></script>
-<script src="online.js?v=20261129c"></script>
+<script src="game.js?v=20261203a"></script>
+<script src="online.js?v=20261203b"></script>
 <script src="../track.js?v=20261111" data-mode="online"></script>
 </body>
 </html>

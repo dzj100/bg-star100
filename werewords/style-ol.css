@@ -1028,6 +1028,17 @@ input:focus {
   flex-wrap: wrap;
 }
 
+.room-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.room-actions .btn {
+  width: 100%;
+}
+
 .room-tips {
   padding: 13px 16px;
   color: var(--muted-2);
@@ -1565,9 +1576,8 @@ input:focus {
 
 .tally-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  gap: 6px;
   padding: 8px 11px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.16);
@@ -1576,10 +1586,74 @@ input:focus {
   font-size: 0.8rem;
 }
 
+.tally-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tally-voters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.voter-label {
+  color: var(--muted-2);
+  font-size: 0.72rem;
+}
+
+.voter-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
 .tally-row.is-top {
   border-color: rgba(233, 69, 96, 0.4);
   color: var(--text);
   background: rgba(233, 69, 96, 0.1);
+}
+
+.review-cta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: rgba(255, 215, 0, 0.3);
+  background: rgba(255, 215, 0, 0.05);
+}
+
+.review-cta-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+.btn-review {
+  min-height: 54px;
+  font-size: 1rem;
+  border-color: rgba(255, 215, 0, 0.4);
+}
+
+.copy-code input {
+  width: 100%;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--gold);
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .result-actions {

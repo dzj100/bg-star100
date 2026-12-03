@@ -228,7 +228,7 @@
       deadline: at + VOTE_MS,
       votes: Object.create(null),
     };
-    state.wordReveal = kind === 'seer'; // 猜对后咒语公开；猜错/超时留到结算再公开
+    state.wordReveal = true; // 进入投票即公开咒语，所有玩家可见
     state.result = null;
     return true;
   }

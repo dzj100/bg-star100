@@ -940,6 +940,78 @@ body.is-landing .scene-svg { display: none; }
   box-shadow: 0 3px 8px rgba(127, 58, 43, .28);
 }
 
+/* 对局模式：人机座位 */
+.segment.mode-segment { grid-template-columns: 1fr 1fr; }
+.ai-seats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ai-seat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 253, 247, .7);
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+.ai-seat-chip:hover { border-color: rgba(169, 81, 59, .4); }
+.ai-seat-chip.is-ai { border-color: rgba(169, 81, 59, .42); background: rgba(169, 81, 59, .06); }
+.ai-seat-name { font-size: .8rem; font-weight: 700; }
+.ai-seat-role {
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.ai-seat-chip.is-human .ai-seat-role { color: #4f6f5d; background: rgba(111, 144, 124, .16); }
+.ai-seat-chip.is-ai .ai-seat-role { color: #fff8ea; background: linear-gradient(180deg, #b25a42, #8a3d2d); }
+
+/* 对局内的电脑标记与思考态 */
+.ai-tag {
+  font-style: normal;
+  font-size: .6rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  color: #8a3d2d;
+  background: rgba(169, 81, 59, .16);
+  padding: 1px 5px;
+  border-radius: 5px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.ai-thinking {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: rgba(255, 252, 243, .7);
+  border: 1px dashed rgba(169, 81, 59, .35);
+  color: var(--ink-soft);
+  font-size: .86rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+}
+.ai-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--red);
+  animation: aiPulse 1s ease-in-out infinite;
+}
+@keyframes aiPulse {
+  0%, 100% { transform: scale(.55); opacity: .4; }
+  50% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-dot { animation: none; }
+}
+
 .name-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .name-field { display: flex; align-items: center; gap: 10px; }
 .name-field span { flex: none; font-size: .74rem; font-weight: 700; color: var(--ink-soft); letter-spacing: .05em; }

@@ -3,11 +3,18 @@
   'use strict';
 
   var DSM = window.DSM;
+  var AI = window.DSM_AI || null;
   var $ = function (id) { return document.getElementById(id); };
   var esc = DSM.escapeHtml;
 
   var SETUP_KEY = 'dsm:setup:v1';
   var GAME_KEY = 'dsm:game:v1';
+  var AI_BLOCKED = {
+    buy: 1, 'do-buy': 1, clear: 1, 'reserve-shop': 1, 'reserve-none': 1,
+    build: 1, 'do-build': 1, 'advance-2': 1, discard: 1, 'do-discard': 1,
+    'advance-3': 1, serve: 1, 'serve-shop': 1, 'skip-customer': 1,
+    'next-turn': 1, 'ack-event': 1, restart: 1
+  };
   var DEFAULTS = {
     playerCount: 2,
     startingCash: 5,
@@ -15,7 +22,9 @@
     startingMidMenus: 2,
     victoryCash: 50,
     victoryShops: 8,
-    names: ['', '', '', '']
+    names: ['', '', '', ''],
+    aiMode: false,
+    aiSeats: [false, true, true, true]
   };
 
   var BLOCK_SUMMARY = {
@@ -39,7 +48,11 @@
     openBlocks: { resources: false, victory: false },
     deckIndex: 0,
     advanceAfterEvents: false,
-    lastOptions: null
+    lastOptions: null,
+    aiSeats: [false, false, false, false],
+    aiRunning: false,
+    aiAwaiting: null,
+    aiResumeAfterEvent: false
   };
 
   var landingEl = $('landingScreen');
@@ -48,15 +61,59 @@
   var modalRoot = $('modalRoot');
   var toastEl = $('toast');
   var toastTimer = null;
+  var aiTimer = null;
+
+  function normalizeSeatArray(arr) {
+    var out = [false, false, false, false];
+    if (Array.isArray(arr)) {
+      for (var i = 0; i < 4; i += 1) out[i] = !!arr[i];
+    }
+    return out;
+  }
+
+  function ensureHumanSeat(count) {
+    var seats = normalizeSeatArray(UI.config.aiSeats);
+    var human = false;
+    for (var i = 0; i < count; i += 1) { if (!seats[i]) human = true; }
+    if (!human) seats[0] = false;
+    UI.config.aiSeats = seats;
+  }
+
+  function computeAiSeats(count) {
+    var out = [false, false, false, false];
+    if (UI.config.aiMode) {
+      var seats = normalizeSeatArray(UI.config.aiSeats);
+      for (var i = 0; i < count; i += 1) out[i] = seats[i];
+      var human = false;
+      for (i = 0; i < count; i += 1) { if (!out[i]) human = true; }
+      if (!human) out[0] = false;
+    }
+    return out;
+  }
+
+  function isAiSeat(index) {
+    return !!(UI.aiSeats && UI.aiSeats[index]);
+  }
+
+  function aiIsTurn() {
+    var game = DSM.state;
+    if (!game || UI.screen !== 'game') return false;
+    return isAiSeat(game.currentPlayerIndex);
+  }
 
   function loadConfig() {
+    var base = Object.assign({}, DEFAULTS, { names: DEFAULTS.names.slice(), aiSeats: DEFAULTS.aiSeats.slice() });
     try {
       var saved = JSON.parse(localStorage.getItem(SETUP_KEY) || 'null');
       if (saved && typeof saved === 'object') {
-        return Object.assign({}, DEFAULTS, saved, { names: (saved.names || DEFAULTS.names).slice(0, 4) });
+        var merged = Object.assign({}, base, saved);
+        merged.names = (saved.names || DEFAULTS.names).slice(0, 4);
+        merged.aiMode = !!merged.aiMode;
+        merged.aiSeats = normalizeSeatArray(merged.aiSeats);
+        return merged;
       }
     } catch (error) { /* ignore */ }
-    return Object.assign({}, DEFAULTS, { names: DEFAULTS.names.slice() });
+    return base;
   }
 
   function saveConfig() {
@@ -72,6 +129,7 @@
         v: 1,
         at: Date.now(),
         options: UI.lastOptions,
+        aiSeats: UI.aiSeats,
         state: DSM.state
       }));
     } catch (error) { /* ignore */ }
@@ -104,6 +162,8 @@
     if (!saved) return false;
     DSM.state = saved.state;
     if (saved.options) UI.lastOptions = saved.options;
+    UI.aiSeats = Array.isArray(saved.aiSeats) ? normalizeSeatArray(saved.aiSeats) : [false, false, false, false];
+    if (UI.lastOptions) UI.lastOptions.aiSeats = UI.aiSeats.slice();
     UI.screen = 'game';
     UI.summaryShown = null;
     UI.resultShown = false;
@@ -113,6 +173,7 @@
     if (UI.modal) closeModal();
     render();
     window.scrollTo(0, 0);
+    setTimeout(aiKick, 1200);
     return true;
   }
 
@@ -121,7 +182,7 @@
     toastEl.textContent = message;
     toastEl.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2200);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 4400);
   }
 
   function coin(size) {
@@ -880,7 +941,20 @@
 
   /* ------------------------------ 设置页 ------------------------------ */
 
-/* ------------------------------ 设置页 ------------------------------ */
+  function aiSeatChips(count) {
+    var seats = normalizeSeatArray(UI.config.aiSeats);
+    var html = '<div class="ai-seats" role="group" aria-label="座位阵营">';
+    for (var i = 0; i < count; i += 1) {
+      var ai = !!seats[i];
+      html += '<button type="button" class="ai-seat-chip' + (ai ? ' is-ai' : ' is-human') + '"' +
+        ' data-action="ai-seat" data-seat="' + i + '" aria-pressed="' + (ai ? 'true' : 'false') + '">' +
+        '<span class="ai-seat-name">玩家 ' + (i + 1) + '</span>' +
+        '<span class="ai-seat-role">' + (ai ? '电脑' : '真人') + '</span>' +
+      '</button>';
+    }
+    html += '</div>';
+    return html;
+  }
 
   function renderSetup() {
     destroyDeckSwiper();
@@ -915,6 +989,17 @@
           '</div>' +
         '</section>' +
 
+        '<section class="setup-block">' +
+          '<div class="block-head"><h2>对局模式</h2><span>' + (c.aiMode ? '与电脑同台' : '同屏轮流') + '</span></div>' +
+          '<div class="segment mode-segment" role="group" aria-label="对局模式">' +
+            '<button type="button" class="seg-btn' + (c.aiMode ? '' : ' active') + '" data-action="ai-mode" data-mode="local">同屏对战</button>' +
+            '<button type="button" class="seg-btn' + (c.aiMode ? ' active' : '') + '" data-action="ai-mode" data-mode="ai">人机对战</button>' +
+          '</div>' +
+          (c.aiMode
+            ? aiSeatChips(count)
+            : '<p class="tiny">人机对战时，电脑掌柜会评估局势，自行清地、置业、买菜与待客。</p>') +
+        '</section>' +
+
         setBlock('resources', '起始资源', '后位玩家多 1 铜钱',
           '<div class="stepper-grid">' +
             stepper('startingCash', '起始铜钱', c.startingCash, 0, 20) +
@@ -936,7 +1021,7 @@
         '</div>' +
       '</div>' +
 
-      '<p class="setup-foot">本地同屏 · 无需登录 · 1~4 人 · 约 45 分钟</p>' +
+      '<p class="setup-foot">本地同屏 · 1~4 人 · 约 45 分钟</p>' +
       '<div class="setup-cards">' +
         '<div class="setup-tip"><b>一</b><span>清地认购</span><small>土地按顺序清理，清地时从展示区认购店铺。</small></div>' +
         '<div class="setup-tip"><b>二</b><span>买菜待客</span><small>菜品被客人吃掉时产生收益，再用店铺赚第二笔。</small></div>' +
@@ -1086,7 +1171,7 @@
         '<button type="button" class="back-btn" data-action="game-home" aria-label="返回首页">‹</button>' +
         '<div class="top-title">' +
           '<h1>大宋百商图</h1>' +
-          '<p>第 <b>' + game.round + '</b> 轮 · <b>' + esc(p.name) + '</b> 的回合</p>' +
+          '<p>第 <b>' + game.round + '</b> 轮 · <b>' + esc(p.name) + '</b>' + (isAiSeat(game.currentPlayerIndex) ? '<i class="ai-tag">电脑</i>' : '') + ' 的回合</p>' +
         '</div>' +
         '<div class="top-actions">' +
           '<button type="button" class="icon-btn event-btn' + (game.activeEvent ? ' has-active' : '') + '" data-action="events" aria-label="事件回看" title="事件回看">事件' + (game.activeEvent ? '<i class="event-dot"></i>' : '') + '</button>' +
@@ -1100,8 +1185,8 @@
           var active = index === game.currentPlayerIndex;
           return '<button type="button" class="player-chip' + (active ? ' active' : '') + '" data-action="inspect-player" data-id="' + item.id + '">' +
             '<span class="chip-seal">' + (index + 1) + '</span>' +
-            '<span class="chip-body"><b>' + esc(item.name) + '</b><small>' + coin(11) + item.cash + ' · ' + DSM.countBuiltShops(item) + ' 店</small></span>' +
-            (active ? '<span class="chip-turn">行动中</span>' : '') +
+            '<span class="chip-body"><b>' + esc(item.name) + (isAiSeat(index) ? ' <i class="ai-tag">AI</i>' : '') + '</b><small>' + coin(11) + item.cash + ' · ' + DSM.countBuiltShops(item) + ' 店</small></span>' +
+            (active ? '<span class="chip-turn">' + (isAiSeat(index) ? '思考中' : '行动中') + '</span>' : '') +
           '</button>';
         }).join('') +
       '</div>' +
@@ -1109,7 +1194,7 @@
       '<div class="board">' +
         '<section class="panel merchant-panel">' +
           '<div class="panel-head">' +
-            '<div class="merchant-id"><span class="seat-seal">' + (game.currentPlayerIndex + 1) + '</span><div><h2>' + esc(p.name) + '</h2><p>第 ' + (game.currentPlayerIndex + 1) + ' 位掌柜</p></div></div>' +
+            '<div class="merchant-id"><span class="seat-seal">' + (game.currentPlayerIndex + 1) + '</span><div><h2>' + esc(p.name) + (isAiSeat(game.currentPlayerIndex) ? ' <i class="ai-tag">电脑</i>' : '') + '</h2><p>第 ' + (game.currentPlayerIndex + 1) + ' 位掌柜</p></div></div>' +
             '<div class="cash-pill">' + coin(18) + '<strong>' + p.cash + '</strong><span>铜钱</span></div>' +
           '</div>' +
           '<div class="resource-row">' +
@@ -1225,7 +1310,7 @@
     document.body.classList.remove('is-landing');
     if (UI.screen !== 'game') UI.screen = 'game';
     initDeckSwiper();
-    setTimeout(scheduleModal, 40);
+    setTimeout(scheduleModal, 80);
   }
 
   function compositionText(menuIds) {
@@ -1272,6 +1357,9 @@
 
   function dockHint(game, p, next, preview) {
     if (game.phase === 'over') return '本局收官，看看谁先建成商街。';
+    if (UI.aiAwaiting === 'summary') return '电脑已结算，请查看收益后点「下一位掌柜」。';
+    if (UI.aiAwaiting === 'event') return '请阅读公告，点「接旨」后继续。';
+    if (aiIsTurn()) return '「' + p.name + '」（电脑）正在运筹帷幄…';
     if (game.phase === 'turnDone') return '收益已入账，交给下一位掌柜。';
     if (game.phase === 'phase1') {
       if (game.phase1ActionDone) return '购买已完成，还可继续修建店铺。';
@@ -1288,6 +1376,12 @@
   function dockActions(game, p, next, buildable, preview) {
     if (game.phase === 'over') {
       return '<button type="button" class="btn btn-primary" data-action="show-result">查看结算</button>';
+    }
+    if (UI.aiAwaiting) {
+      return '<div class="ai-thinking" aria-live="polite"><span class="ai-dot"></span> 等待你确认后继续…</div>';
+    }
+    if (aiIsTurn()) {
+      return '<div class="ai-thinking" aria-live="polite"><span class="ai-dot"></span> 电脑思考中…</div>';
     }
     if (game.phase === 'turnDone') {
       return '<button type="button" class="btn btn-primary" data-action="next-turn">下一位掌柜</button>';
@@ -1793,6 +1887,33 @@
   function scheduleModal() {
     var game = DSM.state;
     if (!game || UI.screen !== 'game' || UI.modal) return;
+    if (UI.aiRunning) {
+      if (game.phase === 'over' && !UI.resultShown) openResult();
+      return;
+    }
+    if (aiIsTurn()) {
+      if (game.phase === 'over') { if (!UI.resultShown) openResult(); return; }
+      if (UI.aiAwaiting === 'summary' || UI.aiAwaiting === 'event') {
+        if (UI.aiAwaiting === 'event' && game.eventQueue.length) openEvent();
+        return;
+      }
+      // 电脑回合停住等待玩家：有结算/事件就先展示，否则继续电脑行动
+      if (game.pendingSummary && UI.summaryShown !== game.pendingSummary.id) {
+        UI.aiAwaiting = 'summary';
+        render();
+        openSummary(game.pendingSummary);
+        return;
+      }
+      if (game.eventQueue.length) {
+        UI.aiAwaiting = 'event';
+        UI.aiResumeAfterEvent = true;
+        render();
+        openEvent();
+        return;
+      }
+      aiKick();
+      return;
+    }
     if (game.pendingSummary && UI.summaryShown !== game.pendingSummary.id) { openSummary(game.pendingSummary); return; }
     if (game.eventQueue.length) { openEvent(); return; }
     if (game.phase === 'over' && !UI.resultShown) { openResult(); }
@@ -1801,6 +1922,7 @@
   /* ------------------------------ 操作 ------------------------------ */
 
   function startGame() {
+    aiStop();
     var names = [];
     [0, 1, 2, 3].forEach(function (i) {
       var input = setupEl.querySelector('[data-name="' + i + '"]');
@@ -1820,6 +1942,8 @@
       toast('铜钱与店铺条件不能同时为 0');
       return;
     }
+    UI.aiSeats = computeAiSeats(options.playerCount);
+    options.aiSeats = UI.aiSeats.slice();
     UI.lastOptions = Object.assign({}, options);
     UI.config.names = names;
     saveConfig();
@@ -1834,11 +1958,17 @@
     if (UI.modal) closeModal();
     render();
     window.scrollTo(0, 0);
+    setTimeout(aiKick, 1200);
   }
 
   function restartGame() {
+    aiStop();
     var options = UI.lastOptions;
     if (!options) { startGame(); return; }
+    UI.aiSeats = Array.isArray(options.aiSeats) ? normalizeSeatArray(options.aiSeats) : computeAiSeats(options.playerCount);
+    var hasHuman = false;
+    for (var hs = 0; hs < options.playerCount; hs += 1) { if (!UI.aiSeats[hs]) hasHuman = true; }
+    if (!hasHuman) UI.aiSeats[0] = false;
     DSM.startGame(options);
     UI.screen = 'game';
     UI.summaryShown = null;
@@ -1851,6 +1981,7 @@
     render();
     window.scrollTo(0, 0);
     toast('新的一局开张了');
+    setTimeout(aiKick, 1200);
   }
 
   function executeServe(selectedShopId) {
@@ -1868,28 +1999,47 @@
   function handleNextTurn() {
     var game = DSM.state;
     if (!game) return;
+    if (UI.aiAwaiting === 'summary') UI.aiAwaiting = null;
     if (game.phase === 'over') {
+      UI.aiAwaiting = null;
+      UI.aiResumeAfterEvent = false;
       closeModal();
       UI.resultShown = false;
-      setTimeout(scheduleModal, 30);
+      setTimeout(scheduleModal, 60);
       return;
     }
     if (game.eventQueue.length) {
       if (game.pendingSummary) UI.summaryShown = game.pendingSummary.id;
       UI.advanceAfterEvents = true;
+      UI.aiResumeAfterEvent = false;
+      UI.aiAwaiting = aiIsTurn() ? 'event' : null;
       closeModal();
       render();
       return;
     }
+    var actorIndex = game.currentPlayerIndex;
     var result = DSM.nextTurn();
     if (!result.ok) { toast(result.error || '还不能结束回合'); return; }
+    UI.aiAwaiting = null;
+    UI.aiResumeAfterEvent = false;
+    if (isAiSeat(actorIndex)) {
+      var follower = DSM.state.players[DSM.state.currentPlayerIndex];
+      toast('「' + game.players[actorIndex].name + '」结束回合，轮到「' + follower.name + '」');
+    }
     closeModal();
     UI.summaryShown = null;
     render();
+    setTimeout(aiKick, 1000);
   }
 
   function handleAction(action, el) {
     var game = DSM.state;
+    var aiGated = (UI.aiAwaiting === 'summary' && action === 'next-turn') ||
+      (UI.aiAwaiting === 'event' && action === 'ack-event');
+    if (game && (UI.aiRunning || (aiIsTurn() && !aiGated)) && AI_BLOCKED[action]) {
+      toast('电脑正在行动，请稍候');
+      return;
+    }
     switch (action) {
       case 'landing-start':
         if (resumeGame()) break;
@@ -1905,6 +2055,7 @@
         renderLanding();
         break;
       case 'game-home':
+        aiStop();
         UI.screen = 'landing';
         if (UI.modal) closeModal();
         render();
@@ -1912,9 +2063,32 @@
         break;
       case 'player-count':
         UI.config.playerCount = Number(el.dataset.count);
+        if (UI.config.aiMode) ensureHumanSeat(UI.config.playerCount);
         saveConfig();
         renderSetup();
         break;
+      case 'ai-mode':
+        UI.config.aiMode = el.dataset.mode === 'ai';
+        if (UI.config.aiMode) ensureHumanSeat(UI.config.playerCount);
+        saveConfig();
+        renderSetup();
+        break;
+      case 'ai-seat': {
+        var seat = Number(el.dataset.seat);
+        var seats = normalizeSeatArray(UI.config.aiSeats);
+        if (!seats[seat]) {
+          var humans = 0;
+          for (var si = 0; si < UI.config.playerCount; si += 1) { if (!seats[si]) humans += 1; }
+          if (humans <= 1) { toast('至少保留一位真人掌柜'); break; }
+          seats[seat] = true;
+        } else {
+          seats[seat] = false;
+        }
+        UI.config.aiSeats = seats;
+        saveConfig();
+        renderSetup();
+        break;
+      }
       case 'step': {
         var field = el.dataset.field;
         var delta = Number(el.dataset.delta);
@@ -2073,6 +2247,14 @@
           handleNextTurn();
           break;
         }
+        if (!game.eventQueue.length && UI.aiResumeAfterEvent) {
+          UI.aiResumeAfterEvent = false;
+          UI.aiAwaiting = null;
+          UI.aiRunning = false;
+          render();
+          aiKick();
+          break;
+        }
         render();
         break;
       }
@@ -2084,6 +2266,7 @@
         restartGame();
         break;
       case 'restart':
+        aiStop();
         openModal('restart', '重开一局', '<p class="modal-lead">当前对局进度将丢失，确定重新开张吗？</p>',
           '<button type="button" class="btn btn-ghost" data-action="close-modal">再想想</button>' +
           '<button type="button" class="btn btn-primary" data-action="play-again">确定重开</button>');
@@ -2124,6 +2307,159 @@
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape' && UI.modal && UI.dismissible) closeModal();
   });
+
+  /* ------------------------------ 电脑掌柜驱动 ------------------------------ */
+
+  var AI_KICK_MS = 1300;   // 轮到电脑后先停顿，让玩家看清交接
+  var AI_THINK_MS = 2400;  // 普通操作间隔
+  var AI_FAST_MS = 1500;   // 推进阶段/跳过等无需细看的操作
+
+  function aiLater(fn, ms) {
+    if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+    aiTimer = setTimeout(fn, ms);
+  }
+
+  function aiStop() {
+    if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+    UI.aiRunning = false;
+    UI.aiAwaiting = null;
+    UI.aiResumeAfterEvent = false;
+  }
+
+  function aiNextDelay(move) {
+    if (move && (move.op === 'advance2' || move.op === 'advance3' || move.op === 'skip')) return AI_FAST_MS;
+    return AI_THINK_MS;
+  }
+
+  function aiLandOf(game, landId) {
+    var p = game.players[game.currentPlayerIndex];
+    for (var i = 0; i < p.lands.length; i += 1) {
+      if (p.lands[i].id === landId) return p.lands[i];
+    }
+    return null;
+  }
+
+  /* 每一步给玩家一条吐司，说明电脑在做什么 */
+  function aiMoveToast(game, move) {
+    var p = game.players[game.currentPlayerIndex];
+    var who = '「' + p.name + '」（电脑）';
+    var text = null;
+    if (move.op === 'build') {
+      var land = aiLandOf(game, move.landId);
+      var shop = land && DSM.shopById[land.reservedShopId];
+      if (shop) text = who + '修建了「' + shop.name + '」';
+    } else if (move.op === 'clear') {
+      var target = aiLandOf(game, move.landId);
+      var card = null;
+      if (move.shopUid) {
+        for (var i = 0; i < game.shopMarket.length; i += 1) {
+          if (game.shopMarket[i].uid === move.shopUid) { card = game.shopMarket[i]; break; }
+        }
+      }
+      var reserved = card ? DSM.shopById[card.id] : null;
+      var no = target ? target.index : '';
+      text = reserved
+        ? who + '清理第 ' + no + ' 块地，认购「' + reserved.name + '」'
+        : who + '清理了第 ' + no + ' 块地';
+    } else if (move.op === 'buyMenu') {
+      var menu = DSM.menuById[move.menuId];
+      if (menu) text = who + '买入一张「' + menu.name + '」放入后厨';
+    } else if (move.op === 'advance2') {
+      text = who + '进入备菜阶段';
+    } else if (move.op === 'discard') {
+      var dish = DSM.menuById[p.kitchen[move.kitchenIndex]];
+      text = dish ? who + '花 3 铜钱弃掉「' + dish.name + '」' : who + '弃掉一张菜';
+    } else if (move.op === 'advance3') {
+      text = who + '进入招待阶段';
+    } else if (move.op === 'skip') {
+      var skipped = game.customerMarket[game.focusIndex];
+      var guest = skipped && DSM.customerById[skipped.id];
+      text = guest ? who + '付 1 铜钱跳过「' + guest.name + '」' : who + '跳过当前客人';
+    } else if (move.op === 'serve') {
+      var focus = game.customerMarket[game.focusIndex];
+      var dining = focus && DSM.customerById[focus.id];
+      text = dining ? who + '招待「' + dining.name + '」' : who + '开始招待客人';
+    } else if (move.op === 'nextTurn') {
+      text = who + '结束回合';
+    }
+    if (text) toast(text);
+  }
+
+  function aiKick() {
+    if (!AI || !DSM.state) return;
+    if (UI.screen !== 'game') return;
+    if (DSM.state.phase === 'over') return;
+    if (!aiIsTurn()) return;
+    if (UI.aiRunning || UI.aiAwaiting) return;
+    UI.aiRunning = true;
+    if (UI.modal) closeModal();
+    aiLater(aiStep, AI_KICK_MS);
+  }
+
+  function aiApply(move) {
+    switch (move.op) {
+      case 'build': return DSM.buildShop(move.landId);
+      case 'clear': return DSM.clearAndReserve(move.landId, move.shopUid || null);
+      case 'buyMenu': return DSM.buyMenu(move.menuId);
+      case 'advance2': return DSM.advanceToPhase2();
+      case 'discard': return DSM.discardMenu(move.kitchenIndex);
+      case 'advance3': return DSM.advanceToPhase3();
+      case 'skip': return DSM.skipCustomer();
+      case 'nextTurn': return DSM.nextTurn();
+      default: return { ok: false, error: '未知操作' };
+    }
+  }
+
+  function aiAdvanceFallback(game) {
+    var r = null;
+    if (game.phase === 'phase1') r = DSM.advanceToPhase2();
+    else if (game.phase === 'phase2') r = DSM.advanceToPhase3();
+    if (r && r.ok) { render(); aiLater(aiStep, AI_THINK_MS); return; }
+    UI.aiRunning = false;
+    toast('电脑无法继续，请手动操作');
+  }
+
+  function aiStep() {
+    var game = DSM.state;
+    if (!game || UI.screen !== 'game') { aiStop(); return; }
+    if (game.phase === 'over') { UI.aiRunning = false; return; }
+    if (!aiIsTurn()) { UI.aiRunning = false; setTimeout(scheduleModal, 120); return; }
+    UI.aiRunning = true;
+
+    if (game.eventQueue.length) {
+      UI.aiRunning = false;
+      UI.aiAwaiting = 'event';
+      UI.aiResumeAfterEvent = true;
+      render();
+      openEvent();
+      return;
+    }
+
+    var move = AI.nextMove();
+    if (!move || move.op === 'stop') { UI.aiRunning = false; return; }
+
+    if (move.op === 'serve') {
+      aiMoveToast(game, move);
+      var result = DSM.serveCustomer(move.shopId || null);
+      if (result && result.needChoice) {
+        var opt = (result.options && result.options[0]) ? result.options[0].id : null;
+        result = DSM.serveCustomer(opt);
+      }
+      if (!result || !result.ok) { aiAdvanceFallback(DSM.state); return; }
+      UI.summaryShown = result.summary ? result.summary.id : null;
+      UI.aiRunning = false;
+      UI.aiAwaiting = 'summary';
+      render();
+      if (result.summary) openSummary(result.summary);
+      return;
+    }
+
+    aiMoveToast(game, move);
+    var res = aiApply(move);
+    if (!res || res.ok === false) { aiAdvanceFallback(game); return; }
+    render();
+    aiLater(aiStep, aiNextDelay(move));
+  }
 
   function render() {
     if (UI.screen === 'landing') { renderLanding(); return; }
