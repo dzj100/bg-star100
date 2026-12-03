@@ -1797,10 +1797,17 @@
       ta.style.position = 'fixed';
       ta.style.top = '0';
       ta.style.left = '0';
+      ta.style.width = '2em';
+      ta.style.height = '2em';
+      ta.style.padding = '0';
+      ta.style.border = '0';
+      ta.style.outline = 'none';
+      ta.style.boxShadow = 'none';
+      ta.style.background = 'transparent';
       ta.style.opacity = '0';
-      ta.style.pointerEvents = 'none';
+      ta.style.fontSize = '16px';
       document.body.appendChild(ta);
-      ta.focus();
+      ta.focus({ preventScroll: true });
       ta.select();
       ta.setSelectionRange(0, ta.value.length);
       ok = document.execCommand('copy');
@@ -1826,24 +1833,31 @@
     }
   }
 
-  async function copyRoom() {
+  function copyRoom() {
     if (!roomCode) return;
     var text = roomCode;
-    var copied = false;
+    var settled = false;
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      if (ok) toast('房间号已复制：' + text);
+      else showCopyFallback(text);
+    }
+    // 两条路都在点击手势内同步发起：
+    // - execCommand：微信/多数安卓浏览器真正生效的路径
+    // - Clipboard API：iOS Safari / 桌面浏览器可靠，但部分安卓厂商浏览器会 resolve 却不写入
+    var legacyOk = legacyCopy(text);
+    var p = null;
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      } catch (e) {
-        copied = false;
-      }
+      try { p = navigator.clipboard.writeText(text); } catch (e) { p = null; }
     }
-    if (!copied) copied = legacyCopy(text);
-    if (copied) {
-      toast('房间号已复制：' + text);
-    } else {
-      showCopyFallback(text);
+    if (p && typeof p.then === 'function') {
+      p.then(function () { finish(true); }, function () { finish(legacyOk); });
+      // writeText 挂起时不能干等，按 execCommand 的结果给反馈
+      setTimeout(function () { finish(legacyOk); }, 600);
+      return;
     }
+    finish(legacyOk);
   }
 
   /* ---------------- 弹窗 ---------------- */

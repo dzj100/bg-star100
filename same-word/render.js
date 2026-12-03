@@ -1037,10 +1037,8 @@
   function legacyCopy(text) {
     var ta = document.createElement('textarea');
     ta.value = text;
-    // iOS / 微信 WebView 对 1px、opacity:0、zIndex:-1 的隐藏 textarea 常返回成功却没写入剪贴板，
-    // 这里保持元素在视口内、尺寸可用，并用 contentEditable + Range 选中以兼容旧 WebKit。
+    // 保持元素在视口内、尺寸可用（旧 WebView 对隐藏 textarea 会拒绝复制）
     ta.setAttribute('readonly', '');
-    ta.contentEditable = 'true';
     ta.style.position = 'fixed';
     ta.style.top = '0';
     ta.style.left = '0';
@@ -1059,13 +1057,6 @@
       ta.focus({ preventScroll: true });
       ta.select();
       try { ta.setSelectionRange(0, text.length); } catch (e) { /* iOS */ }
-      try {
-        var range = document.createRange();
-        range.selectNodeContents(ta);
-        var sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
-      } catch (e) { /* ignore */ }
       ok = document.execCommand('copy') === true;
     } catch (e) { ok = false; }
     if (ta.parentNode) ta.parentNode.removeChild(ta);
@@ -1095,23 +1086,28 @@
   }
   function copyText(text) {
     var value = String(text == null ? '' : text);
-    // 先走异步剪贴板 API：它在 iOS / 新版微信里是真实生效的；
-    // execCommand 在旧 WebKit 里可能返回 true 但根本没写入，只能作为兜底。
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      var p = null;
-      try { p = navigator.clipboard.writeText(value); } catch (e) { p = null; }
-      if (p && typeof p.then === 'function') {
-        p.then(function () {
-          toast('已复制，快发给朋友', 'ok');
-        }, function () {
-          if (legacyCopy(value)) toast('已复制，快发给朋友', 'ok');
-          else showCopySheet(value);
-        });
-        return;
-      }
+    var settled = false;
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      if (ok) toast('已复制，快发给朋友', 'ok');
+      else showCopySheet(value);
     }
-    if (legacyCopy(value)) { toast('已复制，快发给朋友', 'ok'); return; }
-    showCopySheet(value);
+    // 两条路都在点击手势内同步发起：
+    // - execCommand：微信/多数安卓浏览器真正生效的路径
+    // - Clipboard API：iOS Safari / 桌面浏览器可靠，但部分安卓厂商浏览器会 resolve 却不写入
+    var legacyOk = legacyCopy(value);
+    var p = null;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try { p = navigator.clipboard.writeText(value); } catch (e) { p = null; }
+    }
+    if (p && typeof p.then === 'function') {
+      p.then(function () { finish(true); }, function () { finish(legacyOk); });
+      // writeText 挂起时不能干等，按 execCommand 的结果给反馈
+      window.setTimeout(function () { finish(legacyOk); }, 600);
+      return;
+    }
+    finish(legacyOk);
   }
 
   async function shareInvite() {
