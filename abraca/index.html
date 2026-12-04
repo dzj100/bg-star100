@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a0a30">
+<title>出包魔法师 · Abraca…what? 联机版</title>
+<link rel="preload" href="assets/fonts/great-vibes.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=22">
+</head>
+<body>
+
+<div id="init-loading-overlay">
+  <div class="irl-box">
+    <div class="irl-spin"></div>
+    载入中...
+  </div>
+</div>
+
+<!-- 首页 -->
+<div id="landing">
+  <div class="landing-frame" aria-hidden="true">
+    <span class="corner tl"><svg viewBox="0 0 34 34"><path d="M2 32C2 15 15 2 32 2" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M6 32C6 17 17 6 32 6" fill="none" stroke="currentColor" stroke-width=".7" opacity=".55"/><circle cx="32" cy="6" r="1.4" fill="currentColor"/><circle cx="6" cy="32" r="1.4" fill="currentColor"/></svg></span>
+    <span class="corner tr"><svg viewBox="0 0 34 34"><path d="M2 32C2 15 15 2 32 2" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M6 32C6 17 17 6 32 6" fill="none" stroke="currentColor" stroke-width=".7" opacity=".55"/><circle cx="32" cy="6" r="1.4" fill="currentColor"/><circle cx="6" cy="32" r="1.4" fill="currentColor"/></svg></span>
+    <span class="corner bl"><svg viewBox="0 0 34 34"><path d="M2 32C2 15 15 2 32 2" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M6 32C6 17 17 6 32 6" fill="none" stroke="currentColor" stroke-width=".7" opacity=".55"/><circle cx="32" cy="6" r="1.4" fill="currentColor"/><circle cx="6" cy="32" r="1.4" fill="currentColor"/></svg></span>
+    <span class="corner br"><svg viewBox="0 0 34 34"><path d="M2 32C2 15 15 2 32 2" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M6 32C6 17 17 6 32 6" fill="none" stroke="currentColor" stroke-width=".7" opacity=".55"/><circle cx="32" cy="6" r="1.4" fill="currentColor"/><circle cx="6" cy="32" r="1.4" fill="currentColor"/></svg></span>
+  </div>
+
+  <main class="landing-main">
+    <div class="title-block">
+      <div class="landing-kicker">A MAGICAL BLUFFING GAME</div>
+      <h1 class="landing-title">Abraca…What?</h1>
+      <div class="landing-cn"><i class="cn-flourish"></i><span>出包魔法师</span><i class="cn-flourish right"></i></div>
+      <p class="landing-tag">你的符文，别人看得见，你却看不见。<br>报一道法术，赌它就在你手边。</p>
+    </div>
+
+    <div class="landing-scene" aria-hidden="true">
+      <svg viewBox="0 0 390 400" preserveAspectRatio="xMidYMax meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="gPink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f07cb6"/><stop offset=".55" stop-color="#d8569a"/><stop offset="1" stop-color="#7e2160"/></linearGradient>
+          <linearGradient id="gPinkHat" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#98449f"/><stop offset="1" stop-color="#46124f"/></linearGradient>
+          <linearGradient id="gBlue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a8bdd"/><stop offset="1" stop-color="#183a75"/></linearGradient>
+          <linearGradient id="gBlueHat" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f92e0"/><stop offset="1" stop-color="#1b3f78"/></linearGradient>
+          <linearGradient id="gGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa57a"/><stop offset="1" stop-color="#1b4632"/></linearGradient>
+          <linearGradient id="gGreenHat" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#549b6f"/><stop offset="1" stop-color="#1d4a35"/></linearGradient>
+          <linearGradient id="gGrey" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9a7c4"/><stop offset="1" stop-color="#4e4c68"/></linearGradient>
+          <linearGradient id="gGreyHat" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9d9bb8"/><stop offset="1" stop-color="#514f6c"/></linearGradient>
+          <linearGradient id="gTeal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d63c9"/><stop offset="1" stop-color="#26275f"/></linearGradient>
+          <linearGradient id="gTower" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a2072"/><stop offset="1" stop-color="#220e3a"/></linearGradient>
+          <linearGradient id="gTowerRoof" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a3a70"/><stop offset="1" stop-color="#3a1440"/></linearGradient>
+          <radialGradient id="gMoon"><stop offset="0" stop-color="#fff8de"/><stop offset=".55" stop-color="#ffe19c"/><stop offset="1" stop-color="#eeb45a"/></radialGradient>
+          <radialGradient id="gHalo"><stop offset="0" stop-color="#ffd88a" stop-opacity=".55"/><stop offset=".5" stop-color="#ffc46a" stop-opacity=".18"/><stop offset="1" stop-color="#ffc46a" stop-opacity="0"/></radialGradient>
+          <radialGradient id="gBubble"><stop offset="0" stop-color="#d8f8ff" stop-opacity=".5"/><stop offset=".7" stop-color="#8cdcff" stop-opacity=".12"/><stop offset="1" stop-color="#8cdcff" stop-opacity=".28"/></radialGradient>
+          <radialGradient id="gGround"><stop offset="0" stop-color="#180a2a"/><stop offset=".62" stop-color="#140822" stop-opacity=".85"/><stop offset="1" stop-color="#120724" stop-opacity="0"/></radialGradient>
+          <mask id="mMoon"><rect width="390" height="400" fill="#fff"/><circle cx="331" cy="55" r="27" fill="#000"/></mask>
+        </defs>
+
+        <circle class="moon-halo" cx="316" cy="66" r="62" fill="url(#gHalo)"/>
+        <circle cx="316" cy="66" r="31" fill="url(#gMoon)" mask="url(#mMoon)"/>
+
+        <g fill="#f6d998">
+          <path d="M58 78l1.6 5.2L65 85l-5.4 1.8L58 92l-1.6-5.2L51 85l5.4-1.8Z" opacity=".9" class="tw"/>
+          <path d="M140 92l1.2 3.8l3.8 1.2l-3.8 1.2l-1.2 3.8l-1.2-3.8l-3.8-1.2l3.8-1.2Z" opacity=".7" class="tw" style="animation-delay:-1.2s"/>
+          <path d="M238 44l1.4 4.6l4.6 1.4l-4.6 1.4l-1.4 4.6l-1.4-4.6l-4.6-1.4l4.6-1.4Z" opacity=".85" class="tw" style="animation-delay:-2.1s"/>
+          <path d="M300 122l1 3.2l3.2 1l-3.2 1l-1 3.2l-1-3.2l-3.2-1l3.2-1Z" opacity=".6" class="tw" style="animation-delay:-.7s"/>
+          <path d="M360 96l1.4 4.4l4.4 1.4l-4.4 1.4l-1.4 4.4l-1.4-4.4l-4.4-1.4l4.4-1.4Z" opacity=".8" class="tw" style="animation-delay:-2.8s"/>
+          <path d="M200 150l.9 2.8l2.8 .9l-2.8 .9l-.9 2.8l-.9-2.8l-2.8-.9l2.8-.9Z" opacity=".5" class="tw" style="animation-delay:-1.7s"/>
+          <circle cx="26" cy="188" r="1.5" opacity=".45"/>
+          <circle cx="372" cy="300" r="1.6" opacity=".5"/>
+          <circle cx="96" cy="140" r="1.2" opacity=".4"/>
+        </g>
+
+        <g>
+          <path d="M60 340 L73 186 L99 186 L106 340 Z" fill="url(#gTower)"/>
+          <path d="M69 191 L86 142 L103 191 Z" fill="url(#gTowerRoof)"/>
+          <path d="M69 191 L103 191 L103 195 L69 195 Z" fill="#3a1440"/>
+          <path d="M86 142 L86 126 L98 130 L86 135 Z" fill="#c9a35b" opacity=".85"/>
+          <rect x="79" y="208" width="6" height="9" rx="1.5" fill="#ffce7a" opacity=".85"/>
+          <rect x="88" y="244" width="6" height="9" rx="1.5" fill="#ffce7a" opacity=".5"/>
+          <rect x="76" y="284" width="6" height="9" rx="1.5" fill="#ffce7a" opacity=".7"/>
+        </g>
+        <g>
+          <path d="M152 350 L160 120 L190 120 L198 350 Z" fill="url(#gTower)"/>
+          <path d="M154 126 L175 54 L196 126 Z" fill="url(#gTowerRoof)"/>
+          <path d="M154 126 L196 126 L196 131 L154 131 Z" fill="#3a1440"/>
+          <rect x="167" y="168" width="7" height="10" rx="1.5" fill="#ffce7a" opacity=".8"/>
+          <rect x="180" y="208" width="7" height="10" rx="1.5" fill="#ffce7a" opacity=".45"/>
+          <rect x="165" y="252" width="7" height="10" rx="1.5" fill="#ffce7a" opacity=".7"/>
+          <rect x="181" y="296" width="7" height="10" rx="1.5" fill="#ffce7a" opacity=".5"/>
+        </g>
+        <g opacity=".9">
+          <path d="M292 356 L300 206 L320 206 L326 356 Z" fill="url(#gTower)"/>
+          <path d="M296 212 L310 170 L324 212 Z" fill="url(#gTowerRoof)"/>
+          <path d="M296 212 L324 212 L324 216 L296 216 Z" fill="#3a1440"/>
+          <rect x="307" y="240" width="6" height="9" rx="1.5" fill="#ffce7a" opacity=".65"/>
+        </g>
+
+        <g>
+          <g class="bub"><circle cx="150" cy="132" r="6.5" fill="url(#gBubble)" stroke="#a9e8ff" stroke-opacity=".5"/><circle cx="148" cy="129.5" r="1.5" fill="#fff" opacity=".7"/></g>
+          <g class="bub" style="animation-delay:-3.2s"><circle cx="166" cy="116" r="3.6" fill="url(#gBubble)" stroke="#a9e8ff" stroke-opacity=".45"/></g>
+          <g class="bub" style="animation-delay:-6s"><circle cx="142" cy="166" r="4.4" fill="url(#gBubble)" stroke="#a9e8ff" stroke-opacity=".45"/></g>
+          <g class="bub" style="animation-delay:-1.6s"><circle cx="330" cy="158" r="5" fill="url(#gBubble)" stroke="#a9e8ff" stroke-opacity=".45"/><circle cx="328.5" cy="156" r="1.2" fill="#fff" opacity=".65"/></g>
+          <g class="bub" style="animation-delay:-4.8s"><circle cx="344" cy="178" r="3" fill="url(#gBubble)" stroke="#a9e8ff" stroke-opacity=".4"/></g>
+        </g>
+
+        <ellipse cx="195" cy="404" rx="238" ry="74" fill="url(#gGround)"/>
+        <path d="M0 400 L0 386 Q60 366 130 378 Q195 390 260 376 Q330 362 390 380 L390 400 Z" fill="#0d0519"/>
+
+        <!-- 蓝袍法师 -->
+        <g>
+          <path d="M226 400 q2 -30 36 -34 q36 2 44 34 Z" fill="#1c0f30"/>
+          <path d="M232 398 q6 -18 26 -22" stroke="#3a2260" stroke-width="2" fill="none" opacity=".7"/>
+          <path d="M238 268 q24 -10 48 0 l8 66 q4 34 -30 34 q-34 0 -30 -34 Z" fill="url(#gBlue)"/>
+          <path d="M238 268 q24 -10 48 0 l2 14 q-26 10 -52 0 Z" fill="#5d9be2" opacity=".3"/>
+          <path d="M242 288 q22 10 40 2 l2 8 q-20 8 -44 -2 Z" fill="#e0b25c"/>
+          <path d="M240 280 q-14 12 -12 34 l9 2 q-1 -18 10 -28 Z" fill="#2a5da8"/>
+          <path d="M284 278 q13 -10 18 -24 l9 4 q-6 18 -21 29 Z" fill="#356fbe"/>
+          <circle cx="308" cy="253" r="5.5" fill="#f3d0a9"/>
+          <circle cx="318" cy="240" r="3.4" fill="#bda987"/>
+          <circle cx="326" cy="254" r="4.2" fill="#cbb794"/>
+          <circle cx="316" cy="268" r="2.8" fill="#b09c7c"/>
+          <circle cx="262" cy="246" r="12" fill="#f3d0a9"/>
+          <path d="M250 242 q12 -6 24 0" stroke="#7c5a3a" stroke-width="1.2" fill="none" opacity=".55"/>
+          <path d="M256 247 q2 1.5 4 0 M266 247 q2 1.5 4 0" stroke="#2a1c12" stroke-width="1.1" fill="none"/>
+          <path d="M250 240 l-5 -10 l5 1 l-3 -11 l7 6 l1 -11 l5 9 l5 -9 l1 11 l7 -6 l-3 11 l5 -1 l-5 10 q-12 -7 -23 0 Z" fill="#8f86a8"/>
+          <path d="M252 252 q10 7 20 0 q7 20 2 44 q-6 12 -12 12 q-8 0 -12 -12 q-5 -24 2 -44 Z" fill="#e9e4f4"/>
+          <path d="M258 258 q-2 22 2 36" stroke="#c7bfdc" stroke-width="1" fill="none"/>
+          <path d="M244 236 C248 214 256 202 262 198 C266 195 270 198 270 202 C272 212 274 224 276 236 Z" fill="url(#gBlueHat)"/>
+          <path d="M246 227 l28 0 l1 7 l-29 0 Z" fill="#e0b25c" opacity=".9"/>
+          <ellipse cx="262" cy="238" rx="24" ry="5.5" fill="#2a5da8"/>
+          <circle cx="267" cy="199" r="2.4" fill="#ffe6a8"/>
+        </g>
+
+        <!-- 灰袍老法师 -->
+        <g>
+          <path d="M380 232 L384 398" stroke="#6b472c" stroke-width="5" stroke-linecap="round"/>
+          <path d="M379 232 L382 398" stroke="#9a6a42" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+          <g>
+            <path d="M370 200 l-3 -8 l6 4 Z" fill="#8a5a38"/>
+            <path d="M388 200 l3 -8 l-6 4 Z" fill="#8a5a38"/>
+            <ellipse cx="379" cy="212" rx="10" ry="13" fill="#9c6a44"/>
+            <ellipse cx="379" cy="216" rx="6.5" ry="8" fill="#c9a377"/>
+            <circle cx="375" cy="209" r="3.6" fill="#f6ecd8"/><circle cx="383" cy="209" r="3.6" fill="#f6ecd8"/>
+            <circle cx="375" cy="209" r="1.6" fill="#221410"/><circle cx="383" cy="209" r="1.6" fill="#221410"/>
+            <path d="M379 212 l-2 3 l4 0 Z" fill="#e0a95c"/>
+          </g>
+          <path d="M318 252 q28 -9 56 0 l8 110 q0 26 -36 26 q-36 0 -36 -26 Z" fill="url(#gGrey)"/>
+          <path d="M340 262 l12 0 l6 108 q-12 6 -24 0 Z" fill="#cfc7e2" opacity=".28"/>
+          <path d="M322 304 q24 10 48 0 l1 9 q-24 10 -50 0 Z" fill="#c9a35b" opacity=".85"/>
+          <path d="M326 278 q-8 18 0 34 l9 -2 q-6 -14 0 -28 Z" fill="#77758f"/>
+          <circle cx="330" cy="314" r="5" fill="#f3d0a9"/>
+          <path d="M366 276 q10 -18 9 -36 l10 2 q0 22 -11 40 Z" fill="#7c7a96"/>
+          <circle cx="381" cy="238" r="5" fill="#f3d0a9"/>
+          <circle cx="348" cy="234" r="12" fill="#f3d0a9"/>
+          <path d="M342 232 q2 1.5 4 0 M352 232 q2 1.5 4 0" stroke="#2a1c12" stroke-width="1.1" fill="none"/>
+          <path d="M342 228 q4 -3 8 0 M352 228 q4 -3 8 0" stroke="#efeaf8" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <path d="M336 240 q12 8 24 0 q8 30 3 62 q-5 16 -15 16 q-10 0 -15 -16 q-5 -32 3 -62 Z" fill="#f1edf9"/>
+          <path d="M344 244 q-3 34 2 58" stroke="#d2cbe4" stroke-width="1.2" fill="none"/>
+          <path d="M326 223 C332 208 338 194 344 186 C348 180 352 181 353 187 C356 198 359 210 362 223 Z" fill="url(#gGreyHat)"/>
+          <path d="M330 214 l30 -1 l1 8 l-31 1 Z" fill="#c9a35b" opacity=".9"/>
+          <ellipse cx="346" cy="225" rx="27" ry="6" fill="#8b89a6"/>
+          <circle cx="352" cy="182" r="2.6" fill="#ffe6a8"/>
+        </g>
+
+        <!-- 粉裙女巫 -->
+        <g>
+          <path d="M106 224 q-12 28 -8 66 q3 8 9 3 q-3 -32 5 -58 Z" fill="#b95f34"/>
+          <path d="M104 282 q-16 48 -20 106 q24 14 48 0 q10 -20 12 -52 q2 -32 2 -56 Z" fill="url(#gPink)"/>
+          <path d="M110 290 q-4 52 4 96" stroke="#f6a8cd" stroke-width="2" fill="none" opacity=".5"/>
+          <path d="M82 380 q32 18 64 0" stroke="#e0b25c" stroke-width="2" fill="none" opacity=".85"/>
+          <path d="M100 342 q-16 16 -24 26 l7 7 q12 -9 24 -22 Z" fill="#5b338f"/>
+          <path d="M90 354 l9 6 M82 362 l9 6" stroke="#d9c7ee" stroke-width="2" stroke-linecap="round" opacity=".75"/>
+          <ellipse cx="76" cy="376" rx="7" ry="4" fill="#2a1440"/>
+          <path d="M106 242 q12 -7 24 0 l4 44 q-16 8 -32 0 Z" fill="#d95f9e"/>
+          <path d="M108 244 q10 -5 20 0 l1 12 q-11 4 -22 0 Z" fill="#f6a8cd" opacity=".55"/>
+          <path d="M106 282 q12 5 24 0" stroke="#e0b25c" stroke-width="1.6" fill="none"/>
+          <path d="M106 252 q-16 8 -26 22 l7 7 q10 -13 25 -19 Z" fill="#e77fb4"/>
+          <circle cx="76" cy="284" r="5" fill="#f3d0a9"/>
+          <circle cx="68" cy="290" r="9.5" fill="url(#gBubble)" stroke="#c9f0ff" stroke-opacity=".7"/>
+          <circle cx="65" cy="287" r="2" fill="#fff" opacity=".8"/>
+          <path d="M130 248 q15 -18 26 -30 l8 6 q-11 16 -26 30 Z" fill="#e77fb4"/>
+          <circle cx="164" cy="216" r="5" fill="#f3d0a9"/>
+          <path d="M164 216 L178 188" stroke="#d9b16a" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M182 180 l1.6 5.4 l5.4 1.6 l-5.4 1.6 l-1.6 5.4 l-1.6 -5.4 l-5.4 -1.6 l5.4 -1.6 Z" fill="#ffe6a8"/>
+          <circle cx="182" cy="187" r="10" fill="#ffdf9a" opacity=".18"/>
+          <circle cx="118" cy="228" r="11.5" fill="#f3d0a9"/>
+          <path d="M112 227 q2 1.5 4 0 M121 227 q2 1.5 4 0" stroke="#2a1c12" stroke-width="1.1" fill="none"/>
+          <path d="M116 234 q3 3 7 0" stroke="#b9605f" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+          <path d="M104 222 q-4 24 2 44" stroke="#b95f34" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <path d="M132 222 q6 22 0 40" stroke="#b95f34" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <path d="M106 216 C110 192 120 176 132 170 C140 166 148 171 144 181 C136 194 140 206 138 216 Z" fill="url(#gPinkHat)"/>
+          <path d="M108 207 l29 -2 l1 8 l-30 1 Z" fill="#e0b25c" opacity=".9"/>
+          <ellipse cx="120" cy="218" rx="25" ry="6" fill="#5b1f66"/>
+          <path d="M147 174 l1.4 4.6 l4.6 1.4 l-4.6 1.4 l-1.4 4.6 l-1.4 -4.6 l-4.6 -1.4 l4.6 -1.4 Z" fill="#ffe6a8"/>
+        </g>
+
+        <!-- 兜帽少女 -->
+        <g>
+          <path d="M44 222 C36 226 30 240 28 258 C24 292 20 332 16 374 C26 384 44 388 54 382 C52 342 54 300 58 272 C61 250 55 232 44 222 Z" fill="url(#gTeal)"/>
+          <path d="M36 322 L52 322 L56 384 Q44 390 32 384 Z" fill="#5b3fa8"/>
+          <path d="M30 380 q14 8 28 0" stroke="#e0b25c" stroke-width="1.6" fill="none" opacity=".8"/>
+          <circle cx="44" cy="248" r="13" fill="#191127"/>
+          <circle cx="44" cy="250" r="10" fill="#f3d0a9"/>
+          <path d="M39 249 q1.6 1.4 3.4 0 M45.6 249 q1.6 1.4 3.4 0" stroke="#2a1c12" stroke-width="1.1" fill="none"/>
+          <path d="M41 255 q3 2.4 6 0" stroke="#b9605f" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+          <path d="M42 222 q10 -8 18 -2 q-4 10 -10 12 Z" fill="#3b3e96"/>
+          <path d="M44 270 l4 4 l-4 4 l-4 -4 Z" fill="#e0b25c"/>
+          <path d="M52 282 q16 2 22 16 l-7 6 q-7 -10 -19 -12 Z" fill="#454bb2"/>
+          <circle cx="76" cy="302" r="5" fill="#f3d0a9"/>
+          <circle cx="84" cy="308" r="9" fill="url(#gBubble)" stroke="#c9f0ff" stroke-opacity=".65"/>
+          <circle cx="81" cy="305" r="1.8" fill="#fff" opacity=".8"/>
+        </g>
+
+        <!-- 绿袍小魔法师 -->
+        <g>
+          <path d="M174 286 q18 -9 36 0 l6 14 q2 42 -4 84 q-20 10 -40 0 q-6 -42 -4 -84 Z" fill="url(#gGreen)"/>
+          <path d="M190 288 l4 0 l2 96 l-8 0 Z" fill="#e0b25c" opacity=".8"/>
+          <path d="M176 320 q16 6 34 0 l1 8 q-18 7 -36 0 Z" fill="#c9a35b" opacity=".9"/>
+          <path d="M176 294 q-12 12 -12 26 l8 3 q0 -12 10 -20 Z" fill="#3f7a58"/>
+          <circle cx="172" cy="324" r="4.6" fill="#f3d0a9"/>
+          <path d="M228 292 L230 398" stroke="#6b472c" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M206 292 q12 6 16 16 l-7 5 q-4 -8 -14 -12 Z" fill="#3f7a58"/>
+          <circle cx="226" cy="302" r="4.6" fill="#f3d0a9"/>
+          <path d="M230 280 l1.7 5.6 l5.6 1.7 l-5.6 1.7 l-1.7 5.6 l-1.7 -5.6 l-5.6 -1.7 l5.6 -1.7 Z" fill="#ffe6a8"/>
+          <circle cx="230" cy="287" r="11" fill="#ffdf9a" opacity=".2"/>
+          <circle cx="192" cy="272" r="12" fill="#f3d0a9"/>
+          <path d="M186 271 q2 1.5 4 0 M195 271 q2 1.5 4 0" stroke="#2a1c12" stroke-width="1.1" fill="none"/>
+          <path d="M189 278 q3 2.4 6 0" stroke="#b9605f" stroke-width="1.1" fill="none" stroke-linecap="round"/>
+          <path d="M182 264 q10 -6 20 0 q-4 6 -10 5 q-6 1 -10 -5 Z" fill="#7a4a2a"/>
+          <path d="M176 256 C180 238 186 230 194 226 C202 222 208 228 204 236 C198 246 200 250 208 256 Z" fill="url(#gGreenHat)"/>
+          <path d="M177 248 l30 0 l1 7 l-31 0 Z" fill="#e0b25c" opacity=".9"/>
+          <ellipse cx="192" cy="258" rx="23" ry="5.5" fill="#2f6b4f"/>
+          <circle cx="204" cy="226" r="2.2" fill="#ffe6a8"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="cta-wrap">
+      <button class="cta" onclick="showOnlineLobby()">
+        <svg class="cta-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.1 7.9L22 12l-7.9 2.1L12 22l-2.1-7.9L2 12l7.9-2.1Z" fill="currentColor"/></svg>
+        <span>开始游戏</span>
+      </button>
+      <button class="rule-btn" onclick="ABR.showRules()" aria-label="查看游戏规则">规则</button>
+      <p class="landing-note">2~5 人 · 实时联机 · 先到 8 分者胜</p>
+    </div>
+  </main>
+
+  <div class="landing-credit">@imStar100</div>
+</div>
+
+<!-- 联机大厅 -->
+<div id="online"></div>
+
+<!-- 游戏 -->
+<div id="game">
+  <div id="gameTop">
+    <div class="gt-title">🔮 出包魔法师</div>
+    <div class="gt-btns">
+      <button class="ghost-btn" onclick="ABR.showRules()">📖</button>
+      <button class="ghost-btn" id="muteBtn" onclick="SFX.toggle()">🔊</button>
+      <button class="ghost-btn" id="exitBtn" onclick="exitOnlineRoom()" style="display:none">🚪</button>
+    </div>
+  </div>
+  <button id="logBar" class="log-bar" type="button" aria-label="查看操作记录" onclick="ABR.openLog()">
+    <span class="lb-tag">记录</span>
+    <span class="lb-line" id="logLine"></span>
+    <span class="lb-more">›</span>
+  </button>
+  <div id="stageWrap"><div id="stage"></div></div>
+  <div id="palette"></div>
+</div>
+
+<!-- 通用弹窗 -->
+<div class="modal-overlay" id="modalOverlay" onclick="if(window.__modalLocked)return;if(event.target===this)closeModal()">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<script src="game.js"></script>
+<script src="audio.js?v=3"></script>
+<script src="fx.js?v=5"></script>
+<script src="render.js?v=24"></script>
+<script src="supabase.min.js"></script>
+<script src="net.js"></script>
+<script src="online.js?v=4"></script>
+<script src="../track.js?v=20261111" data-mode="online"></script>
+</body>
+</html>

@@ -1843,21 +1843,22 @@
       if (ok) toast('房间号已复制：' + text);
       else showCopyFallback(text);
     }
-    // 两条路都在点击手势内同步发起：
-    // - execCommand：微信/多数安卓浏览器真正生效的路径
-    // - Clipboard API：iOS Safari / 桌面浏览器可靠，但部分安卓厂商浏览器会 resolve 却不写入
-    var legacyOk = legacyCopy(text);
-    var p = null;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
+    // iOS 上 execCommand 经常「返回成功但没复制」，优先用 Clipboard API
+    var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIOS && navigator.clipboard && navigator.clipboard.writeText) {
+      var p = null;
       try { p = navigator.clipboard.writeText(text); } catch (e) { p = null; }
+      if (p && typeof p.then === 'function') {
+        p.then(function () { finish(true); }, function () { finish(legacyCopy(text)); });
+        setTimeout(function () { if (!settled) finish(legacyCopy(text)); }, 600);
+        return;
+      }
     }
-    if (p && typeof p.then === 'function') {
-      p.then(function () { finish(true); }, function () { finish(legacyOk); });
-      // writeText 挂起时不能干等，按 execCommand 的结果给反馈
-      setTimeout(function () { finish(legacyOk); }, 600);
-      return;
-    }
-    finish(legacyOk);
+    // 微信 / 安卓 / 桌面：手势内同步 execCommand 最可靠。
+    // 成功后不再调 Clipboard API——部分厂商浏览器 writeText 会 resolve 却清空剪贴板。
+    if (legacyCopy(text)) { finish(true); return; }
+    finish(false);
   }
 
   /* ---------------- 弹窗 ---------------- */

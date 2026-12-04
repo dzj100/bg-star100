@@ -1685,7 +1685,10 @@
       '</div>' +
       (summary.missed ? '<p class="warn">雅阁与后厨菜不够，少吃了 ' + summary.missed + ' 道。</p>' : '') +
       (breakdown ? '<details class="breakdown"><summary>收益明细</summary><ul>' + breakdown + '</ul></details>' : '') +
-      '<p class="summary-total">合计入账 <b>' + summary.total + '</b> 铜钱</p>';
+      '<p class="summary-total">合计入账 <b>' + summary.total + '</b> 铜钱</p>' +
+      (UI.aiAwaiting === 'summary'
+        ? '<p class="modal-sub nudge">电脑已结算，可展开「收益明细」查看构成；确认后点「下一位掌柜」继续。</p>'
+        : '');
     openModal('summary', '招待结算', body, '<button type="button" class="btn btn-primary" data-action="next-turn">下一位掌柜</button>', { dismissible: false, dice: true });
     UI.summaryShown = summary.id;
   }
@@ -1702,7 +1705,8 @@
         '<p>' + esc(event.notice) + '</p>' +
         (event.note ? '<small>' + esc(event.note) + '</small>' : '') +
       '</div>' +
-      '<p class="event-applied">此事件已经生效，可在顶栏「事件」中回看。</p>';
+      '<p class="event-applied">此事件已经生效，可在顶栏「事件」中回看。' +
+        (UI.aiAwaiting === 'event' ? '<span class="nudge">阅读后点「接旨」继续。</span>' : '') + '</p>';
     openModal('event', '接旨', body, '<button type="button" class="btn btn-primary" data-action="ack-event">接旨' + (remaining > 0 ? '（还有 ' + remaining + ' 张）' : '') + '</button>', { dismissible: false });
   }
 

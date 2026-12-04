@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>出包魔法师 · 法术演出预览</title>
+<style>
+  :root {
+    --bg: #070b16; --panel: #101a2c; --line: #23324c;
+    --text: #e9eef7; --dim: #8a97ad; --gold: #e8c06a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background:
+      radial-gradient(1100px 600px at 50% -10%, #12203a 0%, transparent 60%),
+      radial-gradient(900px 600px at 95% 110%, #10243a 0%, transparent 55%),
+      var(--bg);
+  }
+  header { padding: 18px 20px 2px; text-align: center; }
+  header h1 { margin: 0; font-size: 1.1rem; letter-spacing: .08em; color: var(--gold); }
+  header p { margin: 8px auto 0; max-width: 860px; color: var(--dim); font-size: .76rem; line-height: 1.5; }
+
+  .toolbar { max-width: 880px; margin: 13px auto 0; padding: 0 16px; }
+  .spell-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 7px; }
+  .spell-btn {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 0;
+    padding: 6px 2px 5px; border-radius: 10px; cursor: pointer; color: var(--text);
+    background: rgba(10,16,28,.85); border: 1.5px solid var(--c, #23324c);
+    transition: transform .1s, box-shadow .15s, background .15s;
+  }
+  .spell-btn:hover { transform: translateY(-1px); }
+  .spell-btn:active { transform: scale(.97); }
+  .spell-btn .si { font-size: 1.15rem; line-height: 1.25; }
+  .spell-btn .sn { font-weight: 800; font-size: .85rem; line-height: 1.1; color: #fff; }
+  .spell-btn .st { font-size: .6rem; color: #c6d1e2; white-space: nowrap; }
+  .spell-btn.active {
+    background: color-mix(in srgb, var(--c) 22%, rgba(10,16,28,.9));
+    box-shadow: 0 0 0 1px var(--c), 0 0 18px color-mix(in srgb, var(--c) 55%, transparent);
+  }
+  .spell-info {
+    margin: 9px 0 0; text-align: center; color: var(--dim); font-size: .74rem;
+    min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .spell-info b { color: var(--gold); }
+
+  .opts { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 10px 0 0; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button {
+    border: 0; background: transparent; color: var(--dim); padding: 7px 13px;
+    font-size: .78rem; cursor: pointer;
+  }
+  .seg button.on { background: rgba(232,192,106,.16); color: var(--gold); }
+  .opts > button {
+    border: 1px solid var(--line); background: rgba(16,26,44,.8); color: var(--text);
+    border-radius: 10px; padding: 7px 14px; font-size: .78rem; cursor: pointer;
+  }
+  .opts > button:active { transform: scale(.97); }
+  .hint { width: 100%; text-align: center; color: #6f7c91; font-size: .7rem; margin-top: 2px; }
+  .file-warn {
+    margin: 0 0 10px; padding: 9px 12px; border-radius: 10px; font-size: .76rem; line-height: 1.5;
+    color: #ffd9a0; background: rgba(255,150,60,.12); border: 1px solid rgba(255,150,60,.45);
+  }
+
+  main {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start;
+    gap: 22px; padding: 14px 16px 26px;
+  }
+  .pane { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .pane h2 {
+    margin: 0; font-size: .74rem; font-weight: 600; letter-spacing: .1em; color: var(--dim);
+  }
+  .pane.actor h2 { color: #7fd1c1; }
+  .pane.watcher h2 { color: #b59cf0; }
+  /* holder 预留缩放后的占位，phone 内部仍是 390×844，保证与真机逐像素一致 */
+  .holder { position: relative; width: calc(390px * var(--z, 1)); height: calc(844px * var(--z, 1)); }
+  .phone {
+    position: absolute; left: 0; top: 0; width: 390px; height: 844px; overflow: hidden;
+    border-radius: 26px; border: 1px solid var(--line); background: #000;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55), 0 0 0 6px rgba(255,255,255,.03);
+    transform: scale(var(--z, 1)); transform-origin: top left;
+  }
+  .phone iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+  @media (max-width: 720px) {
+    .spell-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .spell-info { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔮 出包魔法师 · 法术演出预览</h1>
+  <p>
+    点任意法术，左右两个视口同时播放：<b>左＝施法者本机</b>（自己在下、可操作），
+    <b>右＝旁观者设备</b>（别人在左 / 上 / 右视角，等待条）。
+    画面与真机一致（含舞台缩放、日志条、施法台），引擎为真实 reducer。
+  </p>
+</header>
+
+<div class="toolbar">
+  <div class="spell-grid" id="spellGrid"></div>
+  <p class="spell-info" id="spellInfo">选择一道法术开始预览（也可按数字键 1–8）</p>
+  <div class="opts">
+    <div class="seg" id="nSeg">
+      <button type="button" data-n="3">3 人</button>
+      <button type="button" data-n="4" class="on">4 人</button>
+      <button type="button" data-n="5">5 人</button>
+    </div>
+    <button type="button" id="replayBtn">↻ 重播</button>
+    <button type="button" id="loopBtn">▶ 连播全部</button>
+    <span class="hint">预览帧里的施法台禁止点击；日志条可点开查看。刷新页面不会保存状态。</span>
+  </div>
+</div>
+
+<main>
+  <section class="pane actor">
+    <h2>释放方视角 · 本机</h2>
+    <div class="holder"><div class="phone"><iframe id="frameActor" title="释放方视角" scrolling="no"></iframe></div></div>
+  </section>
+  <section class="pane watcher">
+    <h2>旁观者视角 · 其他玩家</h2>
+    <div class="holder"><div class="phone"><iframe id="frameWatcher" title="旁观者视角" scrolling="no"></iframe></div></div>
+  </section>
+</main>
+
+<script src="game.js"></script>
+<script src="fx-preview.js"></script>
+</body>
+</html>

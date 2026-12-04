@@ -88,6 +88,12 @@ function _esc(s){
 const _ui = () => window.INFIL_OL_UI;
 const _curSeatOf = st => (st && Number.isInteger(st.turnSeat)) ? st.turnSeat : -1;
 function _overNow(){ const st = _ui().state(); return !!(st && st.over); }
+/* 结算上报：over 是对象（{win,why,stats}），track.js 的 onlineState 只认布尔 over，
+   所以必须在状态落地处显式调用 onlineEnd。未开局/已结束的设备没有 round 起点，会自动忽略。 */
+function _trackEnd(st){
+  if(!st || !st.over) return;
+  try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd(st.over.win ? 'win' : 'lose'); } catch(e){}
+}
 function _engineSeatOf(st){
   const map = (st && Array.isArray(st._seatMap) && st._seatMap.length) ? st._seatMap : _seatMap;
   if(map && map.length){ const i = map.indexOf(_mySeat); if(i >= 0) return i; }
@@ -634,6 +640,7 @@ async function _sendLatest(status){
   if(!_roomId || !_started) return;
   const st = _ui().state();
   if(!st || !st.seats || !st.seats.length) return;
+  _trackEnd(st); // 房主自己走出最后一步时也在这里结算
   const pending = _pending; // 本份要携带的动作事件（在途期间可能被更新的动作覆盖）
   _pushSeq++;
   _lastPushCur = _curSeatOf(st);
@@ -755,6 +762,7 @@ async function _receiveState(st, firstEnter){
     _ui().setRoom(_roomId, (st.seats || []).length);
     await _ui().applyRemote(st, { replay: true });
     try { if (window.BG) BG.onlineState('playing', st); } catch (e) {}
+    _trackEnd(st); // 别人走出最后一步时，房主在这里结算
     _lastPushCur = _curSeatOf(st); // 镜像对方推送的当前行动座位：避免在对方新局上重复补推
     if(firstEnter) _toastNet('对局开始：' + (st.seats || []).length + ' 人协作');
     _startReconcile();
@@ -924,6 +932,8 @@ function olDissolveConfirm(){
 }
 
 function _cleanupOnline(){
+  // 对局中途解散/离开：补一条 end=left（已正常结算过的设备没有 round 起点，会自动忽略）
+  try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd('left'); } catch (e) {}
   if(_unsub){ _unsub(); _unsub = null; }
   _stopWaitReconcile();
   _stopReconcile();
@@ -974,6 +984,7 @@ async function _tryReconnect(){
       // intro:false —— 中途重连不再回放开局弹窗（把当前 introId 记为已见）
       await _ui().applyRemote(room.state, { replay: false, intro: false });
       try { if (window.BG) BG.onlineState('playing', room.state); } catch (e) {}
+      _trackEnd(room.state); // 刷新恢复到已结束对局：补结算
       _lastPushCur = _curSeatOf(room.state);
       _startReconcile();
       _toastNet('已恢复到房间 ' + _roomId);

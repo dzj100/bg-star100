@@ -1799,6 +1799,8 @@ body.is-landing .scene-svg { display: none; }
 .event-banner p { font-size: .8rem; line-height: 1.7; color: var(--ink); }
 .event-banner small { display: block; margin-top: 8px; font-size: .65rem; color: var(--ink-faint); }
 .event-applied { margin-top: 12px; text-align: center; font-size: .66rem; color: var(--ink-faint); letter-spacing: .06em; }
+.nudge { animation: nudgeBreath 2.6s ease-in-out infinite; }
+@keyframes nudgeBreath { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
 .event-btn { position: relative; }
 .event-btn.has-active { border-color: rgba(169, 81, 59, .45); color: var(--red-deep); }
 .event-dot {
@@ -2121,6 +2123,12 @@ body.is-landing .scene-svg { display: none; }
   transition: opacity .18s ease, transform .18s ease;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+body.modal-open .toast {
+  top: calc(64px + env(safe-area-inset-top));
+  bottom: auto;
+  transform: translate(-50%, -10px);
+}
+body.modal-open .toast.show { transform: translate(-50%, 0); }
 
 /* ============================ 响应式 ============================ */
 

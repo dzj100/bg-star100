@@ -1,0 +1,53 @@
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+const REPO = path.resolve(__dirname, '..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.json': 'application/json' };
+function serve(req, res) {
+  const p = decodeURIComponent(req.url.split('?')[0]);
+  const f = path.join(REPO, p === '/' ? '/index.html' : p);
+  if (!f.startsWith(REPO) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'Content-Type': (MIME[path.extname(f)] || 'application/octet-stream') + '; charset=utf-8' });
+  fs.createReadStream(f).pipe(res);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const server = http.createServer(serve);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.route('**/*', (route) => route.request().url().startsWith(base) ? route.continue() : route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await page.goto(base + '/dasong-merchants/index.html', { waitUntil: 'load' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'load' });
+  await page.click('[data-action="landing-start"]');
+  await page.waitForSelector('#setupScreen:not([hidden])');
+  await page.click('[data-action="player-count"][data-count="2"]');
+  await page.click('[data-action="ai-mode"][data-mode="ai"]');
+  await page.click('[data-action="ai-seat"][data-seat="1"]');
+  await page.click('[data-action="ai-seat"][data-seat="0"]');
+  await page.click('[data-action="start"]');
+  await page.waitForSelector('#gameScreen:not([hidden])');
+  await page.evaluate(() => { if (!window.DSM.state.eventQueue.length) window.DSM._triggerEvent('taxes'); });
+  await page.waitForSelector('.sheet [data-action="ack-event"]', { timeout: 30000 });
+  const eventText = await page.textContent('.sheet');
+  if (eventText.indexOf('阅读后点「接旨」继续') < 0) throw new Error('事件弹层缺少阅读提示');
+  const evAnim = await page.$eval('.event-applied .nudge', (el) => getComputedStyle(el).animationName);
+  if (evAnim !== 'nudgeBreath') throw new Error('事件提示未应用呼吸动画：' + evAnim);
+  await page.screenshot({ path: path.join(__dirname, '.verify-note-event.png') });
+  await page.click('.sheet [data-action="ack-event"]');
+  await page.waitForSelector('.sheet [data-action="next-turn"]', { timeout: 60000 });
+  const summaryText = await page.textContent('.sheet');
+  if (summaryText.indexOf('电脑已结算，可展开「收益明细」') < 0) throw new Error('结算弹层缺少查看提示');
+  const sumAnim = await page.$eval('.modal-sub.nudge', (el) => getComputedStyle(el).animationName);
+  if (sumAnim !== 'nudgeBreath') throw new Error('结算提示未应用呼吸动画：' + sumAnim);
+  await page.evaluate(() => { const d = document.querySelector('.sheet details.breakdown'); if (d) d.open = true; });
+  await sleep(200);
+  await page.screenshot({ path: path.join(__dirname, '.verify-note-summary.png') });
+  console.log('弹层内提示验收通过');
+  await browser.close();
+  server.close();
+})().catch((e) => { console.error('失败：', e && e.stack || e); process.exit(1); });
