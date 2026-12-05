@@ -438,6 +438,13 @@ h1,h2,h3,p{margin:0;}
 .modal h2{color:var(--gold);font-size:1.15rem;margin-bottom:12px;text-align:center;}
 .rules-body p{color:#c2ccda;font-size:.85rem;line-height:1.6;margin-bottom:9px;}
 .rules-body b{color:var(--gold);}
+.rules-body p > b:first-child{font-size:1rem;}
+.rules-table{width:100%;border-collapse:collapse;margin:4px 0 10px;font-size:.8rem;}
+.rules-table th{color:var(--gold);font-weight:700;text-align:left;padding:5px 8px;
+  background:rgba(10,16,28,.6);border-bottom:1px solid var(--line);}
+.rules-table td{color:#c2ccda;padding:6px 8px;line-height:1.4;border-bottom:1px solid rgba(255,255,255,.06);}
+.rules-table tbody tr:last-child td{border-bottom:none;}
+.rules-table td:first-child{color:#fff;font-weight:700;width:46%;}
 .rules-list{display:flex;flex-direction:column;gap:6px;margin:8px 0 4px;}
 .rule-row{display:grid;grid-template-columns:22px 88px 1fr;align-items:center;gap:8px;
   background:rgba(10,16,28,.6);border-left:3px solid var(--c);border-radius:7px;padding:7px 9px;}

@@ -187,7 +187,7 @@
     if (e.t === 'next') return '第 ' + e.r + ' 轮开始 · ' + nm + ' 先手';
     if (e.t === 'use') {
       const sp = spellOf(e.c);
-      let s = (e.ok ? nm + ' 施放 ' : nm + ' 出包！声称 ') + sp.icon + sp.short;
+      let s = (e.ok ? nm + ' 施放 ' : nm + ' 失败！声称 ') + sp.icon + sp.short;
       if (e.d) s += ' · 🎲' + e.d;
       const marks = hpMarks(e);
       if (marks) s += ' · ' + marks;
@@ -197,7 +197,7 @@
     if (e.t === 'take') return nm + ' 取走 1 张秘密宝石（宝库余 ' + e.rest + '）';
     if (e.t === 'stop') return nm + ' 停止 · 补 ' + e.drew + ' 张过场';
     if (e.t === 'round') {
-      const why = { clear: '清手', kill: '击杀', self: '出包致死' }[e.reason] || '结算';
+      const why = { clear: '清手', kill: '击杀', self: '施法失败扣血' }[e.reason] || '结算';
       const gains = [];
       for (let k = 0; k < S.N; k++) if (e.gains[k]) gains.push(esc(S.names[k]) + ' +' + e.gains[k]);
       let s = '第 ' + e.r + ' 轮结束（' + why + '）' + (gains.length ? ' · ' + gains.join('，') : '');
@@ -283,7 +283,7 @@
       /* 巨龙出包要等掷骰才扣 d，血差即真实损失 */
       const pre = S.lastOp && S.lastOp.lastHps;
       const lost = pre ? Math.max(1, pre[S.playerId] - S.hps[S.playerId]) : 1;
-      hint = '<div class="hint">出包扣了 ' + lost + ' 血，补牌并过场。</div>';
+      hint = '<div class="hint">失败扣了 ' + lost + ' 血，补牌并过场。</div>';
     } else if (S.state === 'WAIT_DICE') {
       hint = '<div class="hint">点「掷骰」决定效果。</div>';
     } else if (S.state === 'WAIT_SEE') {
@@ -721,7 +721,7 @@
         AGFX.ring(castP.x, castP.y - 6, { r0: 8, r1: 40, color: '255,120,120', life: 0.35 });
         AGFX.shake('sm');
         hitSeat(lo.playerId);
-        floatAt(castP, '出包 -' + (dmg.length ? dmg[0].d : 1), 'bad');
+        floatAt(castP, '失败 -' + (dmg.length ? dmg[0].d : 1), 'bad');
         if (window.SFX) SFX.damage();
         return;
       }
@@ -1013,10 +1013,18 @@
     openModal(
       '<h2>出包魔法师 · 规则</h2>'
       + '<div class="rules-body">'
-      + '<p><b>目标</b>：多轮累计，<b>先到 8 分</b>者胜（可并列）。</p>'
-      + '<p><b>核心</b>：每人 5 颗符文宝石，<b>别人看得见、你看不见自己的</b>。轮到你必须报一道法术施放——手里真有就成功，没有就<b>出包</b>自扣 1 血。</p>'
-      + '<p><b>连击</b>：成功后手牌未空，可继续报<b>不低于上一张</b>的法术；也可停止（补到 5 张并过场）。</p>'
-      + '<p><b>回合结束</b>：①有人清空手牌 +3（其余 0）；②有人被击杀 击杀者 +3、其余存活 +1；③自己出包致死 其余存活 +1。结算时<b>存活者</b>每张秘密宝石 +1。</p>'
+      + '<p><b>目标</b>：多轮累计，<b>先到 8 分</b>者胜。</p>'
+      + '<p><b>核心</b>：每人 5 颗符文宝石，<b>别人看得见、你看不见自己的</b>。轮到你必须报一道法术施放——手里真有就成功，没有就<b>施法失败（出包 | trouble）</b>自扣 1 血。</p>'
+      + '<p><b>连击</b>：成功后手牌未空，可继续报<b>不低于上一张</b>的法术；也可直接停止施法（补到 5 张并过场）。</p>'
+      + '<p><b>回合结束</b>：</p>'
+      + '<table class="rules-table">'
+      + '<thead><tr><th>触发</th><th>计分</th></tr></thead>'
+      + '<tbody>'
+      + '<tr><td>有人清空手牌</td><td>无手牌玩家 +3 分、其余玩家 0 分</td></tr>'
+      + '<tr><td>有人被击杀</td><td>击杀者 +3 分、其余存活 +1 分</td></tr>'
+      + '<tr><td>施法失败至 0 血</td><td>其余存活 +1 分</td></tr>'
+      + '</tbody></table>'
+      + '<p>🎁 结算时，存活玩家每张秘密宝石 +1 分。</p>'
       + '<p><b>上下家</b>：下家在你的左手边（出牌方向）。</p>'
       + rows
       + '</div>'
