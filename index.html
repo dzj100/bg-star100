@@ -78,8 +78,14 @@ button { font-family:inherit; }
 .section-link { margin-left:auto; padding:2px 2px 2px 8px; font-size:.7rem; font-weight:800; color:var(--gold-l); text-shadow:0 1px 2px rgba(0,0,0,.4); }
 .section-link:hover { color:#fff; }
 
+.sort-group { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.sort-chip { padding:3px 9px; border:1px solid rgba(255,240,214,.22); border-radius:999px; background:rgba(76,50,27,.55); color:rgba(244,233,215,.72); font-size:.66rem; font-weight:800; cursor:pointer; transition:background .15s, color .15s, border-color .15s; }
+.sort-chip:hover { background:rgba(255,240,214,.12); color:#f4e9d7; }
+.sort-chip.active { background:var(--gold); border-color:var(--gold); color:#fff; }
+
 .game-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
-.game-card { display:flex; flex-direction:column; align-items:center; gap:7px; padding:14px 8px 12px; background:var(--card-bg); border:1px solid rgba(43,38,32,.09); border-radius:var(--radius); box-shadow:0 3px 10px rgba(0,0,0,.35); text-align:center; min-width:0; transition:transform .15s, box-shadow .15s; }
+.game-card { position:relative; display:flex; flex-direction:column; align-items:center; gap:7px; padding:14px 8px 12px; background:var(--card-bg); border:1px solid rgba(43,38,32,.09); border-radius:var(--radius); box-shadow:0 3px 10px rgba(0,0,0,.35); text-align:center; min-width:0; transition:transform .15s, box-shadow .15s; }
+.card-new { position:absolute; top:6px; right:7px; padding:2px 6px; border-radius:999px; background:var(--accent); color:#fff; font-size:.56rem; font-weight:800; line-height:1.25; letter-spacing:.05em; box-shadow:0 1px 3px rgba(0,0,0,.25); }
 @media (hover:hover) { .game-card:hover { transform:translateY(-2px); box-shadow:0 10px 22px rgba(0,0,0,.45); } }
 .game-card:active { transform:scale(.96); }
 .card-icon { height:40px; display:flex; align-items:center; justify-content:center; font-size:33px; line-height:1; }
@@ -122,6 +128,7 @@ button { font-family:inherit; }
 .result-icon .ico-img { width:24px; height:24px; object-fit:contain; }
 .result-main { flex:1; min-width:0; }
 .result-name { display:block; font-size:.85rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.result-new { margin-left:5px; padding:1px 5px; border-radius:999px; background:var(--accent); color:#fff; font-size:.56rem; font-weight:800; }
 .result-sub { display:block; font-size:.67rem; color:var(--text-dim); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .result-mode { flex:none; font-size:.63rem; font-weight:800; padding:3px 8px; border-radius:999px; }
 .mode-solo { background:rgba(76,150,94,.18); color:#35743f; }
@@ -211,6 +218,7 @@ button { font-family:inherit; }
   #portal { padding-left:12px; padding-right:12px; }
   .topbar { padding-left:12px; padding-right:12px; }
   .game-grid { gap:8px; }
+  .sort-chip { padding:3px 7px; font-size:.64rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior:auto; }
@@ -250,11 +258,25 @@ button { font-family:inherit; }
 <div id="portal">
   <main class="content">
     <section class="section" id="sec-solo">
-      <div class="section-head"><h2>单机游戏</h2><span class="section-count" id="count-solo"></span></div>
+      <div class="section-head">
+        <h2>单机游戏</h2><span class="section-count" id="count-solo"></span>
+        <div class="sort-group" role="group" aria-label="单机游戏排序">
+          <button class="sort-chip" type="button" data-sort="new">最新</button>
+          <button class="sort-chip" type="button" data-sort="hot">最热</button>
+          <button class="sort-chip" type="button" data-sort="old">最早</button>
+        </div>
+      </div>
       <div class="game-grid" id="grid-solo"></div>
     </section>
     <section class="section" id="sec-online">
-      <div class="section-head"><h2>联机对战</h2><span class="section-count" id="count-online"></span><a class="section-link" href="rooms.html" style="opacity: 0;">找房间 ›</a></div>
+      <div class="section-head">
+        <h2>联机对战</h2><span class="section-count" id="count-online"></span>
+        <div class="sort-group" role="group" aria-label="联机游戏排序">
+          <button class="sort-chip" type="button" data-sort="new">最新</button>
+          <button class="sort-chip" type="button" data-sort="hot">最热</button>
+          <button class="sort-chip" type="button" data-sort="old">最早</button>
+        </div>
+      </div>
       <div class="game-grid" id="grid-online"></div>
     </section>
   </main>
@@ -599,6 +621,7 @@ var GAMES = [
   { mode:'solo',   name:'大宋百商图', players:'1~4人', min:1, max:4,  type:'模拟经营管理', icon:'🏮', url:'dasong-merchants/index.html' },
   { mode:'solo',   name:'牛头王',     players:'1人',  min:1, max:1,  type:'人机手牌博弈',   icon:ICO_BULL, url:'six-nimmt/index.html' },
   { mode:'solo',   name:'面具摔跤手', players:'1人', min:1, max:1,  type:'人机手牌博弈',   icon:ICO_MASK, url:'maskmen/index.html' },
+  { mode:'solo',   name:'女巫的毒药', players:'2~4人', min:2, max:4,  type:'欢乐翻牌博弈',   icon:'🧪',    url:'witch-poison/index.html', released:'2026-12-08' },
   /* —— 联机 —— */
   { mode:'online', name:'弑君者OL',   players:'2~4人',  min:2, max:4,  type:'合作扑克闯关', icon:'⚔️',    url:'regicide/index_ol.html' },
   { mode:'online', name:'月面探险OL', players:'2~5人',  min:2, max:5,  type:'合作角色扮演', icon:'🌕',    url:'moon-adventure/index_ol.html' },
@@ -608,28 +631,134 @@ var GAMES = [
   { mode:'online', name:'炸弹克星OL', players:'2~5人',  min:2, max:5,  type:'合作推理解谜', icon:ICO_BOMB, url:'bomb-busters/index.html' },
   { mode:'online', name:'流冰航路OL', players:'2~4人', min:2, max:4, type:'合作策略解谜', icon:'⛵',  url:'frozen-passage/index_ol.html' },
   { mode:'online', name:'同词相遇OL', players:'2~4人', min:2, max:4, type:'联机默契猜词', icon:ICO_SAME, url:'same-word/index.html' },
-  { mode:'online', name:'狼人真言OL', players:'4~10人', min:4, max:10, type:'欢乐聚会猜词', icon:'🐺', url:'werewords/index_ol.html' },
-  { mode:'online', name:'出包魔法师OL', players:'2~5人', min:2, max:5, type:'联机魔法推理', icon:ICO_ABRACA, url:'abraca/index.html' },
+  { mode:'online', name:'狼人真言OL', players:'4~10人', min:4, max:10, type:'欢乐聚会猜词', icon:'🐺', url:'werewords/index_ol.html', released:'2026-11-29' },
+  { mode:'online', name:'出包魔法师OL', players:'2~5人', min:2, max:5, type:'联机魔法推理', icon:ICO_ABRACA, url:'abraca/index.html', released:'2026-12-05' },
 ];
+
+/* 热度 = 站点统计里各游戏目录的 opens，仅用于【最热】排序，不在界面展示 */
+var HEAT_BY_FOLDER = {
+  'bomb-busters': 1017,
+  'take-time': 334,
+  'dasong-merchants': 328,
+  'infiltraitors': 140,
+  'werewords': 100,
+  'same-word': 60,
+  'frozen-passage': 53,
+  'regicide': 43,
+  'fugitive': 41,
+  'uno-single-player': 27,
+  'palm-island': 22,
+  'scoundrel': 18,
+  'dog-joker': 16,
+  'maskmen': 16,
+  'moon-adventure': 15,
+  'wizard': 12,
+  'that-time-you-killed-me': 11,
+  'ticket-collector': 9,
+  'incan-gold': 8,
+  'six-nimmt': 7,
+  'mountaineer': 7,
+  'cat-diary': 7,
+  'undersea-explorer': 6,
+  'abraca': 5
+};
+
+/* 数组顺序即发布时间顺序（越靠后越新）；新游戏追加到末尾并补 released:'YYYY-MM-DD'，7 天内显示【新】 */
+GAMES.forEach(function(g, i){
+  g.order = i;
+  g.heat = HEAT_BY_FOLDER[g.url.split('/')[0]] || 0;
+});
 
 /* ---------------- 渲染列表 ---------------- */
 /* 按模式拆分数据，一次性渲染两个网格并写入数量徽标 */
 var SOLO = GAMES.filter(function(g){ return g.mode === 'solo'; });
 var ONLINE = GAMES.filter(function(g){ return g.mode === 'online'; });
 
+/* ---------------- 排序（单机/联机各自独立） ---------------- */
+var SORT_KEYS = { solo: 'bg-star100:sort:solo', online: 'bg-star100:sort:online' };
+var NEW_MS = 7 * 24 * 60 * 60 * 1000;
+
+function readSortMode(section){
+  try {
+    var v = localStorage.getItem(SORT_KEYS[section]);
+    if (v === 'new' || v === 'hot' || v === 'old') return v;
+  } catch (e) {}
+  return 'new';
+}
+
+var sortModes = { solo: readSortMode('solo'), online: readSortMode('online') };
+
+/* released 按本地日期解析，避免 UTC 零点在部分时区提前/延后 */
+function isNew(g){
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(g.released || '');
+  if (!m) return false;
+  var diff = Date.now() - new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+  return diff >= 0 && diff <= NEW_MS;
+}
+
+/* 最新/最早按数组顺序；最热按 heat 倒序，热度相同按最新在前 */
+function sortGames(list, mode){
+  var arr = list.slice();
+  if (mode === 'hot') {
+    arr.sort(function(a, b){ return (b.heat - a.heat) || (b.order - a.order); });
+  } else if (mode === 'old') {
+    arr.sort(function(a, b){ return a.order - b.order; });
+  } else {
+    arr.sort(function(a, b){ return b.order - a.order; });
+  }
+  return arr;
+}
+
 /* 生成单个游戏卡片的 HTML（列表网格与“常玩”分区共用；data-name 供点击计数） */
 function cardHTML(g){
   return '<a class="game-card" href="' + g.url + '" data-name="' + g.name + '">' +
+    (isNew(g) ? '<span class="card-new">新</span>' : '') +
     '<span class="card-icon">' + g.icon + '</span>' +
     '<span class="card-title">' + g.name + '</span>' +
     '<span class="card-meta"><span class="tag">' + g.players + '</span><span class="card-type">' + g.type + '</span></span>' +
   '</a>';
 }
 
-document.getElementById('grid-solo').innerHTML = SOLO.map(cardHTML).join('');
-document.getElementById('grid-online').innerHTML = ONLINE.map(cardHTML).join('');
+/* 排序按分区独立渲染；常玩分区不参与排序 */
+function renderGrid(gridId, list, mode){
+  document.getElementById(gridId).innerHTML = sortGames(list, mode).map(cardHTML).join('');
+}
+function renderSolo(){ renderGrid('grid-solo', SOLO, sortModes.solo); }
+function renderOnline(){ renderGrid('grid-online', ONLINE, sortModes.online); }
+renderSolo();
+renderOnline();
 document.getElementById('count-solo').textContent = SOLO.length + ' 款';
 document.getElementById('count-online').textContent = ONLINE.length + ' 款';
+
+/* 点哪个分区的按钮只重排该分区，两个分区的选择分别记忆 */
+(function initSort(){
+  function chipsOf(section){
+    return document.querySelectorAll('#' + (section === 'online' ? 'sec-online' : 'sec-solo') + ' .sort-chip');
+  }
+  function paint(section){
+    var chips = chipsOf(section);
+    for (var i = 0; i < chips.length; i++) {
+      var on = chips[i].dataset.sort === sortModes[section];
+      chips[i].classList.toggle('active', on);
+      chips[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+  paint('solo');
+  paint('online');
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest && e.target.closest('.sort-chip');
+    if (!btn) return;
+    var sec = btn.closest('.section');
+    if (!sec) return;
+    var section = sec.id === 'sec-online' ? 'online' : 'solo';
+    var value = btn.dataset.sort;
+    if (value === sortModes[section]) return;
+    sortModes[section] = value;
+    try { localStorage.setItem(SORT_KEYS[section], value); } catch (err) {}
+    paint(section);
+    if (section === 'online') renderOnline(); else renderSolo();
+  });
+})();
 
 /* ---------------- 常玩：localStorage 记录打开次数，取前 3 ---------------- */
 var PLAY_KEY = 'bg-star100:plays';
@@ -714,7 +843,7 @@ function renderResults(){
     return '<a class="result-item" href="' + g.url + '" data-name="' + g.name + '">' +
       '<span class="result-icon">' + g.icon + '</span>' +
       '<span class="result-main">' +
-        '<span class="result-name">' + g.name + '</span>' +
+        '<span class="result-name">' + g.name + (isNew(g) ? '<span class="result-new">新</span>' : '') + '</span>' +
         '<span class="result-sub">' + g.players + ' · ' + g.type + '</span>' +
       '</span>' +
       '<span class="result-mode ' + (g.mode === 'online' ? 'mode-online' : 'mode-solo') + '">' + (g.mode === 'online' ? '联机' : '单机') + '</span>' +

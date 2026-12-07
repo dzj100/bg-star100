@@ -28,6 +28,9 @@
   var lastHostNow = 0;
   var clockSaved = null;
   var clockSavedKey = '';
+  // 剩余 ≤350ms 就自动提交（SPEC §4）：给推送留出网络时间，
+  // 别卡在 0 点才发，否则很容易被房主宽限期收口判成超时
+  var AUTO_SUBMIT_MARGIN_MS = 350;
   var draft = '';
   var draftRound = '';
   var autoSubmitKey = '';
@@ -1429,7 +1432,7 @@
     var el = $('#hostOffline');
     if (!el) return;
     var r = rawRemain();
-    var late = r != null && r < -8000 && !netIsHost();
+    var late = r != null && r < -12000 && !netIsHost();
     el.hidden = !late;
   }
 
@@ -1513,7 +1516,7 @@
   function autoSubmitIfNeeded() {
     if (!S || S.phase !== 'playing' || !S.deadline) return;
     var rem = rawRemain();
-    if (rem == null || rem > 0) return;
+    if (rem == null || rem > AUTO_SUBMIT_MARGIN_MS) return;
     var rk = roundKeyNow();
     if (autoSubmitKey === rk) return;
     var me = mySeat();
@@ -1796,7 +1799,8 @@
     }
     if (isDeparted(target)) return '<span class="claim-chip dead">已离席</span>';
     if (exactWith(me, target)) return '<span class="claim-chip hit">✓ 撞上了</span>';
-    if (!words[me] || !words[target]) return '<span class="claim-chip dead">本轮超时</span>';
+    if (!words[me]) return '<span class="claim-chip dead">你本轮超时</span>';
+    if (!words[target]) return '<span class="claim-chip dead">TA 本轮超时</span>';
     var my = claimOn(me, target);
     var theirs = claimOn(target, me);
     if (my) return '<button class="claim-btn on" data-act="claim" data-seat="' + target + '">' + (theirs ? '互选成功 ✓' : '已认证，等 TA') + '</button>';
@@ -1863,6 +1867,9 @@
     if (isDeparted(me)) {
       out += '<p class="my-claim-line">你已离席，等待房主推进…</p>';
     } else {
+      if (!revealWords()[me]) {
+        out += '<p class="my-claim-line">你本轮超时，本轮不能参与认证。</p>';
+      }
       out += '<button class="btn ' + (mine ? 'btn-secondary' : 'btn-primary') + ' btn-lg" data-act="toggle-ready">' +
         (mine ? '取消准备' : (isLastRound() ? '准备好了，看结算 →' : '准备好了，下一局 →')) + '</button>';
     }
@@ -3317,7 +3324,16 @@
 
   /* ---------------- 房主循环 ---------------- */
 
-  function hostLoop() {
+  var finalPullKey = '';
+  var finalPulling = false;
+
+  function needFinalPull() {
+    if (!S || S.phase !== 'playing' || !S.deadline || !window.SWG) return false;
+    if (typeof SWG.allDone !== 'function' || SWG.allDone(S)) return false;
+    return Date.now() >= S.deadline + (Number(SWG.GRACE_MS) || 0);
+  }
+
+  function runHostTick() {
     if (!S || !window.SWG || typeof SWG.hostTick !== 'function' || !netIsHost()) return;
     // party 揭晓期的认证对由房主重算进 history.pairs（history 是房主字段，成员算的不落库）
     var pairsChanged = false;
@@ -3333,6 +3349,32 @@
       renderGame();
       SWR.pushState();
     }
+  }
+
+  /* 超时收口前强制拉一次最新状态：成员在宽限期内写进数据库的提交，
+     可能因 Realtime 抖动/轮询差一拍还没合并进房主内存，直接结算会把它们判成超时 */
+  function hostLoop() {
+    if (!S || !window.SWG || !netIsHost()) return;
+    var rk = roundKey(S);
+    if (needFinalPull() && finalPullKey !== rk) {
+      finalPullKey = rk;
+      finalPulling = true;
+      var done = function () {
+        finalPulling = false;
+        runHostTick();
+      };
+      var p = (window.SWN && typeof SWN.pull === 'function') ? SWN.pull() : null;
+      if (p && typeof p.then === 'function') {
+        var timer = setTimeout(done, 2500); // 拉取挂起时也要收口，避免整局卡住
+        p.then(function () { clearTimeout(timer); done(); },
+               function () { clearTimeout(timer); done(); });
+      } else {
+        done();
+      }
+      return;
+    }
+    if (finalPulling) return;
+    runHostTick();
   }
 
   /* ---------------- 事件 ---------------- */

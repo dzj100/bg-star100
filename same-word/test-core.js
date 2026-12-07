@@ -654,7 +654,7 @@ test('限时宽限期补空并揭晓', () => {
   const tickAt = S.deadline + SWG.GRACE_MS;
   ok(SWG.hostTick(S, tickAt));
   eq(S.phase, 'reveal');
-  eq(S.subs[1], { word: '', at: tickAt, done: true, round: 1 });
+  eq(S.subs[1], { word: '', at: tickAt, done: true, round: 1, filled: true });
   eq(S.history[0].words, ['西瓜', '', '']);
 });
 test('tick 幂等：揭晓后不重复写历史', () => {
@@ -846,6 +846,23 @@ test('相同 at 取远端', () => {
   remote.ready = { 0: { on: false, at: T0 + 5 } };
   const out = SWG.mergeState(local, remote, { seat: 1, isHost: false });
   eq(out.ready[0].on, false);
+});
+test('代填空词不覆盖远端真实提交（at 更旧也算数）', () => {
+  // 房主先按超时代填了空词（at 更晚），随后合并到成员真实的早提交
+  const local = mkDuel();
+  local.subs = { 1: { word: '', at: T0 + 20000, done: true, round: 1, filled: true } };
+  const remote = mkDuel();
+  remote.subs = { 1: { word: '海', at: T0 + 14500, done: true, round: 1 } };
+  const out = SWG.mergeState(local, remote, { seat: 0, isHost: true });
+  eq(out.subs[1].word, '海');
+});
+test('本地真实提交不被远端代填空词覆盖（成员视角）', () => {
+  const local = mkDuel();
+  local.subs = { 0: { word: '苹果', at: T0 + 50, done: true, round: 1 } };
+  const remote = mkDuel();
+  remote.subs = { 0: { word: '', at: T0 + 20000, done: true, round: 1, filled: true } };
+  const out = SWG.mergeState(local, remote, { seat: 1, isHost: false });
+  eq(out.subs[0].word, '苹果');
 });
 test('轮次变化丢弃本地旧轮字段', () => {
   const local = mkParty();

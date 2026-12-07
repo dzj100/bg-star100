@@ -689,6 +689,23 @@
     }, POLL_MS);
   }
 
+  /** 房主结算收口：无视限频强制拉一次最新状态并应用 */
+  async function pullNow() {
+    if (!_room || _closed) return false;
+    try {
+      const room = await _fetchRoom();
+      if (!_room || _closed) return false;
+      if (!room) { _close('not-found'); return false; }
+      _setNet(true);
+      _handleRow(room, true);
+      return true;
+    } catch (e) {
+      console.warn('[SWN] pull failed:', (e && e.message) || e);
+      _setNet(false);
+      return false;
+    }
+  }
+
   function _stopTimers() {
     if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
     if (_resubTimer) { clearTimeout(_resubTimer); _resubTimer = null; }
@@ -1063,6 +1080,7 @@
     startGame: startGame,
     setWaiting: setWaiting,
     pushState: pushState,
+    pull: pullNow,
     getRoomView: getRoomView,
     getSeats: getSeats,
     getSeat: getSeat,

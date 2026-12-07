@@ -1,6 +1,6 @@
 /* 关于弹窗数据：发版时只需要改这个文件。supportQrs 填赞赏码图片路径即可展示。 */
 window.ABOUT_DATA = {
-  updated: '2026-12-05',
+  updated: '2026-12-08',
   authorUrl: 'https://xhslink.com/m/6v4n9vWAfvp',
   // 可放微信/支付宝两张，也可只放一张：{ label: '微信', src: 'support-wechat.png' }
   supportQrs: [
@@ -10,6 +10,7 @@ window.ABOUT_DATA = {
     {
       month: '2026 年 12 月',
       items: [
+        { d: '12.08', t: '新游戏《女巫的毒药》上线' },
         { d: '12.05', t: '新游戏《出包魔法师》上线' },
         { d: '12.03', t: '《狼人真言》联机模式交互优化；《大宋百商图》新增人机模式' },
         { d: '12.02', t: '修复《炸弹克星》第 10 关仅 1 人有手牌时可连续单人剪线' }

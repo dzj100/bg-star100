@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="herb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#EDE0C8">
+<meta name="description" content="女巫的毒药 · 2~4 人同屏翻牌博弈，小心毒药和道具互坑">
+<title>女巫的毒药 · 2~4 人同屏</title>
+<script>
+(function () {
+  try {
+    var p = JSON.parse(localStorage.getItem('witch-poison-prefs') || 'null');
+    document.documentElement.dataset.theme = p && p.theme === 'lavender' ? 'lavender' : 'herb';
+  } catch (e) {
+    document.documentElement.dataset.theme = 'herb';
+  }
+})();
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ================= 首页 ================= -->
+  <section id="screen-landing" class="screen landing">
+    <div class="land-bg" aria-hidden="true">
+      <span class="land-sun"></span>
+      <span class="land-arch"></span>
+      <svg class="sprig sprig-l" viewBox="0 0 170 270" fill="none">
+        <path d="M30 258C58 215 80 160 92 94c4-22 9-42 17-60" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M91 93C67 91 48 78 40 54c25 1 44 14 51 39Z" fill="currentColor"/>
+        <path d="M82 133C58 135 39 124 29 101c25-4 45 8 53 32Z" fill="currentColor"/>
+        <path d="M70 174C48 180 28 172 16 152c23-8 44 0 54 22Z" fill="currentColor"/>
+        <path d="M55 216C35 225 16 220 5 203c21-11 42-6 50 13Z" fill="currentColor"/>
+        <path d="M98 49c9-18 24-27 43-27-6 19-21 28-43 27Z" fill="currentColor"/>
+        <path d="M88 102c11-17 27-23 45-19-10 18-26 24-45 19Z" fill="currentColor"/>
+        <path d="M77 151c12-16 28-21 46-15-11 17-26 22-46 15Z" fill="currentColor"/>
+        <path d="M63 197c12-15 28-19 45-12-12 16-27 20-45 12Z" fill="currentColor"/>
+      </svg>
+      <svg class="sprig sprig-r" viewBox="0 0 170 270" fill="none">
+        <path d="M30 258C58 215 80 160 92 94c4-22 9-42 17-60" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M91 93C67 91 48 78 40 54c25 1 44 14 51 39Z" fill="currentColor"/>
+        <path d="M82 133C58 135 39 124 29 101c25-4 45 8 53 32Z" fill="currentColor"/>
+        <path d="M70 174C48 180 28 172 16 152c23-8 44 0 54 22Z" fill="currentColor"/>
+        <path d="M55 216C35 225 16 220 5 203c21-11 42-6 50 13Z" fill="currentColor"/>
+        <path d="M98 49c9-18 24-27 43-27-6 19-21 28-43 27Z" fill="currentColor"/>
+        <path d="M88 102c11-17 27-23 45-19-10 18-26 24-45 19Z" fill="currentColor"/>
+        <path d="M77 151c12-16 28-21 46-15-11 17-26 22-46 15Z" fill="currentColor"/>
+        <path d="M63 197c12-15 28-19 45-12-12 16-27 20-45 12Z" fill="currentColor"/>
+      </svg>
+      <svg class="land-mushroom" viewBox="0 0 90 100" fill="none">
+        <path class="mush-cap" d="M12 49C12 30 27 17 45 17s33 13 33 32c0 5-4 8-9 8H21c-5 0-9-3-9-8Z" stroke-width="2.5"/>
+        <circle class="mush-spot" cx="31" cy="40" r="4"/>
+        <circle class="mush-spot" cx="57" cy="32" r="3.2"/>
+        <circle class="mush-spot" cx="65" cy="47" r="2.6"/>
+        <path class="mush-stem" d="M34 57v20c0 6 5 11 11 11s11-5 11-11V57" stroke-width="2.5" stroke-linejoin="round"/>
+        <path class="mush-line" d="M39 68h12" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span class="land-plus p1">+</span>
+      <span class="land-plus p2">+</span>
+      <span class="land-plus p3">+</span>
+      <span class="land-plus p4">+</span>
+    </div>
+
+    <div class="land-window">
+      <header class="land-top">
+        <span class="land-kicker">同屏桌游 · 2–4 人</span>
+        <div class="land-tools">
+          <button id="btnTheme" class="land-tool" type="button">
+            <span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>皮肤</span>
+          </button>
+          <button id="btnSound" class="sound-btn" type="button" aria-label="音效开关">🔊</button>
+        </div>
+      </header>
+
+      <div class="land-hero">
+        <div class="land-emblem" aria-hidden="true">
+          <svg viewBox="0 0 120 144" fill="none">
+            <path class="emb-body" d="M49 12h22v14c0 2 1 4 3 5l15 10c4 3 6 7 6 12v62c0 7-6 13-13 13H41c-7 0-13-6-13-13V53c0-5 2-9 6-12l15-10c2-1 3-3 3-5V12Z" stroke-width="3" stroke-linejoin="round"/>
+            <path class="emb-liquid" d="M28 78h64v35c0 5-4 9-9 9H37c-5 0-9-4-9-9V78Z"/>
+            <path class="emb-line" d="M28 78h64" stroke-width="2.5"/>
+            <rect class="emb-cork" x="47" y="6" width="26" height="11" rx="4" stroke-width="2.5"/>
+            <rect class="emb-label" x="39" y="87" width="42" height="25" rx="3" stroke-width="2.2"/>
+            <text class="emb-mark" x="60" y="104" text-anchor="middle" font-size="16" font-weight="700">毒</text>
+            <path class="emb-shine" d="M35 60c5-3 10-4 16-4" stroke-width="3" stroke-linecap="round"/>
+            <circle class="emb-seal" cx="101" cy="28" r="10" stroke-width="2.2"/>
+            <path class="emb-seal-line" d="M101 23v10M96 28h10" stroke-width="2" stroke-linecap="round"/>
+            <path class="emb-leaf" d="M21 97c-5 2-7 6-6 11M15 107c5-1 8 1 10 5" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <p class="land-eyebrow">A LITTLE POISON · A LOT OF FUN</p>
+        <h1 class="logo-title">女巫的<span>毒药</span></h1>
+        <p class="logo-sub">翻牌下毒 · 道具互坑 · 活到最后</p>
+        <div class="land-facts">
+          <span><b>5×5</b> 牌阵</span>
+          <span><b>25</b> 张牌 / 含 3 毒</span>
+          <span><b>24</b> 张道具</span>
+        </div>
+      </div>
+
+      <div class="land-foot">
+        <div class="land-actions">
+          <button id="btnContinue" class="land-btn land-btn-ghost hidden" type="button">继续上局</button>
+          <button id="btnStart" class="land-btn land-btn-primary" type="button">
+            <span>开始游戏</span><span class="land-btn-arrow" aria-hidden="true">→</span>
+          </button>
+          <button id="btnRules" class="land-btn land-btn-text" type="button">
+            <span>先看玩法</span><span class="land-btn-arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+        <div class="land-divider" aria-hidden="true"><span></span><i>✳</i><span></span></div>
+        <p class="land-tip"><span class="tip-mark" aria-hidden="true">!</span>你永远猜不到下一颗糖里藏着什么秘密</p>
+      </div>
+    </div>
+    <div class="credit">@imStar100</div>
+  </section>
+
+  <!-- ================= 开局准备 ================= -->
+  <section id="screen-setup" class="screen setup hidden">
+    <header class="topbar">
+      <button id="btnSetupBack" class="icon-btn" type="button" aria-label="返回">‹</button>
+      <b>开局准备</b>
+      <button id="btnThemeSetup" class="theme-btn" type="button" aria-label="切换皮肤">
+        <span class="swatch" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>皮肤</span>
+      </button>
+    </header>
+    <div class="setup-body">
+      <div class="setup-block">
+        <div class="block-label">玩家人数</div>
+        <div id="countSeg" class="seg"></div>
+      </div>
+      <div id="setupPlayers" class="setup-players"></div>
+      <div class="setup-block">
+        <div class="block-label">先手</div>
+        <div id="firstSeg" class="seg seg-wrap"></div>
+      </div>
+      <div class="setup-block">
+        <div class="block-label">角色牌池 · 开局随机不重复</div>
+        <div id="charPool" class="char-pool"></div>
+      </div>
+    </div>
+    <footer class="setup-foot">
+      <button id="btnBegin" class="btn btn-primary btn-wide" type="button">开始游戏 🧪</button>
+    </footer>
+  </section>
+
+  <!-- ================= 对局 ================= -->
+  <section id="screen-game" class="screen game hidden">
+    <header class="topbar game-top">
+      <button id="btnHome" class="icon-btn" type="button" aria-label="回到首页">⌂</button>
+      <b class="top-title">女巫的毒药</b>
+      <div class="top-actions">
+        <button id="btnTheme2" class="icon-btn" type="button" aria-label="切换皮肤">
+          <span class="icon-swatch" aria-hidden="true"><i></i><i></i><i></i></span>
+        </button>
+        <button id="btnSound2" class="icon-btn" type="button" aria-label="音效开关">🔊</button>
+        <button id="btnRules2" class="icon-btn" type="button" aria-label="玩法">📖</button>
+        <button id="btnReset" class="icon-btn" type="button" aria-label="重开">↺</button>
+      </div>
+    </header>
+    <div id="hud" class="hud"></div>
+    <div id="statusbar" class="statusbar" aria-live="polite"></div>
+    <main class="board-wrap">
+      <div id="board" class="board"></div>
+      <div id="vignette" class="vignette" aria-hidden="true"></div>
+    </main>
+    <button id="logstrip" class="logstrip" type="button"></button>
+    <footer id="actionbar" class="actionbar"></footer>
+  </section>
+
+  <!-- ================= 结算 ================= -->
+  <section id="screen-over" class="screen over hidden">
+    <div id="confetti" class="confetti" aria-hidden="true"></div>
+    <div class="over-card">
+      <div class="over-crown" id="overCrown">🏆</div>
+      <h2 id="overTitle">终局</h2>
+      <p id="overSub"></p>
+      <div id="overRows" class="over-rows"></div>
+      <div class="over-actions">
+        <button id="btnAgain" class="btn btn-primary" type="button">再来一局</button>
+        <button id="btnOverHome" class="btn btn-ghost" type="button">返回首页</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+  <div id="fxRoot" class="fx-root" aria-hidden="true"></div>
+</div>
+
+<script src="game.js"></script>
+<script src="audio.js"></script>
+<script src="render.js"></script>
+<script src="../track.js?v=20261206"></script>
+</body>
+</html>

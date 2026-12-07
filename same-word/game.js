@@ -8,9 +8,10 @@
   var TIME_OPTIONS = [0, 15, 30, 60];
   var PARTY_ROUNDS = [10, 15, 20];
   var LIMITS = { WORD: 10, NAME: 12, MIN_PARTY_ROUNDS: 5, MAX_PARTY_ROUNDS: 50 };
-  // 房主在真正截止后再等一拍：成员按本机校准的时钟提交，
-  // 会因收到开轮状态的网络延迟而晚到，宽限期要覆盖这段延迟
-  var GRACE_MS = 3000;
+  // 房主在真正截止后再等收尾：成员按本机校准的时钟提交，倒计时会整体晚于
+  // 房主 deadline 一段「开轮状态到达延迟」（轮询兜底最多 2.5s），推送本身还要
+  // 1~2 个往返；宽限期需覆盖这两段，且房主结算前会强制拉一次最新状态
+  var GRACE_MS = 6000;
 
   var RE_STRIP = /[\s\p{P}~\uFF5E\u00B7\u2026]/gu;
   var RE_ALNUM = /[\p{L}\p{N}]/u;
@@ -260,7 +261,9 @@
       var sub = S.subs && S.subs[s];
       if (sub && sub.done && (sub.round == null || sub.round === S.round)) return;
       S.subs = S.subs || {};
-      S.subs[s] = { word: '', at: t, done: true, round: S.round };
+      // filled：房主代填的超时空词。合并时不参与「空词 vs 真词」的 at 竞争，
+      // 避免跨设备时钟把宽限期内到达的真词抹掉
+      S.subs[s] = { word: '', at: t, done: true, round: S.round, filled: true };
       filled.push(s);
     });
     return filled;
@@ -636,7 +639,9 @@
     return isFinite(n) ? n : NaN;
   }
 
-  /* 同轮按 at 比较，相等取 remote（远端为准） */
+  /* 同轮按 at 比较，相等取 remote（远端为准）。
+     房主代填的空词（filled）不得用 at 清掉同轮玩家真实提交的词，反之亦然：
+     at 来自各自设备，跨设备比较没有意义 */
   function mergeSeatMap(localMap, remoteMap) {
     var o = cloneMap(remoteMap);
     Object.keys(localMap || {}).forEach(function (k) {
@@ -644,6 +649,8 @@
       var b = (remoteMap || {})[k];
       if (!a) return;
       if (!b) { o[k] = Object.assign({}, a); return; }
+      if (a.filled && !b.filled && str(b.word)) return;
+      if (b.filled && !a.filled && str(a.word)) { o[k] = Object.assign({}, a); return; }
       var aa = atOf(a), bb = atOf(b);
       if (isFinite(aa) && (!isFinite(bb) || aa > bb)) o[k] = Object.assign({}, a);
     });
