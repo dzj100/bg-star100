@@ -247,6 +247,10 @@
   function applyRow(row) {
     const st = row.state;
     if (st._pushId && _myPushIds.has(st._pushId)) return; /* 自己的回声 */
+    /* 数据采集：结算由收到终局状态的设备上报。开局起点只存在房主设备的
+       localStorage 中，最后一手常由其他玩家推送，必须在房主收到终局时结算，
+       否则只有房主恰好做最后一手时才有 online_end。非房主设备无起点，调用为无操作。 */
+    if (st.finish && window.BG && BG.onlineState) BG.onlineState('finished', st);
     _gameStarted = true;
     AG.mySeat = _engineSeat(st._seatMap, _mySeat); AG.isHost = _isHost; AG.S = st;
     window.__onlineActive = true;
