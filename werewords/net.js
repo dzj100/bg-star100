@@ -5,7 +5,8 @@
  * 与同词相遇 net.js 的差异：
  *  - 前缀 werewords-，最多 10 人；
  *  - 座位带 clientId，用于刷新重连/同名玩家/并发加入时确认“这一席是不是我”；
- *  - 加入时多次读回校验，降低多人同时进房抢同一空位的概率；
+ *  - 入座/离开走服务端原子函数 join_room_cid / leave_room_cid（见 werewords/room-rpc.sql），
+ *    行锁内按 clientId 认领原座位或分配最小空位；函数未部署时回退旧的多次读回校验逻辑；
  *  - 本文件只发单次请求，重试/退避由 online.js 负责。
  */
 
@@ -43,6 +44,17 @@ function generateRoomId() {
 function _sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
+
+/** 服务端原子函数尚未部署（PGRST202 / schema cache）时返回 true，调用方回退旧逻辑 */
+function _isMissingRpc(error) {
+  if (!error) return false;
+  const msg = String(error.message || error.details || '');
+  return error.code === 'PGRST202' || /Could not find the function|schema cache/i.test(msg);
+}
+
+// join_room_cid 未部署：本页只探测一次（部署 SQL 后刷新页面即恢复）
+let _joinCidRpcMissing = false;
+let _leaveCidRpcMissing = false;
 
 /* ------------------------------------------------------------------ */
 /*  房间 CRUD                                                          */
@@ -115,12 +127,44 @@ async function _removeMySeat(roomId, clientId) {
 
 /**
  * 加入房间（仅 waiting）
+ * 走服务端原子函数 join_room_cid（行锁 + clientId 认领 + 最小空位分配），
+ * 并发加入不会撞座位号；函数未部署时回退旧的多次读回校验逻辑。
  * @param {string} shortId
  * @param {string} playerName
  * @param {string} clientId
  * @returns {Promise<{seatIndex:number, room:object}>}
  */
 async function netJoinRoom(shortId, playerName, clientId) {
+  const cid = clientId || '';
+  if (!cid) throw new Error('缺少客户端标识，请刷新后重试');
+  if (_joinCidRpcMissing) return _legacyJoinRoom(shortId, playerName, cid);
+
+  const roomId = _fullId(shortId);
+  try {
+    const { data, error } = await _supabase.rpc('join_room_cid', {
+      p_room_id: roomId,
+      p_name: playerName,
+      p_client_id: cid,
+      p_max_players: NET_CONFIG.MAX_PLAYERS,
+    });
+    if (error) {
+      if (!_isMissingRpc(error)) throw new Error(error.message || '加入房间失败');
+    } else {
+      if (!data || typeof data.seatIndex !== 'number' || !data.room || !Array.isArray(data.room.seats)) {
+        throw new Error('加入房间失败：服务端返回异常');
+      }
+      return { seatIndex: data.seatIndex, room: data.room };
+    }
+  } catch (e) {
+    if (!_isMissingRpc(e)) throw e;
+  }
+  _joinCidRpcMissing = true;
+  console.warn('[net] join_room_cid 未部署，回退到旧的加入逻辑');
+  return _legacyJoinRoom(shortId, playerName, cid);
+}
+
+/** 旧版加入逻辑（仅在 join_room_cid 未部署时使用） */
+async function _legacyJoinRoom(shortId, playerName, clientId) {
   const roomId = _fullId(shortId);
   const cid = clientId || '';
   if (!cid) throw new Error('缺少客户端标识，请刷新后重试');
@@ -208,7 +252,7 @@ async function netJoinRoom(shortId, playerName, clientId) {
 }
 
 /**
- * 离开房间：只移除 clientId 匹配的座位，避免误删别人
+ * 离开房间：按 clientId 精确移除（服务端原子操作，避免覆盖同时加入的成员）
  * @returns {Promise<void>}
  */
 async function netLeaveRoom(shortId, seatIndex, clientId) {
@@ -218,6 +262,32 @@ async function netLeaveRoom(shortId, seatIndex, clientId) {
     console.warn('[net] netLeaveRoom: missing clientId, refuse to remove by index');
     return;
   }
+  if (_leaveCidRpcMissing) return _legacyLeaveRoom(roomId, seatIndex, cid);
+
+  try {
+    const { error } = await _supabase.rpc('leave_room_cid', {
+      p_room_id: roomId,
+      p_client_id: cid,
+    });
+    if (!error) return;
+    if (!_isMissingRpc(error)) {
+      console.warn('[net] netLeaveRoom failed:', error.message);
+      return;
+    }
+  } catch (e) {
+    if (!_isMissingRpc(e)) {
+      console.warn('[net] netLeaveRoom failed:', e && e.message);
+      return;
+    }
+  }
+  _leaveCidRpcMissing = true;
+  console.warn('[net] leave_room_cid 未部署，回退到旧的离开逻辑');
+  await _legacyLeaveRoom(roomId, seatIndex, cid);
+}
+
+/** 旧版离开逻辑（仅在 leave_room_cid 未部署时使用） */
+async function _legacyLeaveRoom(roomId, seatIndex, clientId) {
+  const cid = clientId || '';
   const room = await _readRoom(roomId, 'seats');
   if (!room) {
     console.warn('[net] netLeaveRoom: room not found');

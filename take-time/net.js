@@ -2,6 +2,9 @@
  * net.js — Supabase 网络通信层（通用模板）
  * 负责房间 CRUD + Realtime 订阅
  *
+ * 入座/离开走服务端原子函数 join_room_free / leave_room（见 same-word/room-rpc.sql），
+ * 并发加入由行锁串行分配座位；函数未部署时自动回退旧逻辑。
+ *
  * 用法：
  *   1. 在 HTML 中引入本地 supabase 库：
  *      <script src="supabase.min.js"></script>
@@ -42,6 +45,16 @@ function _shortId(fullId) {
     : fullId;
 }
 
+/** 服务端原子函数尚未部署（PGRST202 / schema cache）时返回 true，调用方回退旧逻辑 */
+function _isMissingRpc(error) {
+  if (!error) return false;
+  const msg = String(error.message || error.details || '');
+  return error.code === 'PGRST202' || /Could not find the function|schema cache/i.test(msg);
+}
+
+// join_room_free 未部署：本页只探测一次，之后直接走旧逻辑（部署 SQL 后刷新页面即恢复）
+let _joinRpcMissing = false;
+
 /* ------------------------------------------------------------------ */
 
 function generateRoomId() {
@@ -55,31 +68,63 @@ function generateRoomId() {
  * @returns {string} 用户可见的 4 位房间号
  */
 async function netCreateRoom(hostName) {
-  let roomId;
-  let exists = true;
-  while (exists) {
-    roomId = generateRoomId();
-    const { data } = await _supabase.from('rooms').select('id').eq('id', roomId).single();
-    exists = !!data;
+  // 选号后插入仍可能被同刻的另一位房主抢先（23505）：换号重试，而不是直接失败
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let roomId = null;
+    for (let i = 0; i < 8; i++) {
+      const candidate = generateRoomId();
+      const { data } = await _supabase.from('rooms').select('id').eq('id', candidate).maybeSingle();
+      if (!data) { roomId = candidate; break; }
+    }
+    if (!roomId) throw new Error('房间号分配失败，请重试');
+
+    const { error } = await _supabase.from('rooms').insert({
+      id: roomId,
+      host_name: hostName,
+      status: 'waiting',
+      seats: [{ name: hostName, joinedAt: new Date().toISOString(), seatIndex: 0 }],
+    });
+    if (!error) return _shortId(roomId);
+    if (error.code !== '23505') throw error;
   }
-  const { error } = await _supabase.from('rooms').insert({
-    id: roomId,
-    host_name: hostName,
-    status: 'waiting',
-    seats: [{ name: hostName, joinedAt: new Date().toISOString(), seatIndex: 0 }],
-  });
-  if (error) throw error;
-  return _shortId(roomId);
+  throw new Error('房间号分配失败，请重试');
 }
 
 /**
  * 加入房间
+ * 走服务端原子函数 join_room_free（行锁 + 最小空位分配），避免并发加入撞座位号；
+ * 函数未部署时回退旧的客户端读改写逻辑。
  * @param {string} shortId - 用户输入的 4 位房间号（无前缀）
  * @param {string} playerName - 玩家昵称
- * @returns {{seatIndex: number, room: object}}
+ * @returns {{seatIndex: number, room: object}} room 为写回后的最新行快照
  */
 async function netJoinRoom(shortId, playerName) {
   const roomId = _fullId(shortId);
+  if (_joinRpcMissing) return _legacyJoinRoom(roomId, playerName);
+  try {
+    const { data, error } = await _supabase.rpc('join_room_free', {
+      p_room_id: roomId,
+      p_name: playerName,
+      p_max_players: NET_CONFIG.MAX_PLAYERS,
+    });
+    if (error) {
+      if (!_isMissingRpc(error)) throw new Error(error.message || '加入房间失败');
+    } else {
+      if (!data || typeof data.seatIndex !== 'number' || !data.room || !Array.isArray(data.room.seats)) {
+        throw new Error('加入房间失败：服务端返回异常');
+      }
+      return { seatIndex: data.seatIndex, room: data.room };
+    }
+  } catch (e) {
+    if (!_isMissingRpc(e)) throw e;
+  }
+  _joinRpcMissing = true;
+  console.warn('[net] join_room_free 未部署，回退到旧的加入逻辑');
+  return _legacyJoinRoom(roomId, playerName);
+}
+
+/** 旧版加入逻辑（仅在 join_room_free 未部署时使用） */
+async function _legacyJoinRoom(roomId, playerName) {
   const { data: room, error } = await _supabase
     .from('rooms')
     .select('*')
@@ -87,6 +132,7 @@ async function netJoinRoom(shortId, playerName) {
     .single();
   if (error || !room) throw new Error('房间不存在');
   if (room.status === 'playing') throw new Error('游戏已开始');
+  if (room.status === 'finished') throw new Error('房间已解散');
   if (room.seats.length >= NET_CONFIG.MAX_PLAYERS) throw new Error('房间已满');
 
   const seats = [...room.seats];
@@ -99,6 +145,7 @@ async function netJoinRoom(shortId, playerName) {
     .eq('id', roomId);
   if (updateError) throw updateError;
 
+  room.seats = seats;
   return { seatIndex, room };
 }
 
@@ -133,6 +180,28 @@ async function netUpdateGameState(shortId, gameState, status) {
  */
 async function netLeaveRoom(shortId, seatIndex) {
   const roomId = _fullId(shortId);
+  try {
+    const { error } = await _supabase.rpc('leave_room', {
+      p_room_id: roomId,
+      p_seat_index: seatIndex,
+    });
+    if (!error) return;
+    if (!_isMissingRpc(error)) {
+      console.warn('[net] netLeaveRoom failed:', error.message);
+      return;
+    }
+  } catch (e) {
+    if (!_isMissingRpc(e)) {
+      console.warn('[net] netLeaveRoom failed:', e && e.message);
+      return;
+    }
+  }
+  console.warn('[net] leave_room 未部署，回退到旧的离开逻辑');
+  await _legacyLeaveRoom(roomId, seatIndex);
+}
+
+/** 旧版离开逻辑（仅在 leave_room 未部署时使用） */
+async function _legacyLeaveRoom(roomId, seatIndex) {
   const { data: room, error } = await _supabase
     .from('rooms').select('seats').eq('id', roomId).single();
   if (error || !room) {

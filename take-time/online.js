@@ -336,7 +336,7 @@ async function onJoinRoom() {
     _saveSession();
     _departedHandled = false;
     _subscribeToRoom(roomId);
-    const seats = [...(room.seats || []), { name, joinedAt: new Date().toISOString(), seatIndex }];
+    const seats = (room.seats || []).slice().sort((a, b) => a.seatIndex - b.seatIndex);
     _knownSeatCount = seats.length;
     if (room.status === 'playing' && room.state) {
       // 加入时游戏已开始 → 直接进入
@@ -360,10 +360,16 @@ async function onJoinRoom() {
    等候室
    ============================================================ */
 
+/** 座位号是否紧凑（0..n-1）：引擎按 names 下标标识玩家，有空洞会错位 */
+function _seatsContiguous(seats) {
+  const list = (seats || []).slice().sort((a, b) => a.seatIndex - b.seatIndex);
+  return list.every((s, i) => s.seatIndex === i);
+}
+
 function renderWaitingRoom(room) {
   // 房主选关同步到成员端（等待阶段只读展示）
   window._olPendingChallenge = (room.state && room.state.pendingChallenge) || null;
-  const seats = room.seats || [];
+  const seats = (room.seats || []).slice().sort((a, b) => a.seatIndex - b.seatIndex);
   const colors = typeof HOOK_getPlayerColors === 'function' ? HOOK_getPlayerColors() : [];
   const seatsHTML = seats.map(s =>
     `<div class="setup-chip" style="margin-bottom:8px;width:100%;justify-content:space-between;padding:10px 14px;">
@@ -372,7 +378,10 @@ function renderWaitingRoom(room) {
     </div>`
   ).join('');
 
-  const canStart = _isHost && seats.length >= 2;
+  const canStart = _isHost && seats.length >= 2 && _seatsContiguous(seats);
+  const holeHint = canStart || !_isHost || seats.length < 2
+    ? ''
+    : `<p style="text-align:center;color:var(--danger);font-size:.8rem;margin-top:8px;">有玩家离开留下空位，等新玩家补位后再开始</p>`;
   const extrasHTML = typeof HOOK_waitingExtras === 'function' ? HOOK_waitingExtras() : '';
   const startBtnHTML = _isHost
     ? `<button class="start-btn" onclick="startOnlineGame()"
@@ -396,7 +405,7 @@ function renderWaitingRoom(room) {
       </div>
       ${seatsHTML}
       ${extrasHTML}
-      <div style="margin-top:16px;text-align:center;">${startBtnHTML}</div>
+      <div style="margin-top:16px;text-align:center;">${startBtnHTML}${holeHint}</div>
     </div>`;
 }
 
@@ -709,7 +718,11 @@ async function startOnlineGame() {
   _showNetLoading('正在开始游戏...');
   try {
     const room = await netGetRoom(_onlineRoomId);
-    const seats = room.seats || [];
+    const seats = (room.seats || []).slice().sort((a, b) => a.seatIndex - b.seatIndex);
+    if (!_seatsContiguous(seats)) {
+      alert('有玩家离开留下了空位，等新玩家补位后再开始');
+      return;
+    }
     _knownSeatCount = seats.length;
     _departedHandled = false;
     _gameStarted = true;

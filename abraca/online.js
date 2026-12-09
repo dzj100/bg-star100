@@ -29,6 +29,31 @@
     $('online').style.display = 'flex';
   }
 
+  /* ---------------- 网络加载遮罩 ---------------- */
+  function showNetLoading(text) {
+    let el = $('net-loading-overlay');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'net-loading-overlay';
+      el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);';
+      el.innerHTML = '<div style="background:var(--panel);padding:24px 36px;border-radius:12px;text-align:center;color:var(--text);font-size:1rem;">'
+        + '<div style="width:32px;height:32px;border:3px solid var(--line);border-top-color:var(--gold);border-radius:50%;animation:ab-nl-spin .7s linear infinite;margin:0 auto 12px;"></div>'
+        + '<span id="net-loading-text"></span>'
+        + '</div>';
+      const style = document.createElement('style');
+      style.textContent = '@keyframes ab-nl-spin{to{transform:rotate(360deg)}}';
+      el.appendChild(style);
+      document.body.appendChild(el);
+    }
+    $('net-loading-text').textContent = text || '加载中...';
+    el.style.display = 'flex';
+  }
+
+  function hideNetLoading() {
+    const el = $('net-loading-overlay');
+    if (el) el.style.display = 'none';
+  }
+
   /* ---------------- 大厅 ---------------- */
   window.showOnlineLobby = function () {
     showOnline();
@@ -50,6 +75,7 @@
     const name = prompt('输入你的名字（房主）:', '');
     if (!name || !name.trim()) return;
     _myName = name.trim();
+    showNetLoading('正在创建房间...');
     try {
       const rid = await netCreateRoom(_myName);
       _roomId = rid; _mySeat = 0; _isHost = true; _gameStarted = false;
@@ -57,7 +83,17 @@
       _knownSeats = [{ name: _myName, seatIndex: 0 }];
       subscribe();
       renderWaiting(_knownSeats);
-    } catch (e) { alert('创建房间失败: ' + e.message); }
+    } catch (e) {
+      alert('创建房间失败: ' + netErrorText(e));
+    } finally {
+      hideNetLoading();
+    }
+  }
+
+  /* 大厅座位号是稳定 id，引擎里的玩家编号是 names 数组下标。
+     等待阶段有人退出后座位号会出现空洞，开局时用 _seatMap 做一次映射。 */
+  function _engineSeat(map, lobbySeat) {
+    return (map && typeof map[lobbySeat] === 'number') ? map[lobbySeat] : lobbySeat;
   }
 
   async function onJoinRoom() {
@@ -66,15 +102,20 @@
     if (code.length !== 4) { alert('请输入 4 位房间号'); return; }
     if (!name) { alert('请输入名字'); return; }
     _myName = name;
+    showNetLoading('正在加入房间...');
     try {
       const { seatIndex, room } = await netJoinRoom(code, name);
       _roomId = code; _mySeat = seatIndex; _isHost = false; _gameStarted = false;
       saveSession();
-      _knownSeats = [...(room.seats || []), { name, seatIndex }];
+      _knownSeats = room.seats || [];
       subscribe();
       if (room.status === 'playing' && room.state) { applyRow(room); }
       else { renderWaiting(_knownSeats); }
-    } catch (e) { alert(e.message || '加入失败'); }
+    } catch (e) {
+      alert(netErrorText(e, '加入失败'));
+    } finally {
+      hideNetLoading();
+    }
   }
 
   window.onCreateRoom = onCreateRoom;
@@ -115,10 +156,13 @@
       if (seats.length < 2) { alert('至少 2 人才能开始'); return; }
       _knownSeats = seats;
       _departureHandled = false;
+      const seatMap = {};
+      seats.forEach((s, i) => { seatMap[s.seatIndex] = i; });
       const names = seats.map(s => s.name);
       const seed = (Date.now() & 0xffffffff) >>> 0;
-      AG.mySeat = _mySeat; AG.isHost = true;
+      AG.mySeat = _engineSeat(seatMap, _mySeat); AG.isHost = true;
       AG.S = AB.newGame(names, seed);
+      AG.S._seatMap = seatMap;
       _gameStarted = true;
       window.__onlineActive = true;
       /* 数据采集：房主真正开新局时记一次联机开局（刷新/重连不会走到这里） */
@@ -204,7 +248,7 @@
     const st = row.state;
     if (st._pushId && _myPushIds.has(st._pushId)) return; /* 自己的回声 */
     _gameStarted = true;
-    AG.mySeat = _mySeat; AG.isHost = _isHost; AG.S = st;
+    AG.mySeat = _engineSeat(st._seatMap, _mySeat); AG.isHost = _isHost; AG.S = st;
     window.__onlineActive = true;
     _applyingRemote = true;
     ABR.showGame();
@@ -260,7 +304,11 @@
   /* 重连补查：离线期间有人退出（座位已删，但 state 里仍含该座位） */
   function _checkReconnectDeparture(room) {
     if (_departureHandled || !room.state || room.state.finish) return;
-    const full = (room.state.names || []).map(function (n, i) { return { seatIndex: i, name: n }; });
+    const names = room.state.names || [];
+    const map = room.state._seatMap;
+    const full = map
+      ? Object.keys(map).map(function (k) { return { seatIndex: Number(k), name: names[map[k]] }; })
+      : names.map(function (n, i) { return { seatIndex: i, name: n }; });
     const gone = _missedNames(full, room.seats);
     if (gone.length) _handleDeparture(gone[0]);
   }

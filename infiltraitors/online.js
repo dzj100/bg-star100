@@ -239,7 +239,7 @@ async function _createRoom(name){
     renderWaitingRoom(_lastRow);
     _startWaitReconcile();
   } catch(e){
-    alert('创建房间失败：' + (e && e.message || e));
+    alert('创建房间失败：' + netErrorText(e));
   } finally { _busy = false; _setLoading(false); }
 }
 
@@ -306,7 +306,7 @@ async function olJoinRoom(){
     // 房主的配置若恰在「加入读写」间隙落库，首屏会暂时缺失：800ms 后快速补一次对账
     setTimeout(() => { if(!_started && _roomId) _reconcileRoom(); }, 800);
   } catch(e){
-    alert(e && e.message || '加入失败');
+    alert(netErrorText(e, '加入失败'));
   } finally { _busy = false; _setLoading(false); }
 }
 
@@ -535,7 +535,7 @@ async function olStartGame(){
     if(seats.length > window.INFIL_OL.SEAT_MAX){ alert('最多 ' + window.INFIL_OL.SEAT_MAX + ' 名玩家'); return; }
     await _launchGame(seats);
   } catch(e){
-    alert('开始游戏失败：' + (e && e.message || e));
+    alert('开始游戏失败：' + netErrorText(e));
   } finally { _busy = false; _setLoading(false); }
 }
 
@@ -578,7 +578,7 @@ async function olRematch(){
     }
     await _launchGame(seats);
   } catch(e){
-    alert('再来一局失败：' + (e && e.message || e));
+    alert('再来一局失败：' + netErrorText(e));
   } finally { _busy = false; _setLoading(false); }
 }
 
