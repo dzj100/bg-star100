@@ -314,6 +314,8 @@ function _subscribeToRoom(roomId) {
         S = row.state;
         initUidCounter();
         S.phase = 'playing';
+        // 结算兜底：断线/合并导致只收到 finished 行时也要结算（onlineEnd 幂等）
+        try { if (window.BG) BG.onlineState('playing', S); } catch (e) {}
         if (S.gameOver && !alreadyOver) {
           if (document.getElementById('app').style.display === 'none') {
             document.getElementById('online').style.display = 'none';

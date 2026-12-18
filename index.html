@@ -92,6 +92,7 @@ button { font-family:inherit; }
 .card-icon .ico-svg { height:36px; width:auto; }
 .card-icon .ico-svg.ico-same { height:40px; }
 .card-icon .ico-svg.ico-abraca { height:42px; }
+.card-icon .ico-svg.ico-som { height:42px; }
 .card-icon .ico-img { width:38px; height:38px; object-fit:contain; }
 .card-title { font-size:.84rem; font-weight:700; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .card-meta { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px 6px; max-width:100%; }
@@ -597,6 +598,29 @@ var ICO_ABRACA = '<svg class="ico-svg ico-abraca" viewBox="0 0 120 120" aria-hid
   '<path d="M70.5 89.5l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1Z" fill="#ffe6a8"/>' +
 '</svg>';
 
+/* 贴我头上：毛毡圆章 + 黄色小兽 + 额头红卡「?」，色值取游戏调色板（温馨毛毡小屋） */
+var ICO_SOM = '<svg class="ico-svg ico-som" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<circle cx="60" cy="60" r="55" fill="#FBF3E4" stroke="#3B2A1E" stroke-width="3.2"/>' +
+  '<circle cx="60" cy="60" r="47" fill="none" stroke="#9A6B3F" stroke-width="1.6" stroke-dasharray="5 5" opacity=".45"/>' +
+  '<g fill="#E9B949" stroke="#3B2A1E" stroke-width="2.6">' +
+    '<circle cx="35" cy="54" r="9"/><circle cx="85" cy="54" r="9"/>' +
+  '</g>' +
+  '<circle cx="60" cy="74" r="27" fill="#E9B949" stroke="#3B2A1E" stroke-width="2.8"/>' +
+  '<ellipse cx="44" cy="84" rx="5" ry="3.4" fill="#D9534F" opacity=".38"/>' +
+  '<ellipse cx="76" cy="84" rx="5" ry="3.4" fill="#D9534F" opacity=".38"/>' +
+  '<circle cx="50" cy="76" r="2.7" fill="#3B2A1E"/>' +
+  '<circle cx="70" cy="76" r="2.7" fill="#3B2A1E"/>' +
+  '<path d="M53 84Q60 90 67 84" fill="none" stroke="#3B2A1E" stroke-width="2.4" stroke-linecap="round"/>' +
+  '<g transform="rotate(-6 60 47)">' +
+    '<rect x="39" y="34" width="42" height="25" rx="6" fill="#D9534F" stroke="#3B2A1E" stroke-width="2.4"/>' +
+    '<text x="60" y="53" text-anchor="middle" font-size="19" font-weight="900" fill="#FFFBF2">?</text>' +
+  '</g>' +
+  '<g fill="#E9B949" stroke="#3B2A1E" stroke-width="1.6">' +
+    '<path d="M22 24l1.6 4.2 4.2 1.6-4.2 1.6L22 35.6l-1.6-4.2L16.2 29.8l4.2-1.6Z"/>' +
+    '<path d="M98 78l1.2 3.2 3.2 1.2-3.2 1.2L98 86.8l-1.2-3.2-3.2-1.2 3.2-1.2Z"/>' +
+  '</g>' +
+'</svg>';
+
 /* ---------------- 数据 ---------------- */
 /* min/max 用于“按人数搜索”，players 为展示标签 */
 var GAMES = [
@@ -622,6 +646,7 @@ var GAMES = [
   { mode:'solo',   name:'牛头王',     players:'1人',  min:1, max:1,  type:'人机手牌博弈',   icon:ICO_BULL, url:'six-nimmt/index.html' },
   { mode:'solo',   name:'面具摔跤手', players:'1人', min:1, max:1,  type:'人机手牌博弈',   icon:ICO_MASK, url:'maskmen/index.html' },
   { mode:'solo',   name:'女巫的毒药', players:'2~4人', min:2, max:4,  type:'欢乐翻牌博弈',   icon:'🧪',    url:'witch-poison/index.html', released:'2026-12-08' },
+  // { mode:'solo',   name:'方鸟',       players:'2~5人', min:2, max:5,  type:'3D卡牌收集',     icon:'🐦',    url:'cubirds/index.html', released:'2026-12-10' },
   /* —— 联机 —— */
   { mode:'online', name:'弑君者OL',   players:'2~4人',  min:2, max:4,  type:'合作扑克闯关', icon:'⚔️',    url:'regicide/index_ol.html' },
   { mode:'online', name:'月面探险OL', players:'2~5人',  min:2, max:5,  type:'合作角色扮演', icon:'🌕',    url:'moon-adventure/index_ol.html' },
@@ -633,6 +658,8 @@ var GAMES = [
   { mode:'online', name:'同词相遇OL', players:'2~4人', min:2, max:4, type:'联机默契猜词', icon:ICO_SAME, url:'same-word/index.html' },
   { mode:'online', name:'狼人真言OL', players:'4~10人', min:4, max:10, type:'欢乐聚会猜词', icon:'🐺', url:'werewords/index_ol.html', released:'2026-11-29' },
   { mode:'online', name:'出包魔法师OL', players:'2~5人', min:2, max:5, type:'联机魔法推理', icon:ICO_ABRACA, url:'abraca/index.html', released:'2026-12-05' },
+  { mode:'online', name:'贴我头上OL', players:'2~8人', min:2, max:8, type:'聚会猜词推理', icon:ICO_SOM, url:'stuck-on-me/index.html', released:'2026-12-18' },
+  { mode:'online', name:'谁是卧底OL', players:'4~10人', min:4, max:10, type:'欢乐聚会推理', icon:'🎭', url:'undercover/index.html', released:'2026-12-18' },
 ];
 
 /* 热度 = 站点统计里各游戏目录的 opens，仅用于【最热】排序，不在界面展示 */

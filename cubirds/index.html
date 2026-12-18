@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#123326">
+<meta name="description" content="方鸟 CuBirds · 3D 卡牌收集——把同种小鸟排到一起，夹走中间的花色，凑齐鸟群先回家。">
+<title>方鸟 · CuBirds 3D</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ 开始页 ============ -->
+  <section id="screen-landing" class="screen landing">
+    <div class="landing-card">
+      <div class="logo" aria-hidden="true">
+        <span class="logo-bird">🐦</span>
+        <span class="logo-text">方鸟</span>
+      </div>
+      <p class="tagline">方形小鸟要整队回家 · 3D 桌面</p>
+      <p class="desc">打出同种小鸟，夹走中间的牌；凑齐 7 种、或 2 种各 3 张，先回家者胜。</p>
+      <div class="field-label">对局人数</div>
+      <div id="player-pick" class="seg" role="group" aria-label="选择人数">
+        <button type="button" data-n="2" class="sel">2 人</button>
+        <button type="button" data-n="3">3 人</button>
+        <button type="button" data-n="4">4 人</button>
+        <button type="button" data-n="5">5 人</button>
+      </div>
+      <button type="button" id="btn-start" class="primary">开始对局</button>
+      <button type="button" id="btn-continue" class="ghost hidden">继续上次对局</button>
+      <button type="button" id="btn-rules-landing" class="link">玩法说明</button>
+    </div>
+  </section>
+
+  <!-- ============ 对局页 ============ -->
+  <section id="screen-game" class="screen hidden">
+    <div id="stage"></div>
+
+    <header id="hud-top">
+      <div class="pill">第 <b id="hud-round">1</b> 轮</div>
+      <div class="pill">牌库 <b id="hud-draw">0</b></div>
+      <div class="pill">弃牌 <b id="hud-discard">0</b></div>
+      <div class="spacer"></div>
+      <button type="button" id="btn-fit" class="icon-btn" aria-label="回到全桌" title="回到全桌">⤢</button>
+      <button type="button" id="btn-menu" class="icon-btn" aria-label="菜单">☰</button>
+    </header>
+
+    <div id="turn-banner" aria-live="polite"></div>
+    <div id="seats"></div>
+    <div id="actionbar"></div>
+    <div id="toast" aria-live="polite"></div>
+    <div id="redeal-band" class="hidden" aria-hidden="true">
+      <div class="rb-strip rb-back"></div>
+      <div class="rb-strip rb-main"><span id="redeal-band-text"></span></div>
+    </div>
+    <div id="rotate-hint" class="hidden">双指缩放 · 双击空白处回到全桌</div>
+  </section>
+
+  <!-- ============ 结果 ============ -->
+  <div id="result" class="overlay hidden">
+    <div class="panel">
+      <button type="button" id="btn-result-close" class="panel-close" aria-label="关闭结算，查看桌面" title="关闭，查看桌面">×</button>
+      <h2 id="result-title">你赢了</h2>
+      <p id="result-sub"></p>
+      <div id="result-stats" class="stats"></div>
+      <div class="row">
+        <button type="button" id="btn-again" class="primary">再来一局</button>
+        <button type="button" id="btn-home" class="ghost">返回首页</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 菜单 ============ -->
+  <div id="menu" class="overlay hidden">
+    <div class="panel narrow">
+      <h2>菜单</h2>
+      <button type="button" id="btn-resume" class="primary">继续游戏</button>
+      <button type="button" id="btn-result" class="ghost hidden">查看结算</button>
+      <button type="button" id="btn-restart" class="ghost">重新开始</button>
+      <button type="button" id="btn-rules-menu" class="ghost">玩法说明</button>
+      <button type="button" id="btn-quit" class="ghost danger">返回首页</button>
+    </div>
+  </div>
+
+  <!-- ============ 规则 ============ -->
+  <div id="rules" class="overlay hidden">
+    <div class="panel rules-panel">
+      <h2>玩法说明</h2>
+      <div class="rules-body">
+        <p><b>目标</b>：收藏中集齐 <b>7 种不同</b>小鸟，或 <b>2 种小鸟各 ≥3 张</b>，即宣告获胜。宣告后进入<b>终局轮</b>：其余玩家各再行动一次，待全员行动次数持平后结算，可能多人共胜。</p>
+        <p><b>出牌</b>：回合内选一种手牌，把该种<b>全部</b>打到任意一行的左端或右端。</p>
+        <p><b>夹走</b>：若该行原本已有这种鸟，打出后收走「新牌」与「最近同种鸟」之间的所有牌。收完若该行只剩一种鸟，会从牌库补牌直到出现第二种。</p>
+        <p><b>没夹到</b>：若一张都没收到，可选择从牌库抽 2 张。</p>
+        <p><b>完成鸟群</b>：每回合最多 1 次。手牌中同种 ≥ 卡面右上角<b>小数</b> → 小鸟群（留 1 张进收藏）；≥ <b>大数</b> → 大鸟群（留 2 张）。其余弃掉。</p>
+        <p><b>重发</b>：有人回合结束时手牌打空，全员弃手牌并各重发 8 张，该玩家先手。牌不够发时，收藏最多者胜。</p>
+      </div>
+      <button type="button" id="btn-rules-close" class="primary">知道了</button>
+    </div>
+  </div>
+
+  <!-- ============ 完成鸟群选择 ============ -->
+  <div id="flock-chooser" class="overlay hidden">
+    <div class="panel">
+      <h2>完成鸟群</h2>
+      <div id="flock-list" class="flock-list"></div>
+      <button type="button" id="btn-flock-cancel" class="ghost">取消</button>
+    </div>
+  </div>
+
+</div>
+
+<script src="three.min.js"></script>
+<script src="game.js"></script>
+<script src="ai.js"></script>
+<script src="render.js"></script>
+<script src="../track.js?v=20261210"></script>
+</body>
+</html>

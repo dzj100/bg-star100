@@ -28,11 +28,16 @@
 | 🐱 捉虫猫日记 | 2人策略竞争 | `cat-diary/` |
 | 🏮 大宋百商图 | 1~4人资源管理 | `dasong-merchants/` |
 | 🧪 女巫的毒药 | 2~4人同屏翻牌下毒，道具互坑 | `witch-poison/` |
+| 🐦 方鸟 | 2~5人 3D 桌面卡牌收集，人机对战 | `cubirds/` |
+| 🏷️ 贴我头上 | 2~8人 联机额贴词卡推理 | `stuck-on-me/` |
+| 🎭 谁是卧底 | 4~10人 联机语言推理，平民/卧底/可选白板 | `undercover/` |
 
 **联机对战版**（基于 Supabase Realtime）：
 - 弑君者OL — `regicide/index_ol.html`
 - 月面探险OL — `moon-adventure/index_ol.html`
 - 流冰航路OL — `frozen-passage/index.html`（2~4人合作）
+- 贴我头上OL — `stuck-on-me/index.html`（2~8人额贴词卡推理）
+- 谁是卧底OL — `undercover/index.html`（4~10人语言推理）
 
 ## 共享模块
 

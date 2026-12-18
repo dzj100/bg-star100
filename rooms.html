@@ -207,6 +207,28 @@ var ICO_SAME = '<svg viewBox="0 0 120 120" aria-hidden="true">' +
   '</g>' +
 '</svg>';
 
+var ICO_SOM = '<svg viewBox="0 0 120 120" aria-hidden="true">' +
+  '<circle cx="60" cy="60" r="55" fill="#FBF3E4" stroke="#3B2A1E" stroke-width="3.2"/>' +
+  '<circle cx="60" cy="60" r="47" fill="none" stroke="#9A6B3F" stroke-width="1.6" stroke-dasharray="5 5" opacity=".45"/>' +
+  '<g fill="#E9B949" stroke="#3B2A1E" stroke-width="2.6">' +
+    '<circle cx="35" cy="54" r="9"/><circle cx="85" cy="54" r="9"/>' +
+  '</g>' +
+  '<circle cx="60" cy="74" r="27" fill="#E9B949" stroke="#3B2A1E" stroke-width="2.8"/>' +
+  '<ellipse cx="44" cy="84" rx="5" ry="3.4" fill="#D9534F" opacity=".38"/>' +
+  '<ellipse cx="76" cy="84" rx="5" ry="3.4" fill="#D9534F" opacity=".38"/>' +
+  '<circle cx="50" cy="76" r="2.7" fill="#3B2A1E"/>' +
+  '<circle cx="70" cy="76" r="2.7" fill="#3B2A1E"/>' +
+  '<path d="M53 84Q60 90 67 84" fill="none" stroke="#3B2A1E" stroke-width="2.4" stroke-linecap="round"/>' +
+  '<g transform="rotate(-6 60 47)">' +
+    '<rect x="39" y="34" width="42" height="25" rx="6" fill="#D9534F" stroke="#3B2A1E" stroke-width="2.4"/>' +
+    '<text x="60" y="53" text-anchor="middle" font-size="19" font-weight="900" fill="#FFFBF2">?</text>' +
+  '</g>' +
+  '<g fill="#E9B949" stroke="#3B2A1E" stroke-width="1.6">' +
+    '<path d="M22 24l1.6 4.2 4.2 1.6-4.2 1.6L22 35.6l-1.6-4.2L16.2 29.8l4.2-1.6Z"/>' +
+    '<path d="M98 78l1.2 3.2 3.2 1.2-3.2 1.2L98 86.8l-1.2-3.2-3.2-1.2 3.2-1.2Z"/>' +
+  '</g>' +
+'</svg>';
+
 var GAMES = [
   { key:'sjz-',      name:'弑君者OL',   short:'弑君者',   icon:'⚔️', max:4, url:'regicide/index_ol.html' },
   { key:'ymtx-',     name:'月面探险OL', short:'月面探险', icon:'🌕', max:5, url:'moon-adventure/index_ol.html' },
@@ -217,7 +239,9 @@ var GAMES = [
   { key:'frozen-',   name:'流冰航路OL', short:'流冰航路', icon:'⛵', max:4, url:'frozen-passage/index_ol.html' },
   { key:'sameword-', name:'同词相遇OL', short:'同词相遇', icon:ICO_SAME, max:4, url:'same-word/index.html' },
   { key:'werewords-', name:'狼人真言OL', short:'狼人真言', icon:'🐺', max:10, url:'werewords/index_ol.html' },
-  { key:'abraca-', name:'出包魔法师OL', short:'出包魔法师', icon:'🔮', max:5, url:'abraca/index.html' }
+  { key:'abraca-', name:'出包魔法师OL', short:'出包魔法师', icon:'🔮', max:5, url:'abraca/index.html' },
+  { key:'stuckonme-', name:'贴我头上OL', short:'贴我头上', icon:ICO_SOM, max:8, url:'stuck-on-me/index.html' },
+  { key:'undercover-', name:'谁是卧底OL', short:'谁是卧底', icon:'🎭', max:10, url:'undercover/index.html' }
 ];
 
 var roomList = document.getElementById('roomList');
