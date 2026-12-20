@@ -491,12 +491,15 @@
   <div class="noscript">同词相遇需要开启 JavaScript 才能联机游玩。</div>
 </noscript>
 
-<!-- 依赖顺序固定：game → render → supabase → net → online -->
+<!-- 依赖顺序固定：game → render → supabase → shared/online → net → online -->
 <script src="game.js?v=20261127a"></script>
 <script src="render.js?v=20261203d"></script>
 <script src="supabase.min.js?v=20260101"></script>
-<script src="net.js?v=20261209a"></script>
-<script src="online.js?v=20261128a"></script>
+<script src="../shared/online/transport.js?v=20261220a"></script>
+<script src="../shared/online/room.js?v=20261220a"></script>
+<script src="../shared/online/sync.js?v=20261220a"></script>
+<script src="net.js?v=20261220a"></script>
+<script src="online.js?v=20261220a"></script>
 <script>
 (function () {
   var booted = false;
