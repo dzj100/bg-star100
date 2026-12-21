@@ -10,6 +10,7 @@
   let _pushSeq = 0; const _myPushIds = new Set();
   let _knownSeats = [];
   let _departureHandled = false;
+  let _pendingRoom = '';
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
@@ -69,6 +70,11 @@
       + '  <input id="joinName" class="lobby-input" maxlength="8" placeholder="你的名字">'
       + '  <button class="lobby-btn sec" onclick="onJoinRoom()">加入房间</button>'
       + '</div>';
+    if (_pendingRoom) {
+      const codeInput = $('joinCode');
+      if (codeInput) codeInput.value = _pendingRoom;
+      _pendingRoom = '';
+    }
   };
 
   async function onCreateRoom() {
@@ -331,16 +337,30 @@
       else { renderWaiting(_knownSeats); }
     } catch (e) {
       clearSession();
-      ABR.showLanding();
+      if (_pendingRoom) window.showOnlineLobby();
+      else ABR.showLanding();
+    }
+  }
+
+  function readRoomFromUrl() {
+    try {
+      return String(new URLSearchParams(location.search).get('room') || '')
+        .replace(/\D/g, '').slice(0, 4);
+    } catch (e) {
+      return '';
     }
   }
 
   function boot() {
     const overlay = $('init-loading-overlay');
     if (overlay) overlay.style.display = 'none';
+    _pendingRoom = readRoomFromUrl();
     const sess = readSession();
-    if (sess && sess.roomId && sess.seatIndex !== null && sess.seatIndex !== undefined) {
+    const hasSess = sess && sess.roomId && sess.seatIndex !== null && sess.seatIndex !== undefined;
+    if (hasSess && (!_pendingRoom || String(sess.roomId) === _pendingRoom)) {
       tryReconnect(sess);
+    } else if (_pendingRoom) {
+      window.showOnlineLobby();
     } else {
       ABR.showLanding();
     }

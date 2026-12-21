@@ -29,21 +29,37 @@
 | 🏮 大宋百商图 | 1~4人资源管理 | `dasong-merchants/` |
 | 🧪 女巫的毒药 | 2~4人同屏翻牌下毒，道具互坑 | `witch-poison/` |
 | 🐦 方鸟 | 2~5人 3D 桌面卡牌收集，人机对战 | `cubirds/` |
+| 🕰️ 时序谜局 | 2~4人 联机合作默契解谜 | `take-time/` |
+| 💣 炸弹克星 | 2~5人 联机合作推理解谜 | `bomb-busters/` |
+| 💬 同词相遇 | 2~4人 联机默契猜词 | `same-word/` |
+| 🔮 出包魔法师 | 2~5人 联机魔法推理 | `abraca/` |
 | 🏷️ 贴我头上 | 2~8人 联机额贴词卡推理 | `stuck-on-me/` |
 | 🎭 谁是卧底 | 4~10人 联机语言推理，平民/卧底/可选白板 | `undercover/` |
 | 🌉 驴桥 | 3~6人 联机编故事记词，新版规则（叙事+回忆，手动输入猜词） | `lvqiao/` |
 
-**联机对战版**（基于 Supabase Realtime）：
-- 弑君者OL — `regicide/index_ol.html`
-- 月面探险OL — `moon-adventure/index_ol.html`
-- 流冰航路OL — `frozen-passage/index.html`（2~4人合作）
+**联机对战版**（基于 Supabase Realtime，共 13 款）：
+- 弑君者OL — `regicide/index_ol.html`（2~4人合作扑克闯关）
+- 月面探险OL — `moon-adventure/index_ol.html`（2~5人合作角色扮演）
+- 时序谜局OL — `take-time/index.html`（2~4人合作默契解谜）
+- 神探缉凶OL — `fugitive/index_ol.html`（2人 1v1对战策略推理）
+- 渗透因子OL — `infiltraitors/index_ol.html`（2~5人合作推理）
+- 炸弹克星OL — `bomb-busters/index.html`（2~5人合作推理解谜）
+- 流冰航路OL — `frozen-passage/index_ol.html`（2~4人合作策略解谜）
+- 同词相遇OL — `same-word/index.html`（2~4人联机默契猜词）
+- 狼人真言OL — `werewords/index_ol.html`（4~10人欢乐聚会猜词）
+- 出包魔法师OL — `abraca/index.html`（2~5人联机魔法推理）
 - 贴我头上OL — `stuck-on-me/index.html`（2~8人额贴词卡推理）
-- 谁是卧底OL — `undercover/index.html`（4~10人语言推理）
+- 谁是卧底OL — `undercover/index.html`（4~10人联机语言推理）
 - 驴桥OL — `lvqiao/index.html`（3~6人编故事记词，新版规则，手动输入猜词）
 
 ## 共享模块
 
-- `online-boilerplate/` — 联机模板，封装 Supabase Realtime 房间管理，新游戏接入复制即可
+- `shared/online/` — 共享联机 SDK：`transport.js`（请求/房间 CRUD/乐观锁）、`room.js`（房间客户端）、`sync.js`（订阅/轮询/同步控制器）
+- `rooms.html` — 联机大厅，汇总等待中的房间并支持按游戏筛选
+- `admin.html` — 数据看板（本地统计页，未纳入 Git）
+- `track.js` — 平台访问、游戏打开、联机开局与时长埋点
+- `about-data.js` — 关于弹窗与更新日志数据
+- `online-boilerplate/` — 旧版联机模板（新游戏接入请使用 `shared/online/`）
 - `.shots/` — 截图存档
 
 ## 技术栈
