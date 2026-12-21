@@ -1,0 +1,511 @@
+/**
+ * online.js — 驴桥 联机控制器（window.LQN）
+ *
+ * 只负责房间 / 座位 / 状态同步；不渲染 DOM、不拼 HTML。
+ * 依赖：shared/online（transport + room + sync SDK）、game.js（LQG.mergeState / markDeparted / normalizeSettings）
+ *
+ * 同步内核（订阅/轮询/rev 乐观锁/冲突重试/生命周期恢复）已抽到
+ * shared/online/sync.js；本文件只保留驴桥专属的规则钩子、等待室视图、
+ * 埋点与对外 API。
+ */
+
+(function () {
+  'use strict';
+
+  const PENDING_KEYS = ['turnSeconds', 'narrateMode'];
+  const FALLBACK_PENDING = { ruleset: 'modern', turnSeconds: 0, narrateMode: 'text' };
+  const TRACK_ROUND_KEY = 'lvqiao-track';
+
+  const _cfg = {
+    sessionKey: 'lvqiao-online',
+    prefsKey: 'lvqiao-prefs',
+    title: '驴桥',
+    maxPlayers: 6,
+  };
+
+  const _hooks = {
+    getState: null,
+    onWaiting: null,
+    onState: null,
+    onClosed: null,
+    onPlayerLeft: null,
+    onNet: null,
+  };
+
+  let _waitingSig = '';
+  let _name = '';
+  let _trackGameNo = 0;
+
+  /* ============================================================
+     小工具
+     ============================================================ */
+
+  function _emit(name) {
+    const fn = _hooks[name];
+    if (typeof fn !== 'function') return;
+    const args = Array.prototype.slice.call(arguments, 1);
+    try { fn.apply(null, args); } catch (e) { console.error('[LQN] hook ' + name + ' threw:', e); }
+  }
+
+  function _getLocalState() {
+    if (typeof _hooks.getState !== 'function') return null;
+    try { return _hooks.getState() || null; } catch (e) { console.warn('[LQN] getState threw:', e); return null; }
+  }
+
+  function _mergeWith(local, remote, ctx) {
+    const G = window.LQG;
+    if (!remote) return local;
+    if (!local) return remote;
+    if (G && typeof G.mergeState === 'function') {
+      try { return G.mergeState(local, remote, { seat: ctx.seat, isHost: ctx.isHost }); }
+      catch (e) { console.error('[LQN] LQG.mergeState failed, fallback merge:', e); }
+    } else {
+      console.warn('[LQN] LQG.mergeState unavailable');
+    }
+    // 退化：房主保留本地，成员接受远端（等待态 pending 同样是 host 优先）
+    return ctx.isHost ? Object.assign({}, remote, local) : remote;
+  }
+
+  /** 当前默认 pending（运行时读 window.LQG.DEFAULT_SETTINGS，避免加载顺序问题） */
+  function _defaultPending() {
+    const G = window.LQG;
+    const src = (G && G.DEFAULT_SETTINGS && typeof G.DEFAULT_SETTINGS === 'object')
+      ? G.DEFAULT_SETTINGS : FALLBACK_PENDING;
+    return {
+      ruleset: 'modern',
+      turnSeconds: src.turnSeconds != null ? Number(src.turnSeconds) : 0,
+      narrateMode: src.narrateMode === 'voice' ? 'voice' : 'text',
+    };
+  }
+
+  /** 规范化 pending：通过 LQG.normalizeSettings 校验/补全，字段固定为 3 项 */
+  function _normPending(patch) {
+    const G = window.LQG;
+    if (G && typeof G.normalizeSettings === 'function') {
+      try {
+        const r = G.normalizeSettings(patch || {});
+        if (r && typeof r === 'object') {
+          const d = _defaultPending();
+          return {
+            ruleset: 'modern',
+            turnSeconds: r.turnSeconds != null ? Number(r.turnSeconds) : d.turnSeconds,
+            narrateMode: r.narrateMode === 'voice' ? 'voice' : 'text',
+          };
+        }
+      } catch (e) { console.warn('[LQN] LQG.normalizeSettings failed:', e); }
+    }
+    const d = _defaultPending();
+    const p = (patch && typeof patch === 'object') ? patch : {};
+    return {
+      ruleset: 'modern',
+      turnSeconds: p.turnSeconds !== undefined ? Number(p.turnSeconds) : d.turnSeconds,
+      narrateMode: p.narrateMode === 'voice' ? 'voice' : 'text',
+    };
+  }
+
+  function _pendingFrom(state) {
+    if (state && typeof state === 'object') {
+      if (state.pending && typeof state.pending === 'object') return _normPending(state.pending);
+      if (state.settings && typeof state.settings === 'object') return _normPending(state.settings);
+    }
+    return _defaultPending();
+  }
+
+  function _cleanName(raw) {
+    const G = window.LQG;
+    if (G && typeof G.validateName === 'function') {
+      const r = G.validateName(raw);
+      if (r && r.ok) return r.name;
+      return null;
+    }
+    const s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    return s ? s.slice(0, 12) : null;
+  }
+
+  function _makeWaitingState(pending, rev, seat) {
+    const p = pending || _defaultPending();
+    return sync.stamp({
+      schema: 1,
+      pending: {
+        ruleset: 'modern', turnSeconds: p.turnSeconds,
+        narrateMode: p.narrateMode === 'voice' ? 'voice' : 'text',
+      },
+    }, rev, { waiting: true, seat: seat });
+  }
+
+  /* ============================================================
+     会话 / 埋点（驴桥专属）
+     ============================================================ */
+
+  /** 昵称/偏好另存，供创建表单预填（UI 可选读取） */
+  function _savePrefs(name, pending) {
+    try {
+      const p = _normPending(pending || _defaultPending());
+      localStorage.setItem(_cfg.prefsKey, JSON.stringify({
+        name: name || _name,
+        pending: p,
+        ruleset: 'modern', turnSeconds: p.turnSeconds, narrateMode: p.narrateMode,
+      }));
+    } catch (e) {}
+  }
+
+  function _readTrackRound() {
+    try {
+      const v = JSON.parse(localStorage.getItem(TRACK_ROUND_KEY) || 'null');
+      if (v && v.room && v.at && Date.now() - v.at < 12 * 3600 * 1000) return v;
+    } catch (e) {}
+    return null;
+  }
+
+  function _writeTrackRound(no) {
+    try {
+      localStorage.setItem(TRACK_ROUND_KEY, JSON.stringify({
+        room: sync.getRoomCode(), gameNo: no, at: Date.now(),
+      }));
+    } catch (e) {}
+  }
+
+  function _clearTrackRound() {
+    try {
+      const v = _readTrackRound();
+      if (!v || v.room === sync.getRoomCode()) localStorage.removeItem(TRACK_ROUND_KEY);
+    } catch (e) {}
+  }
+
+  function _noteGameStart(state) {
+    if (!sync.isHost() || !state || state.phase !== 'playing') return;
+    const no = Number(state.gameNo) || 1;
+    if (no <= _trackGameNo) return; // 刷新恢复时沿用本地已上报的 gameNo，避免重复记开局
+    _trackGameNo = no;
+    _writeTrackRound(no);
+    const names = Array.isArray(state.seatNames) ? state.seatNames : [];
+    const ghosts = Array.isArray(state.departed) ? state.departed : [];
+    const players = Math.max(1, names.length - ghosts.length);
+    try { if (window.BG && typeof BG.onlineStart === 'function') BG.onlineStart(players); } catch (e) {}
+  }
+
+  function _noteGameEnd(result) {
+    _trackGameNo = 0;
+    try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd(result || 'left'); } catch (e) {}
+  }
+
+  /* ============================================================
+     远端差异钩子（驴桥字段语义）
+     ============================================================ */
+
+  /** 与对象键顺序无关的深度比较（JSONB 会重排对象键，不能直接比较 JSON 字符串） */
+  function _sameValue(a, b) {
+    if (a === b) return true;
+    if (a == null || b == null) return a == null && b == null;
+    if (typeof a !== 'object' || typeof b !== 'object') return false;
+    const aArr = Array.isArray(a);
+    if (aArr !== Array.isArray(b)) return false;
+    if (aArr) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if (!_sameValue(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    const ka = Object.keys(a).filter(function (k) { return a[k] !== undefined; });
+    const kb = Object.keys(b).filter(function (k) { return b[k] !== undefined; });
+    if (ka.length !== kb.length) return false;
+    for (let i = 0; i < ka.length; i++) {
+      const k = ka[i];
+      if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+      if (!_sameValue(a[k], b[k])) return false;
+    }
+    return true;
+  }
+
+  /** 远端覆盖了房主字段（成员用旧快照写入）→ 稍后补推 */
+  function _checkHostDrift(local, remote) {
+    if (!local || !local.phase || !remote || !remote.phase) return false;
+    const keys = ['phase', 'round', 'rounds', 'phaseName', 'gameNo', 'pending', 'recall', 'narr',
+      'storiesModern', 'piles', 'hands', 'scores', 'winners', 'result', 'deadline', 'departed',
+      'settings'];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (!_sameValue(local[k], remote[k])) return true;
+    }
+    return false;
+  }
+
+  /* 别的端用旧快照写入时，自己刚做的动作（出牌/猜词）可能从远端消失：
+     本地合并后仍保留，此时补推一次把「自己的字段」写回去（按 at 比较，幂等） */
+  function _checkOwnMismatch(merged, remote, seat) {
+    if (seat === null || !merged || !remote) return false;
+    const s = seat;
+    const at = function (v) { return v && typeof v === 'object' ? (Number(v.at) || 0) : 0; };
+    const a = merged.acts && merged.acts[s];
+    const b = remote.acts && remote.acts[s];
+    return !!(a && at(a) > at(b));
+  }
+
+  /* ============================================================
+     共享同步控制器
+     ============================================================ */
+
+  const sync = OnlineSDK.createSyncController({
+    roomClient: ONLINE_NET.room,
+    sessionKey: _cfg.sessionKey,
+    logTag: '[LQN]',
+    pollMs: 2500,
+    resubMs: 2000,
+    retryMs: [200, 500, 1000],
+    staleTsMs: 3000,
+    waitingDebounceMs: 160,
+    hooks: {
+      getState: _getLocalState,
+      mergeState: _mergeWith,
+      mergeWaiting: function (local, remote) {
+        return _mergeWith(local, remote, { seat: sync.getSeat(), isHost: sync.isHost() });
+      },
+      beforeWaitingPush: function (last, remote, ctx) {
+        // 远端已开局时，房主的等待态不能覆盖对局状态（成员则合并后随远端 phase 走）
+        if (ctx.isHost && !last.phase && remote && remote.phase) {
+          return { ok: false, state: remote };
+        }
+        return null;
+      },
+      checkHostDrift: _checkHostDrift,
+      checkOwnMismatch: _checkOwnMismatch,
+      onSetup: function (info) {
+        _waitingSig = '';
+        _name = info.name || '';
+        _trackGameNo = 0;
+        const tr = _readTrackRound();
+        if (tr && tr.room === info.code) _trackGameNo = Number(tr.gameNo) || 0;
+      },
+      onWaiting: function (row, info) {
+        if (!row) return;
+        if (info && (info.reset || info.statusChanged)) _waitingSig = '';
+        _emitWaiting();
+      },
+      onWaitingSaved: function (row, pending) {
+        _savePrefs(_name, pending);
+        _waitingSig = '';
+        _emitWaiting();
+      },
+      onState: function (merged, meta) {
+        _emit('onState', merged, meta);
+      },
+      onClosed: function (reason) {
+        _emit('onClosed', reason);
+      },
+      onNet: function (online, silent) {
+        _emit('onNet', online, silent);
+      },
+      onSeatLeft: function (info) {
+        if (sync.isHost() && sync.getStatus() !== 'waiting') {
+          const G = window.LQG;
+          const st = _getLocalState();
+          if (st && G && typeof G.markDeparted === 'function') {
+            try {
+              G.markDeparted(st, info.seat, Date.now());
+              sync.pushState(st).then(function (r) {
+                if (!r || !r.ok) console.warn('[LQN] markDeparted push failed, polling will resync');
+              });
+            } catch (e) { console.warn('[LQN] LQG.markDeparted failed:', e); }
+          }
+        }
+        // 等待室只需刷新座位；成员只 toast，由房主统一 markDeparted + push
+        _emit('onPlayerLeft', info);
+      },
+      onPushApplied: function (state) {
+        _noteGameStart(state);
+      },
+      onStarted: function () {
+        _waitingSig = '';
+      },
+      onBeforeLeave: function (ctx) {
+        if (ctx.wasHost && ctx.status === 'playing') _noteGameEnd('left');
+      },
+      makeClosedFallbackState: function () {
+        return { schema: 1, pending: _defaultPending() };
+      },
+      onClearTrack: _clearTrackRound,
+      onTeardown: function () {
+        _waitingSig = '';
+        _name = '';
+        _trackGameNo = 0;
+      },
+      getPending: function (state) {
+        return _pendingFrom(state);
+      },
+      normalizePending: function (cur, patch) {
+        const p = patch || {};
+        const mergedPatch = Object.assign({}, cur || {});
+        for (let i = 0; i < PENDING_KEYS.length; i++) {
+          const k = PENDING_KEYS[i];
+          if (p[k] !== undefined) mergedPatch[k] = p[k];
+        }
+        return _normPending(mergedPatch);
+      },
+      makeWaitingState: function (pending, rev, seat) {
+        return _makeWaitingState(pending, rev, seat);
+      },
+    },
+  });
+
+  /* ============================================================
+     生命周期
+     ============================================================ */
+
+  function init(opts) {
+    const o = opts || {};
+    if (o.sessionKey) {
+      _cfg.sessionKey = o.sessionKey;
+      sync.setSessionKey(o.sessionKey);
+    }
+    if (o.prefsKey) _cfg.prefsKey = o.prefsKey;
+    if (o.title) _cfg.title = o.title;
+    if (typeof o.maxPlayers === 'number' && o.maxPlayers > 0) _cfg.maxPlayers = Math.min(6, o.maxPlayers);
+    _hooks.getState = o.getState || null;
+    _hooks.onWaiting = o.onWaiting || null;
+    _hooks.onState = o.onState || null;
+    _hooks.onClosed = o.onClosed || null;
+    _hooks.onPlayerLeft = o.onPlayerLeft || null;
+    _hooks.onNet = o.onNet || null;
+  }
+
+  /* ============================================================
+     房间视图
+     ============================================================ */
+
+  function getSeats() {
+    return sync.getSeats();
+  }
+
+  function getSeat() { return sync.getSeat(); }
+
+  function isHost() { return sync.isHost(); }
+
+  function getRoomView() {
+    const code = sync.getRoomCode();
+    if (!code) return null;
+    const seats = getSeats();
+    const lastRoom = sync.getLastRoom();
+    const pending = _pendingFrom(lastRoom && lastRoom.state);
+    const hostSeat = seats.filter(function (s) { return s.seatIndex === 0; })[0];
+    const maxSeats = Math.min(6, _cfg.maxPlayers);
+    const canStart = !!sync.isHost() && sync.getStatus() === 'waiting'
+      && seats.length >= 3 && seats.length <= maxSeats;
+    return {
+      code: code,
+      seat: sync.getSeat(),
+      isHost: sync.isHost(),
+      status: sync.getStatus(),
+      hostName: hostSeat ? hostSeat.name : '',
+      seats: seats,
+      pending: pending,
+      canStart: canStart,
+    };
+  }
+
+  function _viewSig(view) {
+    return [
+      view.code, view.seat, view.isHost ? 1 : 0, view.status, view.hostName,
+      view.seats.map(function (s) { return s.seatIndex + ':' + s.name; }).join(','),
+      view.pending.turnSeconds,
+      view.pending.narrateMode,
+      view.canStart ? 1 : 0,
+    ].join('|');
+  }
+
+  function _emitWaiting() {
+    if (!sync.getRoomCode()) return;
+    const view = getRoomView();
+    if (!view) return;
+    const sig = _viewSig(view);
+    if (sig === _waitingSig) return;
+    _waitingSig = sig;
+    _emit('onWaiting', view);
+  }
+
+  /* ============================================================
+     创建 / 加入 / 恢复
+     ============================================================ */
+
+  async function createRoom(opts) {
+    const o = opts || {};
+    const name = _cleanName(o.name);
+    if (!name) throw new Error('请输入1~12字的昵称');
+    const pending = _normPending(
+      (o.pending === undefined || o.pending === null) ? _defaultPending() : o.pending
+    );
+    const waitingState = _makeWaitingState(pending, 1, 0);
+
+    const code = await ONLINE_NET.room.createRoom(name, waitingState, 'waiting');
+
+    const row = {
+      id: ONLINE_NET.room.fullId(code),
+      host_name: name,
+      status: 'waiting',
+      seats: [{ name: name, seatIndex: 0 }],
+      state: waitingState,
+    };
+    _savePrefs(name, pending);
+    sync.enterRoom({
+      code: code,
+      seat: 0,
+      isHost: true,
+      name: name,
+      status: 'waiting',
+      row: row,
+      initial: 'waiting',
+    });
+    console.log('[LQN] room created:', code);
+    return { code: code, seat: 0 };
+  }
+
+  async function joinRoom(opts) {
+    const o = opts || {};
+    const code = String(o.code == null ? '' : o.code).trim();
+    if (!/^\d{4}$/.test(code)) throw new Error('请输入4位房间号');
+    const name = _cleanName(o.name);
+    if (!name) throw new Error('请输入1~12字的昵称');
+
+    const res = await ONLINE_NET.room.joinRoom(code, name);
+    const row = res.room || {};
+    const status = row.status === 'playing' ? 'playing'
+      : (row.status === 'finished' ? 'finished' : 'waiting');
+
+    _savePrefs(name, _pendingFrom(row.state));
+    sync.enterRoom({
+      code: code,
+      seat: res.seatIndex,
+      isHost: false,
+      name: name,
+      status: status,
+      row: row,
+      initial: status === 'waiting' ? 'waiting' : (row.state ? 'apply' : 'none'),
+    });
+    console.log('[LQN] joined room', code, 'seat', res.seatIndex);
+    return { seat: res.seatIndex };
+  }
+
+  function tryRestore() {
+    return sync.tryRestore();
+  }
+
+  /* ============================================================
+     导出
+     ============================================================ */
+
+  window.LQN = {
+    init: init,
+    createRoom: createRoom,
+    joinRoom: joinRoom,
+    startGame: function (state) { return sync.startGame(state); },
+    setWaiting: function (patch) { return sync.setWaiting(patch); },
+    pushState: function (state) { return sync.pushState(state); },
+    pull: function () { return sync.pullNow(); },
+    getRoomView: getRoomView,
+    getSeats: getSeats,
+    getSeat: getSeat,
+    isHost: isHost,
+    leave: function () { return sync.leave(); },
+    tryRestore: tryRestore,
+  };
+})();

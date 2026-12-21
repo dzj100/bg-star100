@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F7E9C4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="description" content="驴桥 · 3~6 人编故事记词联机桌游。抽几个词编成小故事，过几轮再把这些词手动输入回忆出来；新版规则，猜错不扣牌。">
+<title>驴桥 · Eselsbrücke</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%23FFF4D3' stroke='%23332116' stroke-width='4'/%3E%3Cpath d='M20 31C13 24 10 15 14 10c6 4 11 13 14 21zM44 31c7-7 10-16 6-21-6 4-11 13-14 21z' fill='%23A79A90' stroke='%23332116' stroke-width='3'/%3E%3Cellipse cx='32' cy='36' rx='16' ry='15' fill='%23B3A69C' stroke='%23332116' stroke-width='3'/%3E%3Cellipse cx='32' cy='43' rx='10' ry='7' fill='%23F7E7C2' stroke='%23332116' stroke-width='2.5'/%3E%3Ccircle cx='26' cy='33' r='3.5' fill='%23fff' stroke='%23332116' stroke-width='2'/%3E%3Ccircle cx='38' cy='33' r='3.5' fill='%23fff' stroke='%23332116' stroke-width='2'/%3E%3Ccircle cx='26.5' cy='33.5' r='1.4' fill='%23332116'/%3E%3Ccircle cx='37.5' cy='33.5' r='1.4' fill='%23332116'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ========== 内联 SVG 符号库 ========== -->
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+
+  <!-- 徽章：手绘驴头 + 小木桥 -->
+  <symbol id="logo-felt" viewBox="0 0 120 120">
+    <rect x="5" y="5" width="110" height="110" rx="26" fill="#FFF4D3" stroke="#332116" stroke-width="5"/>
+    <g fill="none" stroke="#F2B43C" stroke-width="4" stroke-linecap="round">
+      <path d="M17 28l7 5M103 28l-7 5M16 92l8-4M104 92l-8-4"/>
+    </g>
+    <path d="M9 100q51-17 102 0v10H9z" fill="#D89B42" stroke="#332116" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M24 97v10M42 93v14M60 91v16M78 93v14M96 97v10" fill="none" stroke="#332116" stroke-width="3" stroke-linecap="round" opacity=".5"/>
+    <path d="M37 58C25 46 17 30 24 20c11 7 21 22 26 38z" fill="#A79A90" stroke="#332116" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M30 27c4 8 10 18 16 28" fill="none" stroke="#EFA39A" stroke-width="5" stroke-linecap="round"/>
+    <path d="M83 58c12-12 20-28 13-38-11 7-21 22-26 38z" fill="#A79A90" stroke="#332116" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M90 27c-4 8-10 18-16 28" fill="none" stroke="#EFA39A" stroke-width="5" stroke-linecap="round"/>
+    <path d="M52 41l4-8 4 7 4-8 4 8" fill="none" stroke="#332116" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M34 63c0-14 12-23 26-23s26 9 26 23c0 17-11 28-26 28S34 80 34 63z" fill="#B3A69C" stroke="#332116" stroke-width="4.5"/>
+    <ellipse cx="60" cy="76" rx="18" ry="13" fill="#F7E7C2" stroke="#332116" stroke-width="4"/>
+    <circle cx="49" cy="57" r="7" fill="#FFFDF5" stroke="#332116" stroke-width="3"/>
+    <circle cx="71" cy="57" r="7" fill="#FFFDF5" stroke="#332116" stroke-width="3"/>
+    <circle cx="50.5" cy="57.5" r="2.6" fill="#332116"/>
+    <circle cx="69.5" cy="57.5" r="2.6" fill="#332116"/>
+    <path d="M41 47c3-3 8-4 12-2M79 47c-3-3-8-4-12-2" fill="none" stroke="#332116" stroke-width="3" stroke-linecap="round"/>
+    <ellipse cx="53" cy="74" rx="2.2" ry="3" fill="#332116"/>
+    <ellipse cx="67" cy="74" rx="2.2" ry="3" fill="#332116"/>
+    <path d="M52 82c5 5 11 5 16 0" fill="none" stroke="#332116" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M55 84h10v4.5a5 5 0 0 1-10 0z" fill="#FFFDF5" stroke="#332116" stroke-width="2.5"/>
+  </symbol>
+
+  <!-- 功能图标 -->
+  <symbol id="ico-help" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M9.4 9.2c.3-1.7 1.5-2.7 3-2.7 1.7 0 3 1.2 3 2.8 0 1.4-.9 2.1-2 2.8-.9.6-1.3 1.1-1.3 2.1"/>
+    </g>
+    <circle cx="12" cy="17.6" r="1.3" fill="currentColor"/>
+  </symbol>
+  <symbol id="ico-close" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></g>
+  </symbol>
+  <symbol id="ico-copy" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+      <rect x="8" y="8" width="12" height="12" rx="2.5"/>
+      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+    </g>
+  </symbol>
+  <symbol id="ico-share" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 13v6h16v-6"/>
+    </g>
+  </symbol>
+  <symbol id="ico-exit" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M9 12h9"/>
+    </g>
+  </symbol>
+  <symbol id="ico-link" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M10 14a4 4 0 0 0 6 .5l2-2a4 4 0 0 0-5.6-5.6l-1.2 1.2"/>
+      <path d="M14 10a4 4 0 0 0-6-.5l-2 2a4 4 0 0 0 5.6 5.6l1.2-1.2"/>
+    </g>
+  </symbol>
+  <symbol id="ico-clock" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5.5l3.5 2"/>
+    </g>
+  </symbol>
+  <symbol id="ico-users" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/>
+      <path d="M16 5.2a3.4 3.4 0 0 1 0 5.6M18 14.4c2 .8 3.4 2.9 3.4 5.6"/>
+    </g>
+  </symbol>
+  <symbol id="ico-arrow" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 12h15M13 6l6 6-6 6"/>
+    </g>
+  </symbol>
+  <symbol id="ico-check" viewBox="0 0 24 24">
+    <path d="M4.5 12.5l5 5 10-11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="ico-star" viewBox="0 0 24 24">
+    <path d="M12 2.5l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.7l-6.1 3.4 1.4-6.8-5.1-4.7 6.9-.8Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="ico-crown" viewBox="0 0 24 24">
+    <path d="M3 18h18l1.4-11-6.2 4.2L12 4 7.8 11.2 1.6 7Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M5 20.5h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="ico-flag" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 21V3.5"/><path d="M6 4h11.5l-3.2 4.3 3.2 4.7H6"/>
+    </g>
+  </symbol>
+  <symbol id="ico-refresh" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
+    </g>
+  </symbol>
+  <symbol id="ico-question" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 5h16v11H10l-5 4v-4H4Z"/>
+      <path d="M9.4 9.2c.3-1.4 1.3-2.2 2.6-2.2 1.5 0 2.6 1 2.6 2.3 0 1.2-.8 1.7-1.8 2.3-.7.4-1 .8-1 1.4"/>
+    </g>
+    <circle cx="11.8" cy="14.4" r="1" fill="currentColor"/>
+  </symbol>
+  <symbol id="ico-guess" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.5"/>
+      <circle cx="12" cy="12" r="4.5"/>
+      <circle cx="12" cy="12" r="1" fill="currentColor"/>
+      <path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>
+    </g>
+  </symbol>
+</svg>
+
+<!-- ========== 背景 ========== -->
+<div class="page-bg" aria-hidden="true">
+  <div class="bg-burst"></div>
+  <div class="bg-doodles"></div>
+  <svg class="bg-bridge" viewBox="0 0 390 110" preserveAspectRatio="none">
+    <path d="M-8 80Q195 22 398 80v36H-8z" fill="#D89B42" stroke="#332116" stroke-width="4"/>
+    <path d="M0 98Q195 44 390 98" fill="none" stroke="#F4C873" stroke-width="4" opacity=".75"/>
+    <path d="M38 70v40M92 57v53M147 49v61M195 46v64M243 49v61M298 57v53M352 70v40" fill="none" stroke="#332116" stroke-width="3.5" opacity=".4"/>
+    <path d="M38 58v12M92 46v12M147 38v12M243 38v12M298 46v12M352 58v12" fill="none" stroke="#332116" stroke-width="5" stroke-linecap="round"/>
+  </svg>
+</div>
+
+<div id="app" role="main"></div>
+
+<!-- 吐司 -->
+<div id="toastLayer" class="toast-layer" role="status" aria-live="polite"></div>
+
+<!-- 底部弹层 -->
+<div id="sheetLayer" class="layer sheet-layer" hidden>
+  <div class="layer-scrim" data-act="sheet-close"></div>
+  <section class="sheet" id="sheetPanel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"></section>
+</div>
+
+<!-- 居中弹窗（规则） -->
+<div id="modalLayer" class="layer modal-layer" hidden>
+  <div class="layer-scrim" data-act="sheet-close"></div>
+  <section class="modal-card" id="modalPanel" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1"></section>
+</div>
+
+<!-- 断线提示 -->
+<div id="offlineBanner" class="offline-banner" role="status" hidden>
+  <span class="offline-dot"></span>网络连接中断，正在重连…
+</div>
+
+<!-- 加载 -->
+<div id="bootLoading" class="boot-loading">
+  <div class="boot-card">
+    <svg class="boot-badge" viewBox="0 0 120 120" aria-hidden="true"><use href="#logo-felt"/></svg>
+    <div class="boot-ring" aria-hidden="true"></div>
+    <p class="boot-copy">正在搭好驴桥…</p>
+  </div>
+</div>
+
+<noscript>
+  <div class="noscript">驴桥需要开启 JavaScript 才能联机游玩。</div>
+</noscript>
+
+<script src="game.js"></script>
+<script src="cards.js"></script>
+<script src="render.js"></script>
+<script src="supabase.min.js"></script>
+<script src="../shared/online/transport.js?v=20261220a"></script>
+<script src="../shared/online/room.js?v=20261220a"></script>
+<script src="../shared/online/sync.js?v=20261220a"></script>
+<script src="net.js?v=20261221a"></script>
+<script src="online.js?v=20261221a"></script>
+<script>
+  LQR.init();
+  LQN.init({
+    sessionKey: 'lvqiao-online',
+    title: '驴桥',
+    maxPlayers: 6,
+    getState: function () { return LQR.getState(); },
+    onWaiting: function (v) { LQR.renderWaiting(v); },
+    onState: function (s, m) { LQR.applyRemote(s, m); },
+    onClosed: function (r) { LQR.onRoomClosed(r); },
+    onPlayerLeft: function (i) { LQR.onPlayerLeft(i); },
+    onNet: function (on, silent) { LQR.setNet(on, silent); }
+  });
+  LQN.tryRestore().then(function (ok) {
+    if (!ok && window.LQR) LQR.renderLanding();
+  }).catch(function () { if (window.LQR) LQR.renderLanding(); });
+</script>
+<script src="../track.js?v=20261125" data-mode="online"></script>
+</body>
+</html>

@@ -93,6 +93,7 @@ button { font-family:inherit; }
 .card-icon .ico-svg.ico-same { height:40px; }
 .card-icon .ico-svg.ico-abraca { height:42px; }
 .card-icon .ico-svg.ico-som { height:42px; }
+.card-icon .ico-svg.ico-lvqiao { height:42px; }
 .card-icon .ico-img { width:38px; height:38px; object-fit:contain; }
 .card-title { font-size:.84rem; font-weight:700; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .card-meta { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px 6px; max-width:100%; }
@@ -621,6 +622,31 @@ var ICO_SOM = '<svg class="ico-svg ico-som" viewBox="0 0 120 120" aria-hidden="t
   '</g>' +
 '</svg>';
 
+/* 驴桥：毛毡圆章 + 小桥 + 三张词卡，色值取游戏调色板 */
+var ICO_LVQIAO = '<svg class="ico-svg ico-lvqiao" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<circle cx="60" cy="60" r="55" fill="#FFFBF2" stroke="#3B2A1E" stroke-width="3.2"/>' +
+  '<circle cx="60" cy="60" r="47" fill="none" stroke="#9A6B3F" stroke-width="1.6" stroke-dasharray="5 5" opacity=".45"/>' +
+  '<path d="M17 84Q60 36 103 84" fill="none" stroke="#6E4A28" stroke-width="6" stroke-linecap="round"/>' +
+  '<path d="M20 92h80" fill="none" stroke="#9A6B3F" stroke-width="3" stroke-linecap="round" opacity=".55"/>' +
+  '<path d="M31 72v18M60 56v34M89 72v18" fill="none" stroke="#9A6B3F" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>' +
+  '<g transform="rotate(-7 42 46)">' +
+    '<rect x="26" y="30" width="32" height="24" rx="6" fill="#D9534F" stroke="#3B2A1E" stroke-width="2.4"/>' +
+    '<path d="M33 38h18M33 44h12" stroke="#FFFBF2" stroke-width="2.4" stroke-linecap="round"/>' +
+  '</g>' +
+  '<g transform="rotate(5 78 43)">' +
+    '<rect x="62" y="26" width="33" height="25" rx="6" fill="#4E8FA8" stroke="#3B2A1E" stroke-width="2.4"/>' +
+    '<path d="M69 34h19M69 41h13" stroke="#FFFBF2" stroke-width="2.4" stroke-linecap="round"/>' +
+  '</g>' +
+  '<g transform="rotate(-2 60 68)">' +
+    '<rect x="44" y="55" width="32" height="24" rx="6" fill="#E9B949" stroke="#3B2A1E" stroke-width="2.4"/>' +
+    '<path d="M51 63h18M51 70h11" stroke="#3B2A1E" stroke-width="2.2" stroke-linecap="round" opacity=".65"/>' +
+  '</g>' +
+  '<g fill="#E9B949" stroke="#3B2A1E" stroke-width="1.6">' +
+    '<path d="M22 24l1.6 4.2 4.2 1.6-4.2 1.6L22 35.6l-1.6-4.2L16.2 29.8l4.2-1.6Z"/>' +
+    '<path d="M98 78l1.2 3.2 3.2 1.2-3.2 1.2L98 86.8l-1.2-3.2-3.2-1.2 3.2-1.2Z"/>' +
+  '</g>' +
+'</svg>';
+
 /* ---------------- 数据 ---------------- */
 /* min/max 用于“按人数搜索”，players 为展示标签 */
 var GAMES = [
@@ -660,6 +686,7 @@ var GAMES = [
   { mode:'online', name:'出包魔法师OL', players:'2~5人', min:2, max:5, type:'联机魔法推理', icon:ICO_ABRACA, url:'abraca/index.html', released:'2026-12-05' },
   { mode:'online', name:'贴我头上OL', players:'2~8人', min:2, max:8, type:'聚会猜词推理', icon:ICO_SOM, url:'stuck-on-me/index.html', released:'2026-12-18' },
   { mode:'online', name:'谁是卧底OL', players:'4~10人', min:4, max:10, type:'欢乐聚会推理', icon:'🎭', url:'undercover/index.html', released:'2026-12-18' },
+  { mode:'online', name:'驴桥OL', players:'3~6人', min:3, max:6, type:'编故事记词聚会', icon:ICO_LVQIAO, url:'lvqiao/index.html', released:'2026-12-20' },
 ];
 
 /* 热度 = 站点统计里各游戏目录的 opens，仅用于【最热】排序，不在界面展示 */
