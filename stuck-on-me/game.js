@@ -9,7 +9,7 @@
   var ANSWER_VALUES = ['yes', 'no', 'sorta', 'idk'];
   var ANSWER_LABELS = { yes: '是', no: '不是', sorta: '算吧', idk: '不知道' };
   var LIMITS = { NAME: 12, QUESTION: 40, RACK: 24, SEATS_MIN: 2, SEATS_MAX: 8 };
-  var DEFAULT_SETTINGS = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 };
+  var DEFAULT_SETTINGS = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
   var SCORE = { HIT: 1, FIRST_BONUS: 1 };
 
   var HOST_FIELDS = ['schema', 'settings', 'seatNames', 'cards', 'racks', 'phase', 'gameNo', 'round',
@@ -86,7 +86,12 @@
     var lc = Number(patch.lifeCount);
     out.lifeCount = (isFinite(lc) && Math.floor(lc) === lc && lc >= 1 && lc <= 10)
       ? lc : DEFAULT_SETTINGS.lifeCount;
+    out.askMode = patch.askMode === 'voice' ? 'voice' : 'text';
     return out;
+  }
+
+  function isVoiceMode(S) {
+    return !!(S && S.settings && S.settings.askMode === 'voice');
   }
 
   /* ---------- 词池 ---------- */
@@ -186,6 +191,7 @@
 
   function canAnswer(S, seat) {
     if (!S || S.phase !== 'playing' || !S.turn) return false;
+    if (isVoiceMode(S)) return false;
     if (S.turn.step !== 'answer') return false;
     var s = seatNum(seat);
     if (s === seatNum(S.turn.seat)) return false;
@@ -367,6 +373,7 @@
 
   function ask(S, seat, rawText, at) {
     if (!S) return { ok: false, error: 'NO_STATE' };
+    if (isVoiceMode(S)) return { ok: false, error: 'VOICE_MODE' };
     if (S.phase !== 'playing' || !S.turn) return { ok: false, error: 'NOT_PLAYING' };
     var s = seatNum(seat);
     if (!isActive(S, s)) return { ok: false, error: 'DEPARTED' };
@@ -381,6 +388,7 @@
 
   function answer(S, seat, value, at) {
     if (!S) return { ok: false, error: 'NO_STATE' };
+    if (isVoiceMode(S)) return { ok: false, error: 'VOICE_MODE' };
     if (S.phase !== 'playing' || !S.turn) return { ok: false, error: 'NOT_PLAYING' };
     if (S.turn.step !== 'answer') return { ok: false, error: 'WRONG_STEP' };
     var s = seatNum(seat);
@@ -409,7 +417,7 @@
     var s = seatNum(seat);
     if (!isActive(S, s)) return { ok: false, error: 'DEPARTED' };
     if (s !== seatNum(S.turn.seat)) return { ok: false, error: 'NOT_YOUR_TURN' };
-    if (S.turn.step !== 'answer') return { ok: false, error: 'NOT_ASKED' };
+    if (!isVoiceMode(S) && S.turn.step !== 'answer') return { ok: false, error: 'NOT_ASKED' };
     var w = str(word);
     var rack = (S.racks && S.racks[s]) || [];
     if (rack.indexOf(w) < 0) return { ok: false, error: 'NOT_IN_RACK' };
@@ -529,7 +537,7 @@
     }
 
     var fewest = [];
-    if (solvers.length) {
+    if (!isVoiceMode(S) && solvers.length) {
       var minQ = Infinity;
       for (i = 0; i < solvers.length; i++) {
         if (solvers[i].questions < minQ) minQ = solvers[i].questions;
@@ -636,6 +644,11 @@
 
   /* ---------- 房主自动推进（幂等，每次最多一步） ---------- */
 
+  function passOrAdvance(S, turn, t) {
+    if (turn.lastChance) return endRound(S, 'lastChancePass', t);
+    return advanceTurn(S, t);
+  }
+
   function hostTick(S, now) {
     if (!S) return false;
     var t = nowMs(now);
@@ -694,8 +707,24 @@
 
     // 当前行动者已离席：跳过其回合（无活跃求解者的情形已在上面处理为 clear）
     if (!isActive(S, seat)) {
-      if (turn.lastChance) return endRound(S, 'lastChancePass', t);
-      return advanceTurn(S, t);
+      return passOrAdvance(S, turn, t);
+    }
+
+    // 线下语音：跳过提问/回答阶段，直接处理行动者的猜词、跳过或超时
+    if (isVoiceMode(S)) {
+      var actV = S.acts[seat];
+      if (actV && Number(actV.n) === n) {
+        if (actV.type === 'pass') return passOrAdvance(S, turn, t);
+        if (actV.type === 'guess') {
+          var rackV = (S.racks && S.racks[seat]) || [];
+          var gwV = str(actV.word);
+          if (rackV.indexOf(gwV) < 0) {
+            return t >= deadline ? passOrAdvance(S, turn, t) : false;
+          }
+          return applyGuess(S, seat, gwV, t);
+        }
+      }
+      return t >= deadline ? passOrAdvance(S, turn, t) : false;
     }
 
     if (turn.step === 'ask') {
@@ -853,6 +882,7 @@
     validateName: validateName,
     validateQuestion: validateQuestion,
     normalizeSettings: normalizeSettings,
+    isVoiceMode: isVoiceMode,
     poolWords: poolWords,
 
     dealRound: dealRound,

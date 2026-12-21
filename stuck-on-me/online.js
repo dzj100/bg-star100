@@ -12,8 +12,8 @@
 (function () {
   'use strict';
 
-  const PENDING_KEYS = ['packId', 'rounds', 'turnTime', 'lifeMode', 'lifeCount'];
-  const FALLBACK_PENDING = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 };
+  const PENDING_KEYS = ['packId', 'rounds', 'turnTime', 'lifeMode', 'lifeCount', 'askMode'];
+  const FALLBACK_PENDING = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
   const TRACK_ROUND_KEY = 'stuckonme-track';
 
   const _cfg = {
@@ -77,10 +77,11 @@
       turnTime: src.turnTime || 60,
       lifeMode: !!src.lifeMode,
       lifeCount: src.lifeCount || 3,
+      askMode: src.askMode === 'voice' ? 'voice' : 'text',
     };
   }
 
-  /** 规范化 pending：通过 SOM.normalizeSettings 校验/补全，字段固定为 5 项 */
+  /** 规范化 pending：通过 SOM.normalizeSettings 校验/补全，字段固定为 6 项 */
   function _normPending(patch) {
     const G = window.SOM;
     if (G && typeof G.normalizeSettings === 'function') {
@@ -94,6 +95,7 @@
             turnTime: r.turnTime != null ? r.turnTime : d.turnTime,
             lifeMode: r.lifeMode != null ? !!r.lifeMode : d.lifeMode,
             lifeCount: r.lifeCount != null ? r.lifeCount : d.lifeCount,
+            askMode: r.askMode === 'voice' ? 'voice' : 'text',
           };
         }
       } catch (e) { console.warn('[SON] SOM.normalizeSettings failed:', e); }
@@ -107,6 +109,7 @@
       turnTime: p.turnTime !== undefined ? p.turnTime : d.turnTime,
       lifeMode: p.lifeMode !== undefined ? !!p.lifeMode : d.lifeMode,
       lifeCount: p.lifeCount !== undefined ? p.lifeCount : d.lifeCount,
+      askMode: p.askMode === 'voice' ? 'voice' : 'text',
     };
   }
 
@@ -136,6 +139,7 @@
       pending: {
         packId: p.packId, rounds: p.rounds, turnTime: p.turnTime,
         lifeMode: !!p.lifeMode, lifeCount: p.lifeCount,
+        askMode: p.askMode === 'voice' ? 'voice' : 'text',
       },
     }, rev, { waiting: true, seat: seat });
   }
@@ -152,7 +156,7 @@
         name: name || _name,
         pending: p,
         packId: p.packId, rounds: p.rounds, turnTime: p.turnTime,
-        lifeMode: p.lifeMode, lifeCount: p.lifeCount,
+        lifeMode: p.lifeMode, lifeCount: p.lifeCount, askMode: p.askMode,
       }));
     } catch (e) {}
   }
@@ -419,7 +423,7 @@
       view.code, view.seat, view.isHost ? 1 : 0, view.status, view.hostName,
       view.seats.map(function (s) { return s.seatIndex + ':' + s.name; }).join(','),
       view.pending.packId, view.pending.rounds, view.pending.turnTime,
-      view.pending.lifeMode ? 1 : 0, view.pending.lifeCount,
+      view.pending.lifeMode ? 1 : 0, view.pending.lifeCount, view.pending.askMode,
       view.canStart ? 1 : 0,
     ].join('|');
   }

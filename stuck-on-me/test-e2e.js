@@ -12,6 +12,8 @@
  *    刷新重连(保留座位与卡架) → 成员离席人数不足 → 提前结束 → 回首页
  *  C 3 人生命模式：各自回答独立显示 → 猜错扣气球不出局 → 气球耗尽出局 →
  *    最后机会横幅 → 结算明细/奖项 → 房主结束整场(giveup)
+ *  D 2 人线下语音模式：等待室切换模式 → 开局无输入框/无全桌回答按钮 → 直接猜词/跳过 →
+ *    最后机会文案 → 结算无最少提问 → 第 2 局猜错出局 → 刷新恢复语音模式
  *
  * 使用真实 Supabase 共享房间表：昵称带随机后缀，结束后房主离开关闭房间。
  */
@@ -195,11 +197,11 @@ async function scnLanding(browser) {
   const p = c.page;
   assert(/贴我头上/.test(await p.title()), '标题不含「贴我头上」');
   const txt = await p.evaluate(() => document.getElementById('app').innerText);
-  ['创建房间', '加入房间', '规则'].forEach(t => assert(txt.includes(t), '首页缺少: ' + t));
+  ['创建房间', '加入房间', '规则', '@imStar100'].forEach(t => assert(txt.includes(t), '首页缺少: ' + t));
   await p.click('[data-act="open-rules"]');
   await p.waitForSelector('#modalPanel .rules-body', { timeout: 8000 });
   const rules = await p.evaluate(() => document.getElementById('modalPanel').innerText);
-  ['提问', '回答', '猜', '气球', '最后机会'].forEach(t => assert(rules.includes(t), '规则缺少: ' + t));
+  ['提问', '回答', '猜', '气球', '最后机会', '线上文字', '线下语音'].forEach(t => assert(rules.includes(t), '规则缺少: ' + t));
   await shot(p, 'rules');
   await p.keyboard.press('Escape');
   await p.waitForTimeout(300);
@@ -601,6 +603,184 @@ async function scnThreeLife(browser) {
   await c[0].ctx.close();
 }
 
+/* ---------------- 场景 D：2 人线下语音模式 ---------------- */
+
+async function scnVoiceMode(browser) {
+  const suffix = rand();
+  const name1 = '语音甲' + suffix;
+  const name2 = '语音乙' + suffix;
+  const c1 = await boot(browser, 'D1');
+  const c2 = await boot(browser, 'D2');
+
+  const code = await createRoom(c1, name1);
+  await joinRoom(c2, code, name2);
+  await waitFor(() => c1.page.evaluate(() => { const v = SON.getRoomView(); return v && v.seats ? v.seats.length : 0; }), n => n === 2, 'voice host sees 2 seats');
+
+  // 默认线上文字；成员只读同步
+  const initView = await c2.page.evaluate(() => SON.getRoomView());
+  assert(initView && initView.pending && initView.pending.askMode === 'text', '默认 askMode 应为 text: ' + JSON.stringify(initView && initView.pending));
+  const initWait = await c2.page.evaluate(() => document.querySelector('.screen.waiting').innerText);
+  assert(initWait.includes('线上文字'), '默认等待室应显示线上文字: ' + initWait.slice(0, 400));
+
+  // 房主切到线下语音
+  await c1.page.click('[data-act="set-ask-mode"][data-v="voice"]');
+  await waitFor(
+    () => c2.page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }),
+    p => p && p.askMode === 'voice',
+    'member sees askMode voice'
+  );
+  await waitFor(
+    () => c2.page.evaluate(() => (document.querySelector('.screen.waiting') || {}).innerText || ''),
+    t => t.includes('线下语音') && t.includes('口头提问和回答') && t.includes('系统只负责计时'),
+    'member waiting screen reflects voice mode'
+  );
+  const hostVoicePressed = await c1.page.$eval('[data-act="set-ask-mode"][data-v="voice"]', el => el.getAttribute('aria-pressed'));
+  assert(hostVoicePressed === 'true', '房主语音按钮未高亮: ' + hostVoicePressed);
+  const hostWait = await c1.page.evaluate(() => document.querySelector('.screen.waiting').innerText);
+  assert(hostWait.includes('提问模式') && hostWait.includes('线下语音'), '房主等待室缺少提问模式说明');
+  assert(hostWait.includes('系统不记录问题和答案'), '房主等待室缺少语音模式说明: ' + hostWait.slice(0, 600));
+  assert(hostWait.includes('口头提问和回答不经过系统'), '房主等待室提示未切换为语音文案');
+  await c1.page.click('[data-act="set-rounds"][data-v="3"]');
+  await waitFor(
+    () => c2.page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }),
+    p => p && p.rounds === 3 && p.askMode === 'voice',
+    'member sees rounds 3 in voice mode'
+  );
+  await shot(c1.page, 'waiting-voice-host');
+
+  await hostStart(c1);
+  await c2.page.waitForSelector('.screen.playing', { timeout: 30000 });
+  const st = await waitS(c1, s => s.phase === 'playing' && s.settings && s.settings.askMode === 'voice', 'voice playing host');
+  await waitS(c2, s => s.phase === 'playing' && s.settings && s.settings.askMode === 'voice', 'voice playing member');
+  assert(st.turn && st.turn.seat === 0 && st.turn.step === 'ask' && st.turn.lastChance === false, '语音初始回合异常: ' + JSON.stringify(st.turn));
+  assert(Object.keys(st.asks || {}).length === 0 && Object.keys(st.answers || {}).length === 0, '语音模式开局不应有 asks/answers');
+
+  // 行动者：无输入框/快捷问题/回答按钮/「我问完了」，只有猜词与跳过
+  await waitFor(
+    () => c1.page.evaluate(() => (document.querySelector('.action-card') || {}).innerText || ''),
+    t => t.includes('轮到你行动') && t.includes('线下语音') && t.includes('我猜是') && t.includes('跳过本回合'),
+    'voice actor card'
+  );
+  assert(!(await c1.page.$('#qInput')), '语音模式不应渲染问题输入框');
+  assert(!(await c1.page.$('[data-act="send-question"]')), '语音模式不应渲染发送问题按钮');
+  assert(!(await c1.page.$('[data-act="answer"]')), '语音模式行动者不应渲染回答按钮');
+  assert(!(await c1.page.$('.q-chips')), '语音模式不应渲染快捷问题');
+  const actorText = await c1.page.evaluate(() => document.querySelector('.action-card').innerText);
+  assert(!actorText.includes('我问完了'), '语音模式不应出现「我问完了」: ' + actorText);
+  assert(await c1.page.$('[data-act="pass-turn"]'), '语音模式行动者缺少跳过按钮');
+  const turnChip = await c1.page.evaluate(() => (document.querySelector('.tc-state') || {}).innerText || '');
+  assert(turnChip.includes('线下行动中'), '语音模式回合状态文案异常: ' + turnChip);
+
+  // 非行动者：等待口头提问，无回答按钮
+  await waitFor(
+    () => c2.page.evaluate(() => (document.querySelector('.action-card') || {}).innerText || ''),
+    t => t.includes('等待 ' + name1 + ' 线下提问') && t.includes('直接口头回答') && t.includes('系统只负责计时'),
+    'voice non-actor card'
+  );
+  assert(!(await c2.page.$('[data-act="answer"]')), '语音模式非行动者不应渲染回答按钮');
+  assert(!(await c2.page.$('#qInput')), '语音模式非行动者不应渲染问题输入框');
+  await assertNoOverflow(c1.page, '390 voice playing');
+  await shot(c1.page, 'voice-actor');
+
+  // ---- 第 1 局：seat0 直接猜中（无需提问），seat1 最后机会跳过 ----
+  const own0 = st.cards['0'];
+  await guess(c1, own0);
+  await waitS(c1, s => s.solved && s.solved['0'] && s.turn && s.turn.seat === 1 && s.turn.lastChance === true, 'voice r1 seat0 solved');
+  await waitS(c2, s => s.solved && s.solved['0'] && s.turn && s.turn.seat === 1 && s.turn.lastChance === true, 'voice r1 member sees solved');
+  const sMid = await state(c1);
+  assert(Object.keys(sMid.asks || {}).length === 0 && Object.keys(sMid.answers || {}).length === 0, '语音模式猜中后 asks/answers 应保持为空');
+  assert(sMid.qCount['0'] === 0 && sMid.qCount['1'] === 0, '语音模式 qCount 应保持 0: ' + JSON.stringify(sMid.qCount));
+  assert(sMid.acts['0'] && sMid.acts['0'].type === 'guess' && sMid.acts['0'].word === own0, '语音模式猜词未写入 acts: ' + JSON.stringify(sMid.acts));
+
+  // 最后机会文案与角色视图
+  await c2.page.waitForSelector('.lastchance-banner', { timeout: 15000 });
+  const lcText = await c2.page.evaluate(() => document.querySelector('.lastchance-banner').innerText);
+  assert(lcText.includes('最后机会') && lcText.includes(name2) && lcText.includes('还能再行动一次'), '语音最后机会横幅异常: ' + lcText);
+  const actor2Text = await c2.page.evaluate(() => document.querySelector('.action-card').innerText);
+  assert(actor2Text.includes('轮到你行动') && actor2Text.includes('最后机会回合'), '语音最后机会行动视图异常: ' + actor2Text.slice(0, 400));
+  await waitFor(
+    () => c1.page.evaluate(() => (document.querySelector('.action-card') || {}).innerText || ''),
+    t => t.includes('你已猜中') && t.includes('本局继续在语音里帮大家回答'),
+    'voice solved non-actor hint'
+  );
+  assert(!(await c1.page.$('[data-act="answer"]')), '语音模式已猜中玩家不应渲染回答按钮');
+
+  await c2.page.click('[data-act="pass-turn"]');
+  await waitS(c1, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'voice r1 roundend host');
+  await waitS(c2, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'voice r1 roundend member');
+  const r1 = (await state(c1)).roundResult;
+  assert(Array.isArray(r1.awards.fewest) && r1.awards.fewest.length === 0, '语音模式 awards.fewest 应为空: ' + JSON.stringify(r1.awards));
+  assert(r1.awards.fastest === 0 && r1.crown === 0, '语音模式最快猜测/王冠应为 seat0: ' + JSON.stringify(r1.awards));
+  const r1row0 = r1.rows.find(r => r.seat === 0);
+  const r1row1 = r1.rows.find(r => r.seat === 1);
+  assert(r1row0.status === 'solved' && r1row0.pts === 2 && r1row0.questions === 0, '语音第 1 局 row0 异常: ' + JSON.stringify(r1row0));
+  assert(r1row1.status === 'unsolved' && r1row1.pts === 0 && r1row1.questions === 0, '语音第 1 局 row1 异常: ' + JSON.stringify(r1row1));
+  assert(r1.reason === 'lastChancePass', '语音第 1 局结束原因异常: ' + r1.reason);
+  await c1.page.waitForSelector('.screen.roundend', { timeout: 15000 });
+  await c2.page.waitForSelector('.screen.roundend', { timeout: 15000 });
+  const roundTxt = await c1.page.evaluate(() => document.getElementById('app').innerText);
+  assert(!roundTxt.includes('最少提问'), '语音模式结算页不应显示最少提问');
+  assert(!roundTxt.includes('本局提问'), '语音模式结算页不应显示本局提问次数');
+  assert(roundTxt.includes('本局王冠') && roundTxt.includes('最快猜测'), '语音模式结算页缺少奖项');
+  assert(roundTxt.includes('线下语音'), '语音模式结算页缺少模式标识');
+  const voiceRowCnt = (roundTxt.match(/线下语音模式/g) || []).length;
+  assert(voiceRowCnt >= 2, '语音模式结算行文案异常: ' + voiceRowCnt);
+  await assertNoOverflow(c1.page, '390 voice roundend');
+  await shot(c1.page, 'voice-roundend');
+
+  // ---- 第 2 局：seat0 猜错出局 → seat1 最后机会跳过 → 结算无奖项 ----
+  await clickReady(c1);
+  await clickReady(c2);
+  await waitS(c1, s => s.phase === 'playing' && s.round === 2 && s.settings.askMode === 'voice', 'voice r2 host');
+  await waitS(c2, s => s.phase === 'playing' && s.round === 2 && s.settings.askMode === 'voice', 'voice r2 member');
+  const st2 = await state(c1);
+  const wrong0 = wrongWordFor(st2, 0);
+  await guess(c1, wrong0);
+  await waitS(c1, s => s.out && s.out['0'] && s.turn && s.turn.seat === 1 && s.turn.lastChance === true, 'voice r2 out0');
+  await waitS(c2, s => s.out && s.out['0'] && s.turn && s.turn.seat === 1 && s.turn.lastChance === true, 'voice r2 member out0');
+  await c1.page.waitForSelector('.reveal-card.is-wrong', { timeout: 8000 }).catch(() => null);
+  await waitFor(
+    () => c1.page.evaluate(() => (document.querySelector('.action-card') || {}).innerText || ''),
+    t => t.includes('你已爆炸') && t.includes('本局继续在语音里帮大家回答'),
+    'voice out non-actor hint'
+  );
+  await c2.page.waitForSelector('.lastchance-banner', { timeout: 15000 });
+  await c2.page.click('[data-act="pass-turn"]');
+  await waitS(c1, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 2, 'voice r2 roundend');
+  await waitS(c2, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 2, 'voice r2 roundend member');
+  const r2 = (await state(c1)).roundResult;
+  assert(Array.isArray(r2.awards.fewest) && r2.awards.fewest.length === 0, '语音第 2 局 fewest 应为空: ' + JSON.stringify(r2.awards));
+  assert(r2.awards.fastest === null && r2.crown === null, '语音第 2 局无人猜中应为空奖项: ' + JSON.stringify(r2.awards));
+  const r2row0 = r2.rows.find(r => r.seat === 0);
+  const r2row1 = r2.rows.find(r => r.seat === 1);
+  assert(r2row0.status === 'out' && r2row0.pts === 0 && r2row1.status === 'unsolved' && r2row1.pts === 0, '语音第 2 局结果异常: ' + JSON.stringify(r2.rows));
+  const sEnd = await state(c1);
+  assert(Object.keys(sEnd.asks || {}).length === 0 && Object.keys(sEnd.answers || {}).length === 0, '语音整场 asks/answers 应一直为空');
+  assert(sEnd.qCount['0'] === 0 && sEnd.qCount['1'] === 0, '语音整场 qCount 应一直为 0');
+
+  // 刷新恢复仍为语音模式
+  await c2.page.reload({ waitUntil: 'domcontentloaded' });
+  await c2.page.waitForSelector('.screen.roundend', { timeout: 30000 });
+  await waitFor(
+    () => c2.page.evaluate(() => ({ seat: window.SON && SON.getSeat(), st: window.SOR && SOR.getState() })),
+    r => r && r.seat === 1 && r.st && r.st.phase === 'roundend' && r.st.round === 2 && r.st.settings && r.st.settings.askMode === 'voice',
+    'member restored voice roundend'
+  );
+
+  // 房主结束整场并关闭房间
+  await c1.page.waitForSelector('[data-act="end-match"]', { timeout: 15000 });
+  await c1.page.click('[data-act="end-match"]');
+  await c1.page.waitForSelector('#sheetPanel [data-act="confirm-ok"]', { timeout: 10000 });
+  await c1.page.click('#sheetPanel [data-act="confirm-ok"]');
+  await waitS(c1, s => s.phase === 'finished' && s.result === 'giveup', 'voice giveup host');
+  await waitS(c2, s => s.phase === 'finished' && s.result === 'giveup', 'voice giveup member');
+  await goHomeAndConfirm(c1);
+  await c1.page.waitForSelector('.screen.landing', { timeout: 25000 });
+
+  await c1.ctx.close();
+  await c2.ctx.close();
+}
+
 /* ---------------- 主流程 ---------------- */
 
 (async () => {
@@ -610,6 +790,7 @@ async function scnThreeLife(browser) {
     ['A', scnLanding],
     ['B', scnTwoPlayers],
     ['C', scnThreeLife],
+    ['D', scnVoiceMode],
   ];
   let failed = false;
   for (const [name, fn] of scenarios) {

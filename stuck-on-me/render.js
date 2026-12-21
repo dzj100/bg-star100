@@ -191,12 +191,21 @@
       rounds: p.rounds || 5,
       turnTime: p.turnTime || 60,
       lifeMode: !!p.lifeMode,
-      lifeCount: p.lifeCount || 3
+      lifeCount: p.lifeCount || 3,
+      askMode: p.askMode === 'voice' ? 'voice' : 'text'
     };
   }
   function defaultSettings() {
     if (window.SOM && SOM.DEFAULT_SETTINGS) return SOM.DEFAULT_SETTINGS;
-    return { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 };
+    return { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
+  }
+  function isVoiceMode(st) {
+    var s = st || (S && S.settings) || null;
+    if (s) return s.askMode === 'voice';
+    if (window.SOM && typeof SOM.isVoiceMode === 'function') {
+      try { return !!SOM.isVoiceMode(S); } catch (e) { /* ignore */ }
+    }
+    return false;
   }
   function packList() {
     var W = window.SOM_WORDS;
@@ -453,25 +462,27 @@
       '<button class="sheet-close" type="button" data-act="sheet-close" aria-label="关闭">' + ico('close') + '</button></div>' +
       '<div class="rules-body">' +
         '<div class="rule-hero">' + use('logo-felt', '0 0 120 120') +
-          '<p>每人额头贴一个词，自己看不到，别人都看得到。轮流问「是 / 不是」问题，全桌用按钮回答，你在本地翻倒排除，抢先猜中自己的词！</p></div>' +
+          '<p>每人额头贴一个词，自己看不到，别人都看得到。支持<b>线上文字</b>和<b>线下语音</b>两种提问模式：轮流问「是 / 不是」问题，在本地翻倒排除，抢先猜中自己的词！</p></div>' +
         '<div class="rule-section"><h3>' + ico('flag') + '一局怎么玩</h3><ul>' +
           '<li>发牌：每人得到一张互不相同的<b>额头词</b>；面前 24 张候选<b>卡牌架</b>，自己的词一定在其中。</li>' +
-          '<li>提问：轮到你时，打字（≤40 字）或用快捷问题芯片，问一个关于自己额头词的「是 / 不是」问题。</li>' +
-          '<li>回答：全桌其他玩家各选「是 / 不是 / 算吧 / 不知道」，可改选，提问者实时看到。</li>' +
-          '<li>翻牌：把被排除的牌在卡牌架上翻倒（仅本机可见，可随时重新立起）；然后「跳过本回合」或猜一张仍立着的牌。</li>' +
-          '<li>猜中：得分并停止获得回合（仍可回答别人的问题）；猜错：玩偶爆炸，标准模式直接出局，生命模式破一个气球。</li>' +
-          '<li>最后机会：只剩最后一名未猜中的玩家时，TA 还能再问一次；跳过或超时则本局直接结束。</li>' +
+          '<li>提问模式：房主开局前可选<b>线上文字</b>或<b>线下语音</b>。线上文字使用打字/快捷问题并由全桌按钮回答；线下语音由玩家口头提问和回答，系统只负责回合、计时、翻牌、猜词与跳过。</li>' +
+          '<li>线上文字提问：轮到你时，打字（≤40 字）或用快捷问题芯片，问一个关于自己额头词的「是 / 不是」问题。</li>' +
+          '<li>线上文字回答：全桌其他玩家各选「是 / 不是 / 算吧 / 不知道」，可改选，提问者实时看到。</li>' +
+          '<li>翻牌与行动：把被排除的牌在卡牌架上翻倒（仅本机可见，可随时重新立起）；线上文字回答后或线下语音口头问答后，选择「跳过本回合」或猜一张仍立着的牌。</li>' +
+          '<li>猜中：得分并停止获得回合（仍可在线上回答或线下语音帮大家回答）；猜错：玩偶爆炸，标准模式直接出局，生命模式破一个气球。</li>' +
+          '<li>最后机会：只剩最后一名未猜中的玩家时，TA 还能再获得一次回合；线上文字可再问一次，线下语音可直接口头提问并猜词；跳过或超时则本局直接结束。</li>' +
         '</ul></div>' +
-        '<div class="rule-section"><h3>' + ico('question') + '四种回答</h3><ul>' +
+        '<div class="rule-section"><h3>' + ico('question') + '四种回答（线上文字模式）</h3><ul>' +
           '<li><b>是</b>：基本符合，可以放心排除不符合的牌。</li>' +
           '<li><b>不是</b>：明确不符合。</li>' +
           '<li><b>算吧</b>：有点沾边，但不算完全符合，自己判断。</li>' +
           '<li><b>不知道</b>：看不出来或拿不准。</li>' +
+          '<li>线下语音模式不使用这组按钮，由玩家直接口头回答。</li>' +
         '</ul></div>' +
         '<div class="rule-section"><h3>' + ico('star') + '计分与奖励</h3><ul>' +
           '<li>猜中 <b>+1</b> 分；本局<b>第一个猜中</b>额外 <b>+1</b>（共 +2 分）；其余猜中者各 +1 分。</li>' +
           '<li>未猜中 / 出局 / 离席本局 0 分；无人猜中则全员 0 分、王冠空缺。</li>' +
-          '<li>每局颁发展示型奖项：<b>本局王冠</b>（首个猜中者）、<b>最快猜测</b>、<b>最少提问</b>（仅展示，不加分）。</li>' +
+          '<li>每局颁发展示型奖项：<b>本局王冠</b>（首个猜中者）、<b>最快猜测</b>；<b>最少提问</b>仅在线上文字模式展示（都不加分）。</li>' +
           '<li>打满设定局数后按总分排名，同分并列占位；冠军称号「<b>推理大师</b>」。</li>' +
         '</ul></div>' +
         '<div class="rule-section"><h3>' + ico('refresh') + '生命模式与再来一局</h3><ul>' +
@@ -638,7 +649,7 @@
   }
   function canGuessNow() {
     if (!S || S.phase !== 'playing' || !S.turn) return false;
-    if (S.turn.step !== 'answer') return false;
+    if (!isVoiceMode() && S.turn.step !== 'answer') return false;
     var me = mySeat();
     if (me !== Number(S.turn.seat)) return false;
     if (isDeparted(me) || isSolvedSeat(me) || isOutSeat(me)) return false;
@@ -660,7 +671,7 @@
         '<h1 class="landing-title">贴我头上</h1>' +
         '<div class="landing-en">STUCK ON ME</div>' +
         '<span class="landing-tag">' + ico('users') + '2~8 人 · 额头贴词推理</span>' +
-        '<p class="landing-sub">每人额头贴一个词，自己看不到，别人都看得到。轮流提问，全桌答<b>是 / 不是 / 算吧 / 不知道</b>，抢先猜中自己的词！</p>' +
+        '<p class="landing-sub">每人额头贴一个词，自己看不到，别人都看得到。支持<b>线上文字</b>四选一问答，也支持<b>线下语音</b>口头提问；抢先猜中自己的词！</p>' +
         '<div class="landing-cards" aria-hidden="true"><span class="lc">大象</span><span class="lc">？</span><span class="lc">西瓜</span></div>' +
       '</section>' +
       '<div class="landing-actions">' +
@@ -668,11 +679,12 @@
         '<button class="btn btn-secondary btn-lg" type="button" data-act="open-join">' + ico('arrow') + '加入房间</button>' +
       '</div>' +
       '<div class="landing-steps">' +
-        '<div class="step-mini"><b>提问</b><span>是 / 否问题问全桌</span></div>' +
+        '<div class="step-mini"><b>提问</b><span>线上文字或线下语音问答</span></div>' +
         '<div class="step-mini"><b>翻牌</b><span>本地翻倒排除卡牌</span></div>' +
         '<div class="step-mini"><b>猜中</b><span>抢先猜中自己的词</span></div>' +
       '</div>' +
-      '<div class="landing-foot">平台无语音 · 提问用文字 / 快捷问题 · 全桌点按钮回答</div>' +
+      '<div class="landing-foot">支持线上文字问答 / 线下语音模式 · 全桌翻牌抢先猜词</div>' +
+      '<div class="credit">@imStar100</div>' +
     '</div>';
   }
 
@@ -909,6 +921,24 @@
     return out;
   }
 
+  function askModeLabel(st) {
+    return st && st.askMode === 'voice' ? '线下语音' : '线上文字';
+  }
+
+  function askModeNoteHTML(st) {
+    var text = st && st.askMode === 'voice'
+      ? '线下语音：口头提问和回答，系统不记录问题和答案，只负责计时、翻牌、猜词与跳过。'
+      : '线上文字：回合玩家打字或点快捷问题，全桌点按钮回答；系统记录问题和回答。';
+    return icoI('question', 15) + '<span>' + esc(text) + '</span>';
+  }
+
+  function voiceNoteHTML(st) {
+    var text = st && st.askMode === 'voice'
+      ? '线下语音模式：口头提问和回答，系统只负责计时、翻牌、猜词与跳过。'
+      : '平台无语音，提问用文字/快捷问题，全桌点按钮回答。';
+    return ico('question') + '<span>' + esc(text) + '</span>';
+  }
+
   function waitingSettingsHTML(v) {
     var st = normalizeSettings(v.pending || {});
     var list = packList();
@@ -920,6 +950,7 @@
       return '<section class="card settings-card">' +
         '<div class="section-title">对局设置 <span class="st-count">房主可改</span></div>' +
         '<div class="setting-col"><div class="setting-label">' + ico('star') + '卡包</div><div class="setting-value">' + esc(packLabel) + '</div></div>' +
+        '<div class="setting-row"><span class="setting-label">' + ico('question') + '提问模式</span><span class="setting-value">' + esc(askModeLabel(st)) + '</span></div>' +
         '<div class="setting-row"><span class="setting-label">' + ico('flag') + '局数</span><span class="setting-value">' + esc(st.rounds) + ' 局</span></div>' +
         '<div class="setting-row"><span class="setting-label">' + ico('clock') + '回合时间</span><span class="setting-value">' + esc(st.turnTime) + ' 秒</span></div>' +
         '<div class="setting-row"><span class="setting-label">' + ico('refresh') + '生命模式</span><span class="setting-value">' + (st.lifeMode ? '开（' + esc(st.lifeCount) + ' 气球）' : '关（标准）') + '</span></div>' +
@@ -941,6 +972,11 @@
       '<div class="section-title">对局设置 <span class="st-count">房主</span></div>' +
       '<div class="setting-col"><div class="setting-label">' + ico('star') + '卡包</div>' +
         '<select class="pack-select" id="packSelect" data-act="set-pack" aria-label="选择卡包">' + packOpts + '</select></div>' +
+      '<div class="setting-col"><div class="setting-label">' + ico('question') + '提问模式</div><div class="settings-chips">' +
+        '<button class="chip-opt" type="button" data-act="set-ask-mode" data-v="text" aria-pressed="' + (st.askMode !== 'voice' ? 'true' : 'false') + '">线上文字</button>' +
+        '<button class="chip-opt" type="button" data-act="set-ask-mode" data-v="voice" aria-pressed="' + (st.askMode === 'voice' ? 'true' : 'false') + '">线下语音</button>' +
+      '</div></div>' +
+      '<div class="life-note" id="askModeNote">' + askModeNoteHTML(st) + '</div>' +
       '<div class="setting-col"><div class="setting-label">' + ico('flag') + '局数</div><div class="settings-chips">' + roundBtns + '</div></div>' +
       '<div class="setting-col"><div class="setting-label">' + ico('clock') + '回合时间</div><div class="settings-chips">' + turnBtns + '</div></div>' +
       '<div class="setting-row"><span class="setting-label">' + ico('refresh') + '生命模式</span>' +
@@ -948,7 +984,9 @@
           (st.lifeMode ? '开（' + esc(st.lifeCount) + ' 气球）' : '关（猜错即爆）') + '</button></div>' +
       '<div class="life-note" id="lifeNote"' + (st.lifeMode ? '' : ' hidden') + '>' + icoI('star', 15) +
         '<span>开启后每人 ' + esc(st.lifeCount) + ' 个气球：猜错只破 1 个，气球没破完可以继续猜；破完 ' + esc(st.lifeCount) + ' 次才出局、只能帮大家回答。</span></div>' +
-      '<p class="setting-hint">回合时间是行动者提问 + 回答 + 行动的总时限；倒计时以房主时钟为准，各端自动校准。</p></section>';
+      '<p class="setting-hint" id="settingHint">' + (st.askMode === 'voice'
+        ? '线下语音模式：系统只负责计时、翻牌、猜词与跳过；口头提问和回答不经过系统。'
+        : '线上文字模式：回合时间是行动者提问、回答与行动的总时限；倒计时以房主时钟为准，各端自动校准。') + '</p></section>';
   }
 
   function waitingFooterHTML(v) {
@@ -968,7 +1006,8 @@
   }
 
   function waitChipsHTML(st) {
-    return '<span class="chip chip-soft">' + esc(st.rounds) + ' 局</span>' +
+    return '<span class="chip chip-soft">' + esc(askModeLabel(st)) + '</span>' +
+      '<span class="chip chip-soft">' + esc(st.rounds) + ' 局</span>' +
       '<span class="chip chip-soft">' + esc(st.turnTime) + ' 秒 / 回合</span>' +
       (st.lifeMode ? '<span class="chip chip-last">' + esc(st.lifeCount) + ' 气球</span>' : '');
   }
@@ -984,7 +1023,7 @@
           '<div class="hud-left">' +
             '<svg style="width:26px;height:26px;flex:0 0 auto" viewBox="0 0 120 120" aria-hidden="true"><use href="#logo-felt"/></svg>' +
             '<span class="chip">等候室</span>' +
-            '<span class="chip chip-soft">' + count + ' / ' + MAX_SEATS + ' 人</span>' +
+            '<span class="chip chip-soft" id="waitCountChip">' + count + ' / ' + MAX_SEATS + ' 人</span>' +
           '</div>' +
           '<div class="hud-right">' + netChipHTML() +
             '<button class="icon-btn" type="button" data-act="open-rules" aria-label="玩法规则">' + ico('help') + '</button>' +
@@ -1006,11 +1045,11 @@
       '</section>' +
       '<section class="card">' +
         '<div class="section-title">牌桌伙伴 <span class="st-count" id="seatCountLabel">' + count + ' / ' + MAX_SEATS + ' 人</span></div>' +
-        '<div class="seat-grid">' + waitingSeatsHTML(v) + '</div>' +
+        '<div class="seat-grid" id="seatGrid">' + waitingSeatsHTML(v) + '</div>' +
         '<p class="setting-hint">' + MIN_SEATS + ' 人即可开局，最多 ' + MAX_SEATS + ' 人；昵称可以重复，看座位认人。</p>' +
       '</section>' +
       '<div id="waitingSettings">' + waitingSettingsHTML(v) + '</div>' +
-      '<div class="voice-note">' + ico('question') + '<span>平台无语音，提问用文字/快捷问题，全桌点按钮回答。</span></div>' +
+      '<div class="voice-note" id="voiceNote">' + voiceNoteHTML(st) + '</div>' +
       waitingFooterHTML(v) +
       '<p class="net-note">4 位房间号 · 朋友输入即可加入 · 朋友间信任模式</p>' +
     '</div>';
@@ -1020,21 +1059,33 @@
     var seats = (v.seats || []).map(function (s) { return s.seatIndex + ':' + s.name; }).join(',');
     var p = normalizeSettings(v.pending || {});
     return [v.code, v.seat, v.isHost ? 1 : 0, v.canStart ? 1 : 0, v.status, seats,
-      p.packId, p.rounds, p.turnTime, p.lifeMode ? 1 : 0, p.lifeCount].join('|');
+      p.packId, p.rounds, p.turnTime, p.lifeMode ? 1 : 0, p.lifeCount, p.askMode].join('|');
   }
 
   function waitStructSignature(v) {
-    var seats = (v.seats || []).map(function (s) { return s.seatIndex + ':' + s.name; }).join(',');
-    return [v.code, v.seat, v.isHost ? 1 : 0, v.canStart ? 1 : 0, v.status, seats].join('|');
+    return [v.code, v.seat, v.isHost ? 1 : 0, v.status].join('|');
   }
 
-  // 仅设置变化：原地更新顶部摘要与设置卡片，不重建整页、不跳滚动、不重播入场动画
+  function patchWaitingSeats(view) {
+    var count = (view.seats || []).length;
+    var grid = document.getElementById('seatGrid');
+    if (grid) grid.innerHTML = waitingSeatsHTML(view);
+    var label = document.getElementById('seatCountLabel');
+    if (label) label.textContent = count + ' / ' + MAX_SEATS + ' 人';
+    var chip = document.getElementById('waitCountChip');
+    if (chip) chip.textContent = count + ' / ' + MAX_SEATS + ' 人';
+  }
+
+  // 设置或座位变化：原地更新对应区域，不重建整页、不跳滚动、不重播入场动画
   function patchWaitingSettings(view) {
+    patchWaitingSeats(view);
     var st = normalizeSettings(view.pending || {});
     var chips = document.getElementById('waitChips');
     if (chips) chips.innerHTML = waitChipsHTML(st);
     var box = document.getElementById('waitingSettings');
     if (box) box.innerHTML = waitingSettingsHTML(view);
+    var voiceNote = document.getElementById('voiceNote');
+    if (voiceNote) voiceNote.innerHTML = voiceNoteHTML(st);
     paintWaiting();
   }
 
@@ -1050,6 +1101,19 @@
     $all('[data-act="set-turn"]', appEl).forEach(function (el) {
       el.setAttribute('aria-pressed', Number(el.dataset.v) === st.turnTime ? 'true' : 'false');
     });
+    $all('[data-act="set-ask-mode"]', appEl).forEach(function (el) {
+      el.setAttribute('aria-pressed', (el.dataset.v === 'voice' ? 'voice' : 'text') === (st.askMode === 'voice' ? 'voice' : 'text') ? 'true' : 'false');
+    });
+    var askModeNote = document.getElementById('askModeNote');
+    if (askModeNote) askModeNote.innerHTML = askModeNoteHTML(st);
+    var voiceNote = document.getElementById('voiceNote');
+    if (voiceNote) voiceNote.innerHTML = voiceNoteHTML(st);
+    var settingHint = document.getElementById('settingHint');
+    if (settingHint) {
+      settingHint.textContent = st.askMode === 'voice'
+        ? '线下语音模式：系统只负责计时、翻牌、猜词与跳过；口头提问和回答不经过系统。'
+        : '线上文字模式：回合时间是行动者提问、回答与行动的总时限；倒计时以房主时钟为准，各端自动校准。';
+    }
     var life = document.getElementById('lifeToggle');
     if (life) {
       life.setAttribute('aria-pressed', st.lifeMode ? 'true' : 'false');
@@ -1238,16 +1302,17 @@
     return '<span class="turn-chip" style="--seat:' + seatColor(a) + '">' +
       '<span class="avatar-dot">' + esc(firstChar(nm)) + '</span>' +
       '<span class="tc-name">' + esc(nm) + (a === mySeat() ? '（我）' : '') + '</span>' +
-      '<span class="tc-state">' + (S.turn.step === 'ask' ? '提问中' : '回答中') + '</span>' +
+      '<span class="tc-state">' + (isVoiceMode() ? '线下行动中' : (S.turn.step === 'ask' ? '提问中' : '回答中')) + '</span>' +
     '</span>';
   }
 
   function lastChanceHTML() {
     if (!S || S.phase !== 'playing' || !S.turn || !S.turn.lastChance) return '';
     var a = Number(S.turn.seat);
+    var tail = isVoiceMode() ? '还能再行动一次' : '还能再问一次';
     return '<div class="lastchance-banner" role="status">' +
       '<span class="lc-tag">最后机会</span>' +
-      '<span>' + esc(playerName(a)) + ' 还能再问一次，跳过或超时将直接结束本局。</span>' +
+      '<span>' + esc(playerName(a)) + ' ' + tail + '，跳过或超时将直接结束本局。</span>' +
     '</div>';
   }
 
@@ -1431,6 +1496,54 @@
     '</section>';
   }
 
+  function actorVoiceHTML(n) {
+    var me = mySeat();
+    var act = S.acts && S.acts[me];
+    if (act && Number(act.n) === n) {
+      if (act.type === 'pass') {
+        return '<section class="card action-card"><div class="hint-strip hint-off">' + ico('clock') +
+          '<span>你已跳过本回合，等待本局推进…</span></div></section>';
+      }
+      if (act.type === 'guess') {
+        return '<section class="card action-card"><div class="hint-strip hint-solved">' + ico('guess') +
+          '<span>已猜【' + esc(act.word || '') + '】，等待判定…</span></div></section>';
+      }
+    }
+    var picking = !!_guessMode && canGuessNow();
+    var lc = !!(S.turn && S.turn.lastChance);
+    return '<section class="card action-card">' +
+      '<div class="section-title">轮到你行动 <span class="st-count">线下语音 · 口头提问与回答</span></div>' +
+      '<div class="question-bubble"><span class="qb-label">线下提问</span>' +
+        '<p>请口头向全桌提问并听取回答；系统不记录问题和答案，只负责计时、翻牌与猜词。</p></div>' +
+      '<div class="action-btns">' +
+        '<button class="btn btn-primary btn-lg' + (picking ? ' is-on' : '') + '" type="button" data-act="open-guess">' +
+          ico('guess') + (picking ? '取消猜牌' : '我猜是…') + '</button>' +
+        '<button class="btn btn-ghost" type="button" data-act="pass-turn">跳过本回合</button>' +
+      '</div>' +
+      '<p class="action-tip">' + (picking
+        ? '在下方卡牌架点选你认为是自己额头词的牌，会再确认一次；点「取消猜牌」可退出猜牌。'
+        : '听完全桌的口头回答后，把不可能的牌在卡架里翻倒；确定答案就点「我猜是…」，也可以直接跳过。') +
+        (lc ? '这是最后机会回合，跳过或超时会直接结束本局！' : '') + '</p>' +
+    '</section>';
+  }
+
+  function nonActorVoiceHTML(actor, solved, out) {
+    var nm = playerName(actor);
+    var lc = !!(S.turn && S.turn.lastChance);
+    var hint = '';
+    if (solved) hint = '<div class="hint-strip hint-solved">' + ico('check') + '<span>你已猜中，本局继续在语音里帮大家回答。</span></div>';
+    else if (out) hint = '<div class="hint-strip hint-out">' + ico('close') + '<span>你已爆炸，本局继续在语音里帮大家回答。</span></div>';
+    return '<section class="card action-card">' +
+      hint +
+      '<div class="wait-state is-ask">' +
+        '<span class="wait-emoji">💭</span>' +
+        '<span>等待 ' + esc(nm) + ' 线下提问…</span>' +
+        '<span class="ws-sub">' + esc(nm) + ' 正在口头提问，请直接口头回答；系统只负责计时，等待 TA 猜词或跳过' +
+          (lc ? '（最后机会回合）' : '') + '。</span>' +
+      '</div>' +
+    '</section>';
+  }
+
   function nonActorAskHTML(actor) {
     var nm = playerName(actor);
     var lc = !!(S.turn && S.turn.lastChance);
@@ -1482,6 +1595,7 @@
     var actorDep = isDeparted(actor);
 
     if (me === actor && !meDep && !solved && !out) {
+      if (isVoiceMode()) return actorVoiceHTML(n);
       return step === 'ask' ? actorAskHTML(n) : actorAnswerHTML(n, actor);
     }
     if (meDep) {
@@ -1494,6 +1608,7 @@
         '<span class="wait-emoji">⏳</span><span>回合即将推进…</span>' +
         '<span class="ws-sub">当前行动者已离席，马上轮到下一位。</span></div></section>';
     }
+    if (isVoiceMode()) return nonActorVoiceHTML(actor, solved, out);
     if (step === 'ask') return nonActorAskHTML(actor);
     return nonActorAnswerHTML(actor, solved, out);
   }
@@ -1632,6 +1747,7 @@
 
   function sendQuestion() {
     if (!S || S.phase !== 'playing' || !S.turn) return;
+    if (isVoiceMode()) { toast('线下语音模式无需发送问题', 'warn'); return; }
     var me = mySeat();
     if (me !== Number(S.turn.seat)) return;
     if (S.turn.step !== 'ask') { toast('问题已经发送过了', 'warn'); return; }
@@ -1682,7 +1798,7 @@
   }
 
   function submitAnswer(v) {
-    if (!S || S.phase !== 'playing' || !S.turn || S.turn.step !== 'answer') return;
+    if (!S || S.phase !== 'playing' || !S.turn || isVoiceMode() || S.turn.step !== 'answer') return;
     var me = mySeat();
     if (me === Number(S.turn.seat)) return;
     if (!window.SOM || typeof SOM.answer !== 'function') { toast('游戏模块还没加载好', 'warn'); return; }
@@ -1719,7 +1835,7 @@
       if (lv <= 1) return '你只剩最后 1 个气球，猜错就会爆炸出局！确定要猜【' + word + '】吗？';
       return '生命模式：猜错会破 1 个气球（还剩 ' + lv + ' 个，破完才出局）。确定要猜【' + word + '】吗？';
     }
-    return '标准模式：猜错会直接爆炸出局，本局只能帮大家回答问题。确定要猜【' + word + '】吗？';
+    return '标准模式：猜错会直接爆炸出局，本局只能帮大家' + (isVoiceMode() ? '在语音里回答' : '回答问题') + '。确定要猜【' + word + '】吗？';
   }
 
   function guessSheetHTML(word) {
@@ -1753,7 +1869,7 @@
     if (!S || S.phase !== 'playing' || !S.turn) { closeLayer(); return; }
     var w = String(word || '');
     var me = mySeat();
-    if (me !== Number(S.turn.seat) || S.turn.step !== 'answer') {
+    if (me !== Number(S.turn.seat) || (!isVoiceMode() && S.turn.step !== 'answer')) {
       closeLayer();
       toast('现在不能猜词', 'warn');
       renderGame();
@@ -1873,14 +1989,14 @@
     if (rr && rr.crown === seat && status === 'solved') {
       tags += '<span class="tag tag-crown">' + ico('crown') + '本局王冠</span>';
     }
-    if (isFewest) tags += '<span class="tag tag-crown">最少提问</span>';
+    if (!isVoiceMode() && isFewest) tags += '<span class="tag tag-crown">最少提问</span>';
     if (seat === me) tags += '<span class="tag tag-me">我</span>';
     return '<div class="' + cls + '" style="--seat:' + seatColor(seat) + '">' +
       '<div class="res-main">' +
         '<span class="avatar-dot">' + esc(firstChar(playerName(seat))) + '</span>' +
         '<div class="res-who">' +
           '<div class="res-name">' + esc(playerName(seat)) + (seat === me ? '<em>我</em>' : '') + (isDeparted(seat) ? '<em>离席</em>' : '') + '</div>' +
-          '<div class="res-q">本局提问 ' + questions + ' 次</div>' +
+          '<div class="res-q">' + (isVoiceMode() ? '线下语音模式' : '本局提问 ' + questions + ' 次') + '</div>' +
         '</div>' +
         '<div class="res-word-wrap">' +
           '<span class="res-word">' + esc(word || '？') + '</span>' +
@@ -1943,8 +2059,9 @@
         '</span></div>' +
       '<div class="award-row"><span class="award-label">' + icoI('clock', 15) + '最快猜测</span>' +
         '<span class="award-value' + (fast ? '' : ' is-empty') + '">' + (fast ? esc(fast) : '本局无人猜中') + '</span></div>' +
-      '<div class="award-row"><span class="award-label">' + icoI('question', 15) + '最少提问</span>' +
-        '<span class="award-value' + (fewNames ? '' : ' is-empty') + '">' + (fewNames ? esc(fewNames) : '本局无人猜中') + '</span></div>' +
+      (isVoiceMode() ? '' :
+        '<div class="award-row"><span class="award-label">' + icoI('question', 15) + '最少提问</span>' +
+          '<span class="award-value' + (fewNames ? '' : ' is-empty') + '">' + (fewNames ? esc(fewNames) : '本局无人猜中') + '</span></div>') +
     '</section>';
   }
 
@@ -1986,6 +2103,7 @@
         '</div>' +
         '<div class="hud-row">' +
           '<div class="hud-left"><span class="chip chip-soft">' + esc(round) + ' / ' + esc(total) + ' 局</span>' +
+            '<span class="chip chip-soft">' + esc(isVoiceMode() ? '线下语音' : '线上文字') + '</span>' +
             (S.settings && S.settings.lifeMode ? '<span class="chip chip-last">生命模式</span>' : '') +
           '</div>' +
           '<div class="hud-right">' + netChipHTML() + '</div>' +
@@ -2103,7 +2221,7 @@
     var aw = (h && h.awards) || {};
     var parts = [];
     if (aw.fastest != null && aw.fastest !== '') parts.push('最快猜测：' + playerName(aw.fastest));
-    if (Array.isArray(aw.fewest) && aw.fewest.length) {
+    if (!isVoiceMode() && Array.isArray(aw.fewest) && aw.fewest.length) {
       parts.push('最少提问：' + aw.fewest.map(function (s) { return playerName(s); }).join('、'));
     }
     return parts.join(' · ');
@@ -2858,6 +2976,11 @@
         e.preventDefault();
         if (!_view || !_view.isHost) return;
         hostSetWaiting({ turnTime: Number(el.getAttribute('data-v')) });
+        return;
+      case 'set-ask-mode':
+        e.preventDefault();
+        if (!_view || !_view.isHost) return;
+        hostSetWaiting({ askMode: String(el.getAttribute('data-v') || 'text') === 'voice' ? 'voice' : 'text' });
         return;
       case 'toggle-life':
         e.preventDefault();

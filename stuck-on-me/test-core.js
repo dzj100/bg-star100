@@ -82,7 +82,7 @@ function seedRng(seed) {
 function mk(opts) {
   opts = opts || {};
   const settings = Object.assign(
-    { packId: 'animals', rounds: 3, turnTime: 60, lifeMode: false, lifeCount: 3 },
+    { packId: 'animals', rounds: 3, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' },
     opts.settings || {}
   );
   return SOM.createState({
@@ -129,12 +129,12 @@ test('常量契约', () => {
   eq(SOM.ANSWER_VALUES, ['yes', 'no', 'sorta', 'idk']);
   eq(SOM.ANSWER_LABELS, { yes: '是', no: '不是', sorta: '算吧', idk: '不知道' });
   eq(SOM.LIMITS, { NAME: 12, QUESTION: 40, RACK: 24, SEATS_MIN: 2, SEATS_MAX: 8 });
-  eq(SOM.DEFAULT_SETTINGS, { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 });
+  eq(SOM.DEFAULT_SETTINGS, { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' });
   eq(SOM.SCORE, { HIT: 1, FIRST_BONUS: 1 });
 });
 
 test('API 完整导出', () => {
-  const fns = ['validateName', 'validateQuestion', 'normalizeSettings', 'poolWords', 'dealRound',
+  const fns = ['validateName', 'validateQuestion', 'normalizeSettings', 'isVoiceMode', 'poolWords', 'dealRound',
     'createState', 'startNextRound', 'restartGame', 'ask', 'answer', 'passTurn', 'guess', 'setReady',
     'markDeparted', 'activeSeats', 'activeSolvers', 'canAnswer', 'hostNextRound', 'hostFinishMatch',
     'finish', 'hostTick', 'mergeState'];
@@ -173,21 +173,23 @@ test('问题空/纯空白/null EMPTY', () => {
 section('normalizeSettings');
 
 test('无参/空对象补默认值', () => {
-  const def = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 };
+  const def = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
   eq(SOM.normalizeSettings(), def);
   eq(SOM.normalizeSettings({}), def);
 });
 
 test('合法值保留', () => {
-  eq(SOM.normalizeSettings({ packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 4 }),
-    { packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 4 });
+  eq(SOM.normalizeSettings({ packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 4, askMode: 'voice' }),
+    { packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 4, askMode: 'voice' });
+  eq(SOM.normalizeSettings({ askMode: 'text' }).askMode, 'text');
 });
 
 test('非法值回落到默认', () => {
   eq(SOM.normalizeSettings({ packId: 'nope', rounds: 4, turnTime: 30, lifeMode: false, lifeCount: 0 }),
-    { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 });
+    { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' });
   eq(SOM.normalizeSettings({ rounds: '5', turnTime: '90' }),
-    { packId: 'mixed', rounds: 5, turnTime: 90, lifeMode: false, lifeCount: 3 });
+    { packId: 'mixed', rounds: 5, turnTime: 90, lifeMode: false, lifeCount: 3, askMode: 'text' });
+  eq(SOM.normalizeSettings({ askMode: 'offline' }).askMode, 'text');
 });
 
 test('每个词包 id 都被认可', () => {
@@ -289,7 +291,7 @@ section('createState / dealRound');
 test('createState 初始字段', () => {
   const S = mk({ seatNames: ['阿山', '小海', '橙子'] });
   eq(S.schema, 1);
-  eq(S.settings, { packId: 'animals', rounds: 3, turnTime: 60, lifeMode: false, lifeCount: 3 });
+  eq(S.settings, { packId: 'animals', rounds: 3, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' });
   eq(S.seatNames, ['阿山', '小海', '橙子']);
   eq(S.phase, 'playing');
   eq(S.gameNo, 1);
@@ -319,7 +321,7 @@ test('createState 初始字段', () => {
 
 test('settings 经 normalizeSettings（非法回退）', () => {
   const S = mk({ settings: { packId: 'nope', rounds: 7, turnTime: 10 } });
-  eq(S.settings, { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 });
+  eq(S.settings, { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' });
   eq(S.deadline, T0 + 60000);
 });
 
@@ -1534,6 +1536,125 @@ test('activeSeats / activeSolvers / canAnswer 对 null 安全', () => {
   eq(SOM.canAnswer(mk(), 0), false);
 });
 
+/* ========== 9.5 提问模式（线下语音） ========== */
+
+section('askMode / 线下语音模式');
+
+test('isVoiceMode 安全且按 settings.askMode 判定', () => {
+  eq(SOM.isVoiceMode(null), false);
+  eq(SOM.isVoiceMode({}), false);
+  eq(SOM.isVoiceMode({ settings: { askMode: 'text' } }), false);
+  eq(SOM.isVoiceMode({ settings: { askMode: 'voice' } }), true);
+});
+
+test('语音模式跳过提问/回答，可直接猜测并结算', () => {
+  const S = mk({ settings: { askMode: 'voice' } });
+  eq(S.settings.askMode, 'voice');
+  eq(SOM.isVoiceMode(S), true);
+  eq(S.turn, { n: 1, seat: 0, step: 'ask', lastChance: false, question: '' });
+  eq(SOM.ask(S, 0, '我是动物吗？', T0 + 1), { ok: false, error: 'VOICE_MODE' });
+  eq(SOM.answer(S, 1, 'yes', T0 + 1), { ok: false, error: 'VOICE_MODE' });
+  eq(SOM.canAnswer(S, 1), false);
+  eq(SOM.hostTick(S, T0 + 1), false);
+  eq(SOM.guess(S, 0, S.cards[0], T0 + 2), { ok: true });
+  eq(SOM.hostTick(S, T0 + 2), true);
+  eq(S.phase, 'playing');
+  eq(S.solved[0].order, 1);
+  eq(S.solved[0].questions, 0);
+  eq(S.turn, { n: 2, seat: 1, step: 'ask', lastChance: true, question: '' });
+  eq(SOM.passTurn(S, 1, T0 + 3), { ok: true });
+  eq(SOM.hostTick(S, T0 + 3), true);
+  eq(S.phase, 'roundend');
+  eq(S.qCount, { 0: 0, 1: 0 });
+  eq(S.asks, {});
+  eq(S.answers, {});
+  eq(S.acts[0], { n: 1, type: 'guess', word: S.cards[0], at: T0 + 2 });
+  eq(S.roundResult.reason, 'lastChancePass');
+  eq(S.roundResult.awards, { fastest: 0, fewest: [] });
+  eq(S.roundResult.crown, 0);
+  eq(S.scores, { 0: 2, 1: 0 });
+  eq(S.roundResult.rows[0].questions, 0);
+});
+
+test('语音模式猜错/跳过推进，最后机会主动跳过结束且 fewest 为空', () => {
+  const S = mk({ settings: { askMode: 'voice' }, seatNames: ['a', 'b', 'c'] });
+  eq(SOM.guess(S, 0, wrongWord(S, 0), T0 + 1), { ok: true });
+  eq(SOM.hostTick(S, T0 + 1), true);
+  ok(S.out[0]);
+  eq(S.turn, { n: 2, seat: 1, step: 'ask', lastChance: false, question: '' });
+  eq(SOM.passTurn(S, 1, T0 + 2), { ok: true });
+  eq(SOM.hostTick(S, T0 + 2), true);
+  eq(S.turn, { n: 3, seat: 2, step: 'ask', lastChance: false, question: '' });
+  eq(SOM.guess(S, 2, wrongWord(S, 2), T0 + 3), { ok: true });
+  eq(SOM.hostTick(S, T0 + 3), true);
+  ok(S.out[2]);
+  eq(S.turn, { n: 4, seat: 1, step: 'ask', lastChance: true, question: '' });
+  eq(S.asks, {});
+  eq(S.answers, {});
+  eq(S.qCount, { 0: 0, 1: 0, 2: 0 });
+  eq(SOM.passTurn(S, 1, T0 + 4), { ok: true });
+  eq(SOM.hostTick(S, T0 + 4), true);
+  eq(S.phase, 'roundend');
+  eq(S.roundResult.reason, 'lastChancePass');
+  eq(S.roundResult.awards, { fastest: null, fewest: [] });
+  eq(S.roundResult.rows.map((r) => r.status), ['out', 'unsolved', 'out']);
+});
+
+test('语音模式超时自动推进/最后机会结束', () => {
+  const S = mk({ settings: { askMode: 'voice', turnTime: 45 }, seatNames: ['a', 'b'] });
+  eq(SOM.hostTick(S, T0 + 44999), false);
+  eq(SOM.ask(S, 0, '晚到问题', T0 + 45000), { ok: false, error: 'VOICE_MODE' });
+  eq(SOM.hostTick(S, T0 + 45000), true);
+  eq(S.turn, { n: 2, seat: 1, step: 'ask', lastChance: false, question: '' });
+  eq(S.deadline, T0 + 90000);
+  eq(SOM.guess(S, 1, wrongWord(S, 1), T0 + 45001), { ok: true });
+  eq(SOM.hostTick(S, T0 + 45001), true);
+  ok(S.out[1]);
+  eq(S.turn, { n: 3, seat: 0, step: 'ask', lastChance: true, question: '' });
+  eq(S.deadline, T0 + 90001);
+  eq(SOM.hostTick(S, T0 + 90000), false);
+  eq(SOM.hostTick(S, T0 + 90001), true);
+  eq(S.phase, 'roundend');
+  eq(S.roundResult.reason, 'lastChancePass');
+  eq(S.roundResult.awards.fewest, []);
+  eq(S.qCount, { 0: 0, 1: 0 });
+  eq(S.asks, {});
+  eq(S.answers, {});
+});
+
+test('语音模式猜词校验、非法词超时兜底与文字模式回归', () => {
+  const T = mk();
+  eq(SOM.guess(T, 0, T.cards[0], T0 + 1), { ok: false, error: 'NOT_ASKED' });
+  const S = mk({ settings: { askMode: 'voice' } });
+  eq(SOM.guess(S, 0, '不在牌架', T0 + 1), { ok: false, error: 'NOT_IN_RACK' });
+  eq(SOM.guess(S, 1, S.cards[1], T0 + 1), { ok: false, error: 'NOT_YOUR_TURN' });
+  S.acts[0] = { n: 1, type: 'guess', word: '不在牌架', at: T0 + 2 };
+  eq(SOM.hostTick(S, T0 + 2), false);
+  eq(SOM.hostTick(S, T0 + 60000), true);
+  eq(S.phase, 'playing');
+  eq(S.turn.seat, 1);
+  eq(S.turn.lastChance, false);
+  eq(S.qCount, { 0: 0, 1: 0 });
+});
+
+test('语音模式生命模式猜错扣命、未归零继续；文字模式仍走提问', () => {
+  const L = mk({ settings: { askMode: 'voice', lifeMode: true, lifeCount: 2 }, seatNames: ['a', 'b', 'c'] });
+  eq(SOM.guess(L, 0, wrongWord(L, 0), T0 + 1), { ok: true });
+  eq(SOM.hostTick(L, T0 + 1), true);
+  eq(L.lives[0], 1);
+  ok(!L.out[0]);
+  eq(L.turn.seat, 1);
+  eq(L.qCount, { 0: 0, 1: 0, 2: 0 });
+
+  const T = mk();
+  eq(SOM.guess(T, 0, T.cards[0], T0 + 1), { ok: false, error: 'NOT_ASKED' });
+  eq(SOM.ask(T, 0, '问题', T0 + 2), { ok: true, text: '问题' });
+  eq(SOM.hostTick(T, T0 + 2), true);
+  eq(SOM.canAnswer(T, 1), true);
+  eq(SOM.answer(T, 1, 'yes', T0 + 3), { ok: true });
+  eq(T.qCount[0], 1);
+});
+
 /* ========== 10. mergeState ========== */
 
 section('mergeState');
@@ -1541,7 +1662,7 @@ section('mergeState');
 function sampleState() {
   return {
     schema: 1,
-    settings: { packId: 'animals', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3 },
+    settings: { packId: 'animals', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' },
     seatNames: ['a', 'b'],
     cards: { 0: '大象', 1: '企鹅' },
     racks: { 0: ['大象', '企鹅'], 1: ['企鹅', '大象'] },
@@ -1585,7 +1706,7 @@ test('host 端合并：host-owned 字段全部以本地为准', () => {
   local.departed = [1];
 
   const remote = sampleState();
-  remote.settings = { packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 1 };
+  remote.settings = { packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 1, askMode: 'voice' };
   remote.seatNames = ['x', 'y'];
   remote.cards = { 0: '香蕉', 1: '苹果' };
   remote.racks = { 0: ['香蕉'], 1: ['苹果'] };
@@ -1636,7 +1757,7 @@ test('member 端合并：host-owned 字段以 remote 为准，本人字段不被
   local.phase = 'finished';
   local.scores = { 0: 100, 1: 100 };
   local.cards = { 0: '假牌', 1: '假牌2' };
-  local.settings = { packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 1 };
+  local.settings = { packId: 'fruits', rounds: 8, turnTime: 90, lifeMode: true, lifeCount: 1, askMode: 'voice' };
   local.turn = null;
   local.deadline = null;
   local.result = 'done';
