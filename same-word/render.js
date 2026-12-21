@@ -514,6 +514,7 @@
     autoSubmitKey = '';
     lastPhase = '';
     lastWaitKey = '';
+    lastWaitStructKey = '';
     stopCelebration(true);
     closeLayer(true);
     if (appEl) {
@@ -753,6 +754,7 @@
   /* ---------------- 等候室 ---------------- */
 
   var lastWaitKey = '';
+  var lastWaitStructKey = '';
   var waitDirty = false;
 
   function netChipHTML() {
@@ -821,25 +823,30 @@
       '</section>';
   }
 
-  function waitingFooterHTML(v, mode) {
-    var count = (v.seats || []).length;
+  function hostWaitHintText(count, can, mode) {
     var min = minPlayers(mode);
     var short = Math.max(0, min - count);
+    return can ? '人到齐了，出发去营地！'
+      : (short > 0 ? '还差 ' + short + ' 位伙伴，把房间号发出去吧' : '双人模式满 2 人就能出发');
+  }
+
+  function waitingFooterHTML(v, mode) {
+    var count = (v.seats || []).length;
     var hostName = v.hostName || '房主';
     if (v.isHost) {
       var can = !!v.canStart;
       return '<div class="wait-footer">' +
-        '<button class="btn btn-primary btn-lg" data-act="start-game"' + (can ? '' : ' disabled') + '>开始游戏！' + (can ? ico('arrow') : '') + '</button>' +
-        '<div class="host-hint">' + ico('compass') + '<span>' +
-          (can ? '人到齐了，出发去营地！' : (short > 0 ? '还差 ' + short + ' 位伙伴，把房间号发出去吧' : '双人模式满 2 人就能出发')) +
+        '<button class="btn btn-primary btn-lg" type="button" id="startBtn" data-act="start-game"' + (can ? '' : ' disabled') + '>开始游戏！' + (can ? ico('arrow') : '') + '</button>' +
+        '<div class="host-hint">' + ico('compass') + '<span id="hostHintText">' +
+          esc(hostWaitHintText(count, can, mode)) +
         '</span></div>' +
-        '<button class="btn btn-text" data-act="leave-room">' + ico('exit') + '离开房间</button>' +
+        '<button class="btn btn-text" type="button" data-act="leave-room">' + ico('exit') + '离开房间</button>' +
         '</div>';
     }
     return '<div class="wait-footer">' +
       '<div class="host-hint">' + ico('compass') + '<span>等 <b>' + esc(hostName) + '</b> 开始游戏…</span></div>' +
       '<div class="wait-goat">' + use('mascot-goat', '0 0 120 120') + '<span class="tiny">先去想一个顺手的词吧</span></div>' +
-      '<button class="btn btn-text" data-act="leave-room">' + ico('exit') + '离开房间</button>' +
+      '<button class="btn btn-text" type="button" data-act="leave-room">' + ico('exit') + '离开房间</button>' +
       '</div>';
   }
 
@@ -853,8 +860,8 @@
       '<header class="hud">' +
         '<div class="hud-left">' +
           '<span class="chip chip-mode">' + modeName(mode) + '</span>' +
-          '<span class="chip chip-soft">' + limitLabel(p.timeLimit) + '</span>' +
-          (mode === 'party' ? '<span class="chip chip-soft">' + esc(p.roundLimit || 10) + ' 局</span>' : '') +
+          '<span class="chip chip-soft" id="waitLimitChip">' + limitLabel(p.timeLimit) + '</span>' +
+          (mode === 'party' ? '<span class="chip chip-soft" id="waitRoundChip">' + esc(p.roundLimit || 10) + ' 局</span>' : '') +
         '</div>' +
         '<div class="hud-right">' + netChipHTML() +
           '<button class="icon-btn" data-act="open-rules" aria-label="规则">' + ico('help') + '</button>' +
@@ -871,11 +878,11 @@
         '</div>' +
       '</section>' +
       '<section class="card">' +
-        '<div class="section-title">营地伙伴 <span class="st-count">' + seatCountLabel(v, maxSeats) + '</span></div>' +
-        '<div class="seat-grid">' + waitingSeatsHTML(v, maxSeats) + '</div>' +
+        '<div class="section-title">营地伙伴 <span class="st-count" id="seatCountLabel">' + seatCountLabel(v, maxSeats) + '</span></div>' +
+        '<div class="seat-grid" id="seatGrid">' + waitingSeatsHTML(v, maxSeats) + '</div>' +
         '<p class="setting-hint">号码布 1~4 号对应席位；昵称可以重复，看号码布认人。</p>' +
       '</section>' +
-      waitingSettingsHTML(v, mode) +
+      '<div id="waitingSettings">' + waitingSettingsHTML(v, mode) + '</div>' +
       waitingFooterHTML(v, mode) +
       '<p class="net-note">4 位房间号 · 朋友输入即可加入 · 朋友间信任模式</p>' +
       '</div>';
@@ -900,12 +907,17 @@
     stopCelebration(true);
     if (typeof view.seat === 'number') MY_SEAT = view.seat;
     var sig = waitSignature(view);
-    if (sig !== lastWaitKey || !appEl || appEl.dataset.screen !== 'waiting') {
+    var skey = waitStructKey(view);
+    if (skey !== lastWaitStructKey || !appEl || appEl.dataset.screen !== 'waiting') {
+      lastWaitStructKey = skey;
       lastWaitKey = sig;
       if (appEl) {
         appEl.dataset.screen = 'waiting';
         appEl.innerHTML = waitingHTML(view);
       }
+    } else if (sig !== lastWaitKey) {
+      lastWaitKey = sig;
+      patchWaiting(view);
     } else {
       refreshNetUI();
     }
@@ -919,6 +931,41 @@
       seats, p.mode, p.timeLimit, p.roundLimit].join('|');
   }
 
+  function waitStructKey(v) {
+    var mode = (v.pending && v.pending.mode) === 'party' ? 'party' : 'duel';
+    return [v.code, v.seat, v.isHost ? 1 : 0, v.status, mode].join('|');
+  }
+
+  function patchWaitingSeats(view) {
+    var mode = (view.pending && view.pending.mode) === 'party' ? 'party' : 'duel';
+    var maxSeats = mode === 'party' ? 4 : 2;
+    var grid = document.getElementById('seatGrid');
+    if (grid) grid.innerHTML = waitingSeatsHTML(view, maxSeats);
+    var label = document.getElementById('seatCountLabel');
+    if (label) label.textContent = seatCountLabel(view, maxSeats);
+  }
+
+  function patchWaiting(view) {
+    var mode = (view.pending && view.pending.mode) === 'party' ? 'party' : 'duel';
+    patchWaitingSeats(view);
+    var limitChip = document.getElementById('waitLimitChip');
+    if (limitChip) limitChip.textContent = limitLabel(view.pending && view.pending.timeLimit);
+    var roundChip = document.getElementById('waitRoundChip');
+    if (roundChip) roundChip.textContent = String((view.pending && view.pending.roundLimit) || 10) + ' 局';
+    var box = document.getElementById('waitingSettings');
+    if (box) box.innerHTML = waitingSettingsHTML(view, mode);
+    var startBtn = document.getElementById('startBtn');
+    if (startBtn) {
+      var can = !!view.canStart;
+      startBtn.disabled = !can;
+      startBtn.innerHTML = '开始游戏！' + (can ? ico('arrow') : '');
+    }
+    var hint = document.getElementById('hostHintText');
+    if (hint) hint.textContent = hostWaitHintText((view.seats || []).length, !!view.canStart, mode);
+    paintWaitingSettings();
+    refreshNetUI();
+  }
+
   function paintWaitingSettings() {
     if (!VIEW || !VIEW.pending || !appEl || appEl.dataset.screen !== 'waiting') return;
     var val = appEl.querySelector('.stepper-val');
@@ -928,6 +975,10 @@
     for (var i = 0; i < opts.length; i++) {
       opts[i].setAttribute('aria-pressed', Number(opts[i].dataset.v) === t ? 'true' : 'false');
     }
+    var limitChip = document.getElementById('waitLimitChip');
+    if (limitChip) limitChip.textContent = limitLabel(VIEW.pending.timeLimit);
+    var roundChip = document.getElementById('waitRoundChip');
+    if (roundChip) roundChip.textContent = String(VIEW.pending.roundLimit || 10) + ' 局';
   }
 
   function setWaiting(patch) {
