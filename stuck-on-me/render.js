@@ -670,7 +670,7 @@
         use('logo-felt', '0 0 120 120', 'hero-badge') +
         '<h1 class="landing-title">贴我头上</h1>' +
         '<div class="landing-en">STUCK ON ME</div>' +
-        '<span class="landing-tag">' + ico('users') + '2~8 人 · 额头贴词推理</span>' +
+        '<span class="landing-tag">' + ico('users') + '2~8 人 · 聚会猜词推理</span>' +
         '<p class="landing-sub">每人额头贴一个词，自己看不到，别人都看得到。支持<b>线上文字</b>四选一问答，也支持<b>线下语音</b>口头提问；抢先猜中自己的词！</p>' +
         '<div class="landing-cards" aria-hidden="true"><span class="lc">大象</span><span class="lc">？</span><span class="lc">西瓜</span></div>' +
       '</section>' +
