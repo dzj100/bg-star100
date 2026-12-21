@@ -4,42 +4,24 @@
 
   const MIN_PLAYERS = 4;
   const MAX_PLAYERS = 10;
-  const POLL_MS = 2500;
-  const RESUB_MS = 2000;
-  const COMMIT_ATTEMPTS = 12;
   const TIMEOUT_GRACE_MS = 3000;
   const ALL_VOTED_GRACE_MS = 2500;
   const ALL_READY_GRACE_MS = 800;
   const SESSION_KEY = 'undercover-online';
   const NAME_KEY = 'undercover-name';
-  const CLIENT_KEY = 'undercover-client-id';
   const HIDE_KEY = 'undercover-hide-word';
   const TRACK_ROUND_KEY = 'undercover-track-round';
-  const SESSION_TTL = 6 * 60 * 60 * 1000;
 
   let roomCode = null;
   let mySeat = null;
   let myName = '';
-  let clientId = '';
   let isHost = false;
-  let room = null;
   let game = null;
   let roomStatus = 'waiting';
   let closed = true;
   let leaving = false;
-  let unsub = null;
-  let channelStatus = null;
-  let pollTimer = null;
   let tickTimer = null;
-  let resubTimer = null;
-  let lastRev = -1;
-  let writeTail = Promise.resolve();
-  let pushSeq = 0;
-  let lastPollFailed = false;
-  let resyncing = false;
   let lastRenderSig = '';
-  let lastSessionSave = 0;
-  let lastRecoverAt = 0;
   let toastTimer = null;
   let allReadySince = 0;
   let allVotedSince = 0;
@@ -48,8 +30,6 @@
   let pendingVote = null;
   let voteSubmitting = false;
   let voteQueued = null;
-  let configRunning = false;
-  let configQueued = null;
   let roomEpoch = 0;
   const actionLocks = {};
   let submittingClue = false;
@@ -58,6 +38,152 @@
   let draftKey = '';
   let lastPhase = null;
   let lastRound = null;
+  let netOnline = true;
+  let commitTail = Promise.resolve();
+  let _activeMutation = null;
+  const _mutatingLocals = new WeakSet();
+  let _leaveMessage = '';
+  let roomCache = {};
+  let roomConfigSig = '';
+  let gameBodyMode = '';
+  let gameBodyEls = {};
+  let lastResultHtml = '';
+  let playerStripEls = {};
+  let playerStripOrder = '';
+
+  const sync = OnlineSDK.createSyncController({
+    roomClient: ONLINE_NET.room,
+    sessionKey: SESSION_KEY,
+    logTag: '[undercover]',
+    pollMs: 2500,
+    resubMs: 2000,
+    retryMs: [200, 500, 1000],
+    staleTsMs: 3000,
+    waitingDebounceMs: 160,
+    pushAttempts: 12,
+    hooks: {
+      getState: function () { return game; },
+      mergeState: function (local, remote) { return mergeStates(local, remote); },
+      beforeWaitingPush: function (last, remote, ctx) {
+        if (ctx && ctx.isHost && remote && remote.phase && remote.phase !== 'waiting') {
+          return { ok: false, state: remote };
+        }
+        return null;
+      },
+      statusFor: function (state, currentStatus) {
+        if (!state) return currentStatus;
+        if (state.closed) return 'finished';
+        if (!state.phase || state.phase === 'waiting') return 'waiting';
+        return 'playing';
+      },
+      isWaitingPush: function (state, status) {
+        return status === 'waiting' || !state || !state.phase || state.phase === 'waiting';
+      },
+      onSetup: function (info) {
+        roomEpoch++;
+        roomCode = info.code;
+        mySeat = Number(info.seat);
+        myName = info.name || '';
+        isHost = !!info.isHost;
+        roomStatus = info.status || 'waiting';
+        game = (info.row && info.row.state) || null;
+        closed = false;
+        leaving = false;
+        netOnline = true;
+        lastRenderSig = '';
+        lastPhase = null;
+        lastRound = null;
+        pendingReady = false;
+        pendingVote = null;
+        voteSubmitting = false;
+        voteQueued = null;
+        submittingClue = false;
+        draftClue = '';
+        draftKey = '';
+        allReadySince = 0;
+        allVotedSince = 0;
+        lastAutoAt = 0;
+        _leaveMessage = '';
+        commitTail = Promise.resolve();
+        _activeMutation = null;
+        resetRenderCaches();
+        hideBoot();
+        showScreen('room');
+        updateNetBanner();
+        startTick();
+        if (!info.row || !info.row.state) renderAll(true);
+      },
+      onWaiting: function (row, info) {
+        if (closed || !roomCode) return;
+        roomStatus = 'waiting';
+        if (row && row.state) game = row.state;
+        if (info && (info.reset || info.statusChanged)) {
+          lastPhase = null;
+          lastRound = null;
+          pendingReady = false;
+          pendingVote = null;
+          draftClue = '';
+          draftKey = '';
+        }
+        renderAll(!!(info && (info.reset || info.statusChanged)));
+      },
+      onWaitingSaved: function (row, pending, nextState) {
+        if (closed || !roomCode) return;
+        roomStatus = 'waiting';
+        if (nextState) game = nextState;
+        else if (row && row.state) game = row.state;
+        renderAll(false);
+      },
+      onState: function (merged, meta) {
+        if (closed || !roomCode) return;
+        if (meta && meta.status) roomStatus = meta.status;
+        applyGameState(merged, null);
+      },
+      onClosed: function (reason) {
+        var msg = (reason === 'left') ? _leaveMessage : '房间已解散';
+        _leaveMessage = '';
+        cleanupRoom(msg);
+      },
+      onNet: function (online) {
+        netOnline = !!online;
+        updateNetBanner();
+      },
+      onSeatLeft: function () {
+        if (closed || !roomCode) return;
+        renderAll(false);
+      },
+      onPushApplied: function (state, status) {
+        if (closed || !roomCode) return;
+        if (status) roomStatus = status;
+        applyGameState(state, null);
+      },
+      onStarted: function () {
+        if (closed || !roomCode) return;
+        renderAll(true);
+      },
+      onBeforeLeave: function (ctx) {
+        if (ctx && ctx.wasHost) noteGameEnd('left');
+      },
+      makeClosedFallbackState: function () {
+        var st = UCGame.newState(Date.now());
+        st.cfg = UCGame.normalizeConfig({}, getLib());
+        return st;
+      },
+      onTeardown: function () {
+        _activeMutation = null;
+      },
+      getPending: function (state) {
+        var cfg = state && (state.cfg || state.pending);
+        return UCGame.normalizeConfig(cfg || {}, getLib());
+      },
+      normalizePending: function (cur, patch) {
+        return UCGame.normalizeConfig(Object.assign({}, cur || {}, patch || {}), getLib());
+      },
+      makeWaitingState: function (pending, rev, seat) {
+        return makeWaitingState(pending, rev, seat);
+      },
+    },
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
@@ -66,7 +192,6 @@
   }
 
   function init() {
-    clientId = getClientId();
     hideWord = safeGet(HIDE_KEY) === '1';
     bindGlobalUI();
     const params = new URLSearchParams(location.search);
@@ -98,10 +223,6 @@
       .replace(/'/g, '&#39;');
   }
 
-  function sleep(ms) {
-    return new Promise(function (r) { setTimeout(r, ms); });
-  }
-
   function safeGet(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
@@ -112,24 +233,6 @@
 
   function safeRemove(key) {
     try { localStorage.removeItem(key); } catch (e) {}
-  }
-
-  function getClientId() {
-    var id = safeGet(CLIENT_KEY) || '';
-    if (!id) {
-      try {
-        if (window.crypto && typeof crypto.randomUUID === 'function') id = crypto.randomUUID();
-        else id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-      } catch (e) {
-        id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-      }
-      safeSet(CLIENT_KEY, id);
-    }
-    return id;
-  }
-
-  function makePushId() {
-    return (clientId || 'c').slice(0, 6) + '-' + Date.now().toString(36) + '-' + (++pushSeq);
   }
 
   function toast(msg, ms) {
@@ -219,20 +322,12 @@
     return code;
   }
 
-  function readSession() {
+  function readSavedSession() {
     try {
       var raw = safeGet(SESSION_KEY);
       if (!raw) return null;
       var s = JSON.parse(raw);
-      if (!s || !s.room || typeof s.seat !== 'number' || !s.clientId) {
-        safeRemove(SESSION_KEY);
-        return null;
-      }
-      if (!s.at || Date.now() - s.at > SESSION_TTL) {
-        safeRemove(SESSION_KEY);
-        return null;
-      }
-      if (s.clientId !== clientId) {
+      if (!s || !s.room || typeof s.seat !== 'number') {
         safeRemove(SESSION_KEY);
         return null;
       }
@@ -241,28 +336,6 @@
       safeRemove(SESSION_KEY);
       return null;
     }
-  }
-
-  function saveSession() {
-    if (!roomCode || mySeat === null) return;
-    lastSessionSave = Date.now();
-    safeSet(SESSION_KEY, JSON.stringify({
-      room: roomCode,
-      seat: mySeat,
-      name: myName,
-      clientId: clientId,
-      isHost: isHost,
-      at: lastSessionSave
-    }));
-  }
-
-  function touchSession() {
-    if (Date.now() - lastSessionSave < 30000) return;
-    saveSession();
-  }
-
-  function clearSession() {
-    safeRemove(SESSION_KEY);
   }
 
   /* ---------------- 入口大厅 ---------------- */
@@ -281,7 +354,7 @@
     if (hint) hint.textContent = '';
     var resumeBtn = $('#btnResume');
     if (resumeBtn) {
-      var s = readSession();
+      var s = readSavedSession();
       if (s && s.room) {
         resumeBtn.classList.remove('hidden');
         resumeBtn.textContent = '继续上局 · 房间 ' + s.room;
@@ -303,14 +376,25 @@
     var btn = $('#btnCreateRoom');
     await withBusy(btn, '创建中…', async function () {
       try {
-        var lib = getLib();
-        var initialState = UCGame.newState(Date.now());
-        initialState.cfg = UCGame.normalizeConfig({}, lib);
-        initialState.hostSeat = 0;
-        var code = await netCreateRoom(name, clientId, initialState, 'waiting');
-        var row = await netGetRoom(code);
-        if (!row) throw new Error('房间创建后读取失败');
-        enterRoom(code, row, { seat: 0, name: name, host: true, restored: false });
+        var pending = UCGame.normalizeConfig({}, getLib());
+        var state = makeWaitingState(pending, 1, 0);
+        var code = await ONLINE_NET.room.createRoom(name, state, 'waiting');
+        var row = {
+          id: ONLINE_NET.room.fullId(code),
+          host_name: name,
+          status: 'waiting',
+          seats: [{ name: name, seatIndex: 0 }],
+          state: state
+        };
+        sync.enterRoom({
+          code: code,
+          seat: 0,
+          isHost: true,
+          name: name,
+          status: 'waiting',
+          row: row,
+          initial: 'waiting'
+        });
         toast('房间已创建，把房间号发给朋友');
       } catch (e) {
         console.warn('[undercover] create failed', e);
@@ -331,13 +415,18 @@
     var btn = $('#btnJoinRoom');
     await withBusy(btn, '加入中…', async function () {
       try {
-        var res = await netJoinRoom(code, name, clientId);
-        var hostSeat = (res.room && res.room.state && typeof res.room.state.hostSeat === 'number') ? res.room.state.hostSeat : 0;
-        enterRoom(code, res.room, {
+        var res = await ONLINE_NET.room.joinRoom(code, name);
+        var row = res.room || {};
+        var hostSeat = (row.state && typeof row.state.hostSeat === 'number') ? row.state.hostSeat : 0;
+        var status = row.status === 'playing' ? 'playing' : (row.status === 'finished' ? 'finished' : 'waiting');
+        sync.enterRoom({
+          code: code,
           seat: res.seatIndex,
+          isHost: Number(res.seatIndex) === Number(hostSeat),
           name: name,
-          host: res.seatIndex === hostSeat,
-          restored: false
+          status: status,
+          row: row,
+          initial: status === 'waiting' ? 'waiting' : (row.state ? 'apply' : 'none')
         });
         toast('已加入房间');
       } catch (e) {
@@ -348,215 +437,32 @@
   }
 
   async function tryRestoreSession(silent) {
-    var s = readSession();
-    if (!s) return false;
+    if (!readSavedSession()) return false;
+    var restored = false;
     try {
-      var row = await netGetRoom(s.room);
-      if (!row || (row.state && row.state.closed)) {
-        clearSession();
-        if (!silent) toast('房间已解散');
-        return false;
-      }
-      var seats = Array.isArray(row.seats) ? row.seats : [];
-      var mine = null;
-      for (var i = 0; i < seats.length; i++) {
-        var st = seats[i];
-        if (st && Number(st.seatIndex) === Number(s.seat) && (!st.clientId || st.clientId === s.clientId)) {
-          mine = st;
-          break;
-        }
-      }
-      if (!mine) {
-        clearSession();
-        if (!silent) toast('你已不在房间');
-        return false;
-      }
-      var hostSeat = (row.state && typeof row.state.hostSeat === 'number') ? row.state.hostSeat : 0;
-      enterRoom(s.room, row, {
-        seat: s.seat,
-        name: mine.name || s.name,
-        host: s.seat === hostSeat,
-        restored: true
-      });
-      return true;
+      restored = await sync.tryRestore();
     } catch (e) {
-      var msg = (e && e.message) || '';
-      if (e && (e.code === 'PGRST116' || /no rows|0 rows/i.test(msg))) {
-        clearSession();
-        if (!silent) toast('房间已不存在');
-      } else if (!silent) {
-        toast('恢复房间失败：' + (msg || '网络错误'));
-      }
-      return false;
+      console.warn('[undercover] restore failed', e);
     }
-  }
-
-  function enterRoom(code, row, info) {
-    roomEpoch++;
-    roomCode = code;
-    mySeat = Number(info.seat);
-    myName = info.name || '';
-    isHost = !!info.host;
-    room = row;
-    roomStatus = (row && row.status) || 'waiting';
-    game = (row && row.state) || null;
-    lastRev = game ? (Number(game.rev) || 0) : -1;
-    closed = false;
-    leaving = false;
-    resyncing = false;
-    lastRenderSig = '';
-    lastPhase = null;
-    lastRound = null;
-    pendingReady = false;
-    pendingVote = null;
-    voteSubmitting = false;
-    voteQueued = null;
-    configRunning = false;
-    configQueued = null;
-    submittingClue = false;
-    draftClue = '';
-    draftKey = '';
-    allReadySince = 0;
-    allVotedSince = 0;
-    lastAutoAt = 0;
-    lastSessionSave = 0;
-    saveSession();
-    hideBoot();
-    renderAll(true);
-    subscribeRoom();
-    startPolling();
-    startTick();
-    if (info.restored) toast('已恢复房间');
-  }
-
-  /* ---------------- 网络订阅 / 轮询 / 状态应用 ---------------- */
-
-  function subscribeRoom() {
-    stopSubscription();
-    if (!roomCode || closed) return;
-    channelStatus = 'CONNECTING';
-    updateNetBanner();
-    unsub = netSubscribeRoom(roomCode, function (row) {
-      if (closed) return;
-      if (!row) {
-        closeRoom('房间已解散');
-        return;
-      }
-      handleRow(row, false);
-    }, function (status) {
-      channelStatus = status;
-      if (status === 'SUBSCRIBED') {
-        lastPollFailed = false;
-        updateNetBanner();
-        resync(false);
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-        updateNetBanner();
-        scheduleResubscribe();
-      }
-    });
-  }
-
-  function stopSubscription() {
-    if (unsub) {
-      try { unsub(); } catch (e) {}
-      unsub = null;
+    if (restored) {
+      toast('已恢复房间');
+      return true;
     }
+    if (!silent) toast('无法恢复上局房间');
+    return false;
   }
 
-  function scheduleResubscribe() {
-    if (resubTimer) return;
-    resubTimer = setTimeout(function () {
-      resubTimer = null;
-      if (closed || !roomCode) return;
-      if (channelStatus === 'SUBSCRIBED') return;
-      subscribeRoom();
-    }, RESUB_MS);
-  }
+  /* ---------------- 状态应用 / 同步桥接 ---------------- */
 
   function updateNetBanner() {
     var el = $('#netBanner');
     if (!el) return;
-    var bad = channelStatus === 'CHANNEL_ERROR' ||
-      channelStatus === 'TIMED_OUT' ||
-      channelStatus === 'CLOSED' ||
-      lastPollFailed;
-    el.classList.toggle('hidden', !bad || closed || !roomCode);
-  }
-
-  function startPolling() {
-    stopPolling();
-    pollTimer = setInterval(function () {
-      if (!closed && roomCode) resync(false);
-    }, POLL_MS);
-  }
-
-  function stopPolling() {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
-  }
-
-  async function resync(force) {
-    if (!roomCode || closed || resyncing) return;
-    resyncing = true;
-    try {
-      var row = await netGetRoom(roomCode);
-      lastPollFailed = false;
-      updateNetBanner();
-      if (!closed) handleRow(row, force);
-    } catch (e) {
-      var msg = (e && e.message) || '';
-      if (e && (e.code === 'PGRST116' || /no rows|0 rows/i.test(msg))) {
-        closeRoom('房间已解散');
-      } else {
-        lastPollFailed = true;
-        updateNetBanner();
-        console.warn('[undercover] resync failed', e);
-      }
-    } finally {
-      resyncing = false;
-    }
-  }
-
-  function recover() {
-    if (closed || !roomCode) return;
-    var now = Date.now();
-    if (now - lastRecoverAt < 1200) return;
-    lastRecoverAt = now;
-    if (channelStatus !== 'SUBSCRIBED') subscribeRoom();
-    resync(true);
-  }
-
-  function handleRow(row, force) {
-    if (closed || !roomCode) return;
-    if (!row) {
-      closeRoom('房间已解散');
-      return;
-    }
-    var st = row.state || null;
-    if (st && st.closed) {
-      closeRoom('房间已解散');
-      return;
-    }
-    room = row;
-    roomStatus = row.status || 'waiting';
-    var rev = st ? (Number(st.rev) || 0) : -1;
-    if (st && (force || !game || rev > lastRev)) {
-      if (!applyGameState(st, row)) renderAll(false);
-    } else {
-      renderAll(false);
-    }
-    checkSeatPresence();
-    touchSession();
+    el.classList.toggle('hidden', netOnline !== false || closed || !roomCode);
   }
 
   function applyGameState(st, row) {
     if (!st) return false;
-    var rev = Number(st.rev) || 0;
-    if (game && rev < lastRev) return false;
     game = st;
-    lastRev = Math.max(lastRev, rev);
     if (row && row.status) roomStatus = row.status;
     var prevRound = lastRound;
     var prevPhase = lastPhase;
@@ -573,26 +479,11 @@
     }
     if (st.phase === 'deal' && Number(st.round) === 1) noteGameStart(st, row);
     if (st.phase === 'matchEnd') noteGameEnd('done');
-    saveSession();
     renderAll(true);
     return true;
   }
 
-  function checkSeatPresence() {
-    if (closed || leaving || !room || mySeat === null) return;
-    var seats = Array.isArray(room.seats) ? room.seats : [];
-    var mine = null;
-    for (var i = 0; i < seats.length; i++) {
-      var s = seats[i];
-      if (s && Number(s.seatIndex) === Number(mySeat) && (!s.clientId || s.clientId === clientId)) {
-        mine = s;
-        break;
-      }
-    }
-    if (!mine) closeRoom('你已不在房间');
-  }
-
-  function closeRoom(reason) {
+  function cleanupRoom(reason) {
     if (!roomCode && closed) {
       renderHome();
       return;
@@ -600,39 +491,49 @@
     if (isHost) noteGameEnd('left');
     roomEpoch++;
     closed = true;
-    stopSubscription();
-    stopPolling();
     stopTick();
-    if (resubTimer) {
-      clearTimeout(resubTimer);
-      resubTimer = null;
-    }
     closeModal();
-    clearSession();
+    safeRemove(SESSION_KEY);
     roomCode = null;
     mySeat = null;
     isHost = false;
-    room = null;
     game = null;
     roomStatus = 'waiting';
-    lastRev = -1;
-    channelStatus = null;
-    lastPollFailed = false;
     leaving = false;
-    resyncing = false;
     lastRenderSig = '';
+    lastPhase = null;
+    lastRound = null;
     pendingVote = null;
     pendingReady = false;
     voteSubmitting = false;
     voteQueued = null;
-    configRunning = false;
-    configQueued = null;
     submittingClue = false;
     draftClue = '';
     draftKey = '';
+    allReadySince = 0;
+    allVotedSince = 0;
+    lastAutoAt = 0;
+    _activeMutation = null;
+    resetRenderCaches();
     updateNetBanner();
     renderHome();
     if (reason) toast(reason);
+  }
+
+  function resetRenderCaches() {
+    roomCache = {};
+    roomConfigSig = '';
+    gameBodyMode = '';
+    gameBodyEls = {};
+    lastResultHtml = '';
+    playerStripEls = {};
+    playerStripOrder = '';
+    var body = $('#gameBody');
+    if (body) body.innerHTML = '';
+    var strip = $('#playerStrip');
+    if (strip) strip.innerHTML = '';
+    var status = $('#gameStatus');
+    if (status) status.innerHTML = '';
   }
 
   function noteGameStart(st, row) {
@@ -659,79 +560,74 @@
     } catch (e) {}
   }
 
+  function makeWaitingState(pending, rev, seat) {
+    var st = UCGame.newState(Date.now());
+    st.cfg = UCGame.normalizeConfig(pending, getLib());
+    st.phase = 'waiting';
+    st.hostSeat = 0;
+    st.closed = false;
+    return sync.stamp(st, rev, { waiting: true, seat: seat });
+  }
+
+  function cloneState(st) {
+    try { return JSON.parse(JSON.stringify(st || {})); } catch (e) { return Object.assign({}, st || {}); }
+  }
+
+  function applyActiveMutation(remote) {
+    var ctx = _activeMutation;
+    if (!ctx) return remote;
+    var base = cloneState(remote);
+    var changed;
+    try {
+      changed = ctx.mutator(base, { seats: sync.getSeats() });
+    } catch (e) {
+      console.error('[undercover] mutator failed', e);
+      ctx.changed = false;
+      return remote;
+    }
+    if (changed === false) {
+      ctx.changed = false;
+      return remote;
+    }
+    ctx.changed = true;
+    base.updatedAt = Date.now();
+    return base;
+  }
+
+  function mergeStates(local, remote) {
+    if (_activeMutation && local && _mutatingLocals.has(local)) {
+      var out = applyActiveMutation(remote);
+      if (out && out !== remote) _mutatingLocals.add(out);
+      return out;
+    }
+    return remote || local;
+  }
+
   function commit(mutator, opts) {
     var code = roomCode;
     var epoch = roomEpoch;
-    var run = function () { return commitOnce(mutator, opts || {}, code, epoch); };
-    var p = writeTail.then(run, run);
-    writeTail = p.then(function () {}, function () {});
+    var run = function () { return runCommit(mutator, code, epoch); };
+    var p = commitTail.then(run, run);
+    commitTail = p.then(function () {}, function () {});
     return p;
   }
 
-  async function commitOnce(mutator, opts, code, epoch) {
+  async function runCommit(mutator, code, epoch) {
     if (!code || closed || code !== roomCode || epoch !== roomEpoch) return false;
-    for (var attempt = 0; attempt < COMMIT_ATTEMPTS; attempt++) {
-      if (attempt > 0) {
-        var delay = Math.min(900, 120 * Math.pow(1.45, attempt - 1)) + Math.floor(Math.random() * 250);
-        await sleep(delay);
-      }
-      if (closed || code !== roomCode || epoch !== roomEpoch) return false;
-      var row;
-      try {
-        row = await netGetRoom(code);
-      } catch (e) {
-        if (closed || code !== roomCode || epoch !== roomEpoch) return false;
-        var msg = (e && e.message) || '';
-        if (e && (e.code === 'PGRST116' || /no rows|0 rows/i.test(msg))) {
-          closeRoom('房间已解散');
-          return false;
-        }
-        console.warn('[undercover] commit read failed', e);
-        continue;
-      }
-      if (closed || code !== roomCode || epoch !== roomEpoch) return false;
-      if (!row) {
-        closeRoom('房间已解散');
-        return false;
-      }
-      if (row.state && row.state.closed) {
-        closeRoom('房间已解散');
-        return false;
-      }
-      var base = (row.state && typeof row.state === 'object') ? row.state : {};
-      var next;
-      try { next = JSON.parse(JSON.stringify(base)); } catch (e) { next = Object.assign({}, base); }
-      var changed;
-      try {
-        changed = mutator(next, row);
-      } catch (e) {
-        console.error('[undercover] mutator failed', e);
-        return false;
-      }
-      if (changed === false) return false;
-      next.rev = (Number(base.rev) || 0) + 1;
-      next._pushId = makePushId();
-      next.updatedAt = Date.now();
-      var res;
-      try {
-        res = await netUpdateGameState(code, next, opts.status, base.rev);
-      } catch (e) {
-        if (closed || code !== roomCode || epoch !== roomEpoch) return false;
-        console.warn('[undercover] commit write threw', e);
-        continue;
-      }
-      if (closed || code !== roomCode || epoch !== roomEpoch) return false;
-      if (res && res.ok) {
-        row.state = next;
-        if (opts.status) row.status = opts.status;
-        room = row;
-        roomStatus = row.status || roomStatus;
-        applyGameState(next, row);
-        return true;
-      }
-      if (res && res.conflict) continue;
-      console.warn('[undercover] commit write failed', res && res.error);
+    var ctx = { mutator: mutator, changed: false };
+    var stub = Object.assign({}, game || {});
+    _mutatingLocals.add(stub);
+    _activeMutation = ctx;
+    var res = null;
+    try {
+      res = await sync.pushState(stub);
+    } catch (e) {
+      console.warn('[undercover] push failed', e);
+    } finally {
+      _activeMutation = null;
     }
+    if (closed || code !== roomCode || epoch !== roomEpoch) return false;
+    if (res && res.ok) return !!ctx.changed;
     toast('同步失败，请检查网络');
     return false;
   }
@@ -751,8 +647,7 @@
       out.push({
         name: s.name || '玩家',
         joinedAt: s.joinedAt,
-        seatIndex: n,
-        clientId: s.clientId || ''
+        seatIndex: n
       });
     }
     out.sort(function (a, b) { return a.seatIndex - b.seatIndex; });
@@ -760,7 +655,7 @@
   }
 
   function activeSeatRows() {
-    return activeSeatRowsFrom(room);
+    return activeSeatRowsFrom({ seats: sync.getSeats() });
   }
 
   function activeSeats() {
@@ -781,7 +676,7 @@
       var p = UCGame.playerBySeat(game, n);
       if (p && p.name) return p.name;
     }
-    var seats = (room && Array.isArray(room.seats)) ? room.seats : [];
+    var seats = activeSeatRows();
     for (var i = 0; i < seats.length; i++) {
       if (seats[i] && Number(seats[i].seatIndex) === n && seats[i].name) return seats[i].name;
     }
@@ -791,18 +686,21 @@
   /* ---------------- 渲染入口 ---------------- */
 
   function stateSig() {
-    var seatsSig = (room && Array.isArray(room.seats))
-      ? room.seats.map(function (s) {
-        return s ? (Number(s.seatIndex) + ':' + (s.clientId || '') + ':' + (s.name || '')) : '';
-      }).join(',')
-      : '';
+    var seatList = sync.getSeats();
+    var seatsSig = seatList.map(function (s) {
+      return s.seatIndex + ':' + (s.name || '');
+    }).join(',');
     if (!game) {
       return 'room|' + seatsSig + '|' + (roomStatus || '') + '|' + mySeat;
     }
+    var cfg = cfgOf();
     return [
       game.rev, game.phase, game.round, game.cycle, mySeat, roomStatus, isHost ? 1 : 0,
+      game.hostSeat == null ? '' : game.hostSeat,
       seatsSig,
+      [cfg.rounds, cfg.blank ? 1 : 0, cfg.turnSeconds, cfg.category].join(','),
       hideWord ? 1 : 0,
+      pendingReady ? 1 : 0,
       pendingVote ? (pendingVote.key + ':' + pendingVote.target) : '',
       game.roundResult ? String(game.roundResult.at || '') : '',
       game.phase === 'matchEnd' ? 'end' : ''
@@ -837,11 +735,24 @@
     return UCGame.normalizeConfig(game && game.cfg, getLib());
   }
 
+  function setRoomHTML(key, el, html) {
+    if (!el) return;
+    if (roomCache[key] === html) return;
+    roomCache[key] = html;
+    el.innerHTML = html;
+  }
+
+  function setRoomText(key, el, text) {
+    if (!el) return;
+    if (roomCache[key] === text) return;
+    roomCache[key] = text;
+    el.textContent = text;
+  }
+
   function renderRoom() {
-    var codeEl = $('#roomCode');
-    if (codeEl) codeEl.textContent = roomCode || '----';
-    var codeBig = $('#roomCodeBig');
-    if (codeBig) codeBig.textContent = roomCode || '----';
+    var code = roomCode || '----';
+    setRoomText('code', $('#roomCode'), code);
+    setRoomText('codeBig', $('#roomCodeBig'), code);
 
     var cfg = cfgOf();
     var hostSeat = Number(game && game.hostSeat != null ? game.hostSeat : 0);
@@ -862,52 +773,52 @@
         seatsHtml += '<div class="seat empty"><span class="seat-no">' + (i + 1) + '</span><span class="seat-name">空位</span></div>';
       }
     }
-    var seatsEl = $('#roomSeats');
-    if (seatsEl) seatsEl.innerHTML = seatsHtml;
+    setRoomHTML('seats', $('#roomSeats'), seatsHtml);
 
     var n = seats.length;
-    var hintEl = $('#roomHint');
-    if (hintEl) {
-      if (n < MIN_PLAYERS) hintEl.textContent = '还差 ' + (MIN_PLAYERS - n) + ' 人才能开局（至少 ' + MIN_PLAYERS + ' 人）';
-      else if (isHost) hintEl.textContent = '人齐了，可以开始游戏；对局中无法加入新玩家';
-      else hintEl.textContent = '等待房主开始游戏…';
-    }
+    var hint = '';
+    if (n < MIN_PLAYERS) hint = '还差 ' + (MIN_PLAYERS - n) + ' 人才能开局（至少 ' + MIN_PLAYERS + ' 人）';
+    else if (isHost) hint = '人齐了，可以开始游戏；对局中无法加入新玩家';
+    else hint = '等待房主开始游戏…';
+    setRoomText('hint', $('#roomHint'), hint);
 
-    var allocEl = $('#allocPreview');
-    if (allocEl) {
-      if (n < MIN_PLAYERS) {
-        allocEl.innerHTML = '当前 <b>' + n + '</b> / ' + MAX_PLAYERS + ' 人 · 4~6 人配置 <b>1 卧底</b>，7 人起 <b>2 卧底</b>';
-      } else {
-        var a = UCGame.allocationFor(n, cfg.blank);
-        var extra = (cfg.blank && n < 6) ? ' · <span class="mini-note">白板需 6 人起生效，当前未加入</span>' : '';
-        allocEl.innerHTML = '当前 <b>' + n + '</b> 人身份：<b>平民 ' + a.civ + '</b> · <b>卧底 ' + a.under + '</b>' + (a.blank ? ' · <b>白板 ' + a.blank + '</b>' : '') + extra;
-      }
+    var allocHtml;
+    if (n < MIN_PLAYERS) {
+      allocHtml = '当前 <b>' + n + '</b> / ' + MAX_PLAYERS + ' 人 · 4~6 人配置 <b>1 卧底</b>，7 人起 <b>2 卧底</b>';
+    } else {
+      var a = UCGame.allocationFor(n, cfg.blank);
+      var extra = (cfg.blank && n < 6) ? ' · <span class="mini-note">白板需 6 人起生效，当前未加入</span>' : '';
+      allocHtml = '当前 <b>' + n + '</b> 人身份：<b>平民 ' + a.civ + '</b> · <b>卧底 ' + a.under + '</b>' + (a.blank ? ' · <b>白板 ' + a.blank + '</b>' : '') + extra;
     }
+    setRoomHTML('alloc', $('#allocPreview'), allocHtml);
 
     var startBtn = $('#btnStartGame');
     var waitNote = $('#roomWaitNote');
     if (startBtn && waitNote) {
+      var hideStart = !isHost;
+      var startText = '';
+      var canStart = n >= MIN_PLAYERS && n <= MAX_PLAYERS;
       if (isHost) {
-        startBtn.classList.remove('hidden');
-        waitNote.classList.add('hidden');
-        var canStart = n >= MIN_PLAYERS && n <= MAX_PLAYERS;
-        startBtn.disabled = !canStart;
-        startBtn.textContent = n < MIN_PLAYERS ? ('还差 ' + (MIN_PLAYERS - n) + ' 人') : '开始游戏（' + n + ' 人）';
-      } else {
-        startBtn.classList.add('hidden');
-        waitNote.classList.remove('hidden');
+        startText = n < MIN_PLAYERS ? ('还差 ' + (MIN_PLAYERS - n) + ' 人') : '开始游戏（' + n + ' 人）';
+      }
+      if (startBtn.classList.contains('hidden') !== hideStart) startBtn.classList.toggle('hidden', hideStart);
+      if (waitNote.classList.contains('hidden') !== !hideStart) waitNote.classList.toggle('hidden', !hideStart);
+      if (isHost) {
+        if (startBtn.disabled !== !canStart) startBtn.disabled = !canStart;
+        if (startBtn.textContent !== startText) startBtn.textContent = startText;
       }
     }
 
-    var cfgHint = $('#configHint');
-    if (cfgHint) cfgHint.textContent = isHost ? '房主可修改' : '只有房主能修改';
-
+    setRoomText('cfgHint', $('#configHint'), isHost ? '房主可修改' : '只有房主能修改');
     renderRoomConfig(cfg);
   }
 
   function renderRoomConfig(cfg) {
     var el = $('#roomConfig');
     if (!el) return;
+    var sig = [isHost ? 1 : 0, cfg.rounds, cfg.blank ? 1 : 0, cfg.turnSeconds, cfg.category].join('|');
+    if (roomConfigSig === sig) return;
+    roomConfigSig = sig;
     var lib = getLib();
     var cats = lib.categories || {};
     var counts = {};
@@ -963,23 +874,42 @@
   }
 
   function renderGameStatus() {
+    if (!game) return;
+    var label = phaseLabel(game.phase);
     var badge = $('#phaseBadge');
-    if (badge) badge.textContent = phaseLabel(game.phase);
+    if (badge && badge.textContent !== label) badge.textContent = label;
+    var code = roomCode || '----';
     var codeEl = $('#gameRoomCode');
-    if (codeEl) codeEl.textContent = roomCode || '----';
+    if (codeEl && codeEl.textContent !== code) codeEl.textContent = code;
+
     var el = $('#gameStatus');
     if (!el) return;
+    if (!el.querySelector('#statusMe')) {
+      el.innerHTML = '' +
+        '<div class="status-left">' +
+          '<span class="badge badge-you" id="statusMe"></span>' +
+          '<span class="badge badge-host hidden" id="statusHost">房主</span>' +
+          '<span class="status-round" id="statusRound"></span>' +
+          '<span class="status-meta" id="statusMeta"></span>' +
+        '</div>' +
+        '<div class="status-right"><div id="timerBadge" class="timer-badge hidden">--</div></div>';
+    }
     var me = UCGame.playerBySeat(game, mySeat);
+    var meText = me ? me.name : '我';
+    var meEl = $('#statusMe');
+    if (meEl && meEl.textContent !== meText) meEl.textContent = meText;
+    var hostEl = $('#statusHost');
+    if (hostEl) {
+      var hostHidden = hostEl.classList.contains('hidden');
+      if (hostHidden !== !isHost) hostEl.classList.toggle('hidden', !isHost);
+    }
     var aliveCount = game.players.filter(function (p) { return p.alive; }).length;
     var roundText = '第 ' + game.round + '/' + cfgOf().rounds + ' 局';
-    el.innerHTML = '' +
-      '<div class="status-left">' +
-        '<span class="badge badge-you">' + (me ? esc(me.name) : '我') + '</span>' +
-        (isHost ? '<span class="badge badge-host">房主</span>' : '') +
-        '<span class="status-round">' + roundText + '</span>' +
-        '<span class="status-meta">存活 ' + aliveCount + ' 人</span>' +
-      '</div>' +
-      '<div class="status-right"><div id="timerBadge" class="timer-badge hidden">--</div></div>';
+    var roundEl = $('#statusRound');
+    if (roundEl && roundEl.textContent !== roundText) roundEl.textContent = roundText;
+    var metaText = '存活 ' + aliveCount + ' 人';
+    var metaEl = $('#statusMeta');
+    if (metaEl && metaEl.textContent !== metaText) metaEl.textContent = metaText;
   }
 
   function currentDraftKey() {
@@ -1185,7 +1115,7 @@
       turnHtml = '' +
         '<div class="turn-line is-mine"><span class="turn-dot"></span><span>轮到你描述了！</span></div>' +
         '<form id="clueForm" class="clue-form" autocomplete="off">' +
-          '<input id="clueInput" maxlength="' + UCGame.CLUE_MAX_LEN + '" placeholder="用一句话描述你的词…" value="' + esc(draftClue) + '">' +
+          '<input id="clueInput" maxlength="' + UCGame.CLUE_MAX_LEN + '" placeholder="用一句话描述你的词…">' +
           '<button type="submit" class="btn btn-primary" id="btnSubmitClue">提交</button>' +
         '</form>' +
         '<p class="hint">不能直接说出自己的词，也不能重复别人说过的描述（最多 ' + UCGame.CLUE_MAX_LEN + ' 字）。</p>';
@@ -1209,11 +1139,9 @@
       '</section>';
   }
 
-  function voteHTML() {
-    var v = game.vote;
-    if (!v) {
-      return '<section class="card phase-card"><div class="phase-title">投票</div><div class="phase-desc">正在准备投票…</div></section>';
-    }
+  function voteView() {
+    var v = game && game.vote;
+    if (!v) return null;
     var pk = v.kind === 'pk';
     var active = activeSeats();
     var t = UCGame.tally(game, active);
@@ -1226,54 +1154,101 @@
     }
     var myTarget = effectiveVoteTarget();
     var pkNames = (v.candidates || []).map(function (s) { return esc(nameOf(s)); }).join('、');
-
-    var pkHtml = pk ? '<div class="pk-banner">平票 PK 投票：只能投给 ' + pkNames + '</div>' : '';
     var desc;
     if (canVote) desc = pk ? '在平票玩家中选择一个你最怀疑的人；得票最高者出局并公开身份。' : '选择一名你认为拿到不同词的玩家；得票最高者出局并公开身份。';
     else if (pk && (v.candidates || []).indexOf(Number(mySeat)) >= 0) desc = '你处于平票 PK 中，等待其他存活玩家投票。';
     else if (!myAlive) desc = '你已出局，等待其他玩家投票。';
     else desc = '等待其他玩家投票…';
+    return {
+      v: v, pk: pk, active: active, t: t, me: me, myAlive: myAlive,
+      canVote: canVote, targets: targets, myTarget: myTarget,
+      pkNames: pkNames, desc: desc
+    };
+  }
+
+  function voteVotersInnerHTML(view) {
+    if (!view.t.eligible.length) return '';
+    return view.t.eligible.map(function (seat) {
+      var p = UCGame.playerBySeat(game, seat);
+      var name = p ? p.name : nameOf(seat);
+      var done = !!(view.v.votes && view.v.votes[seat]);
+      if (!done && Number(seat) === Number(mySeat) && view.myTarget != null) done = true;
+      return '<span class="voter-chip' + (done ? ' done' : '') + '">' + (done ? '✓ ' : '') + esc(name) + '</span>';
+    }).join('');
+  }
+
+  function voteHTML(view) {
+    view = view || voteView();
+    if (!view) {
+      return '<section class="card phase-card"><div class="phase-title">投票</div><div class="phase-desc">正在准备投票…</div></section>';
+    }
+    var pk = view.pk;
+    var pkHtml = pk ? '<div class="pk-banner">平票 PK 投票：只能投给 ' + view.pkNames + '</div>' : '';
 
     var targetHtml = '';
-    if (!targets.length) {
+    if (!view.targets.length) {
       targetHtml = '<p class="muted">没有可投票的玩家。</p>';
     } else {
-      targetHtml = '<div class="vote-targets">' + targets.map(function (seat) {
+      targetHtml = '<div class="vote-targets">' + view.targets.map(function (seat) {
         var p = UCGame.playerBySeat(game, seat);
         var name = p ? p.name : nameOf(seat);
-        var selected = myTarget === Number(seat);
-        var classes = 'vote-target' + (selected ? ' selected' : '') + (pk ? ' is-pk' : '');
-        return '<button type="button" class="' + classes + '" data-target="' + Number(seat) + '"' + (canVote ? '' : ' disabled') + '>' +
+        var classes = 'vote-target' + (pk ? ' is-pk' : '');
+        return '<button type="button" class="' + classes + '" data-target="' + Number(seat) + '"' + (view.canVote ? '' : ' disabled') + '>' +
           '<span class="vote-avatar">' + (Number(seat) + 1) + '</span>' +
           '<span class="vote-name">' + esc(name) + '</span>' +
-          (selected ? '<span class="vote-check">已投</span>' : '') +
           '</button>';
       }).join('') + '</div>';
     }
 
-    var votersHtml = '';
-    if (t.eligible.length) {
-      votersHtml = '<div class="vote-voters">' + t.eligible.map(function (seat) {
-        var p = UCGame.playerBySeat(game, seat);
-        var name = p ? p.name : nameOf(seat);
-        var done = !!(v.votes && v.votes[seat]);
-        if (!done && Number(seat) === Number(mySeat) && myTarget != null) done = true;
-        return '<span class="voter-chip' + (done ? ' done' : '') + '">' + (done ? '✓ ' : '') + esc(name) + '</span>';
-      }).join('') + '</div>';
-    }
+    var votersHtml = view.t.eligible.length ? '<div class="vote-voters" id="voteVoters"></div>' : '';
 
     return '' +
       '<section class="card phase-card">' +
         pkHtml +
         '<div class="phase-title">' + (pk ? 'PK 投票' : '投票淘汰') + '</div>' +
-        '<div class="phase-desc">' + desc + '</div>' +
-        '<div class="vote-head"><span class="vote-progress">已投 <b id="voteProgressText">' + t.voted + '/' + t.eligible.length + '</b></span>' +
-          (canVote ? '<span class="mini-note">截止前可改票 · 票型暂不公开</span>' : '') + '</div>' +
+        '<div class="phase-desc">' + view.desc + '</div>' +
+        '<div class="vote-head"><span class="vote-progress">已投 <b id="voteProgressText"></b></span>' +
+          (view.canVote ? '<span class="mini-note">截止前可改票 · 票型暂不公开</span>' : '') + '</div>' +
         targetHtml +
         votersHtml +
         '<p class="hint">得票最高者出局并公开身份；平票者进入 PK 再描述一次，再次平票则本轮无人出局。</p>' +
         (isHost ? '<div class="host-tools"><button type="button" class="btn btn-ghost btn-sm" id="btnHostFinalize">提前结算投票</button></div>' : '') +
       '</section>';
+  }
+
+  function updateVoteCard(el) {
+    if (!el) return;
+    var view = voteView();
+    if (!view) return;
+    var progress = el.querySelector('#voteProgressText');
+    if (progress) {
+      var progressText = view.t.voted + '/' + view.t.eligible.length;
+      if (progress.textContent !== progressText) progress.textContent = progressText;
+    }
+    var buttons = el.querySelectorAll('[data-target]');
+    for (var i = 0; i < buttons.length; i++) {
+      var btn = buttons[i];
+      var seat = Number(btn.getAttribute('data-target'));
+      var selected = view.myTarget != null && Number(view.myTarget) === seat;
+      if (btn.classList.contains('selected') !== selected) btn.classList.toggle('selected', selected);
+      var check = btn.querySelector('.vote-check');
+      if (selected && !check) {
+        check = document.createElement('span');
+        check.className = 'vote-check';
+        check.textContent = '已投';
+        btn.appendChild(check);
+      } else if (!selected && check) {
+        check.parentNode.removeChild(check);
+      }
+    }
+    var votersEl = el.querySelector('#voteVoters');
+    if (votersEl) {
+      var votersHtml = voteVotersInnerHTML(view);
+      if (votersEl._ucHtml !== votersHtml) {
+        votersEl._ucHtml = votersHtml;
+        votersEl.innerHTML = votersHtml;
+      }
+    }
   }
 
   function resultHTML() {
@@ -1378,47 +1353,133 @@
       actions;
   }
 
+  function htmlToElement(html) {
+    var tpl = document.createElement('template');
+    tpl.innerHTML = String(html == null ? '' : html).trim();
+    return tpl.content.firstElementChild;
+  }
+
+  function restoreClueInput(el) {
+    if (!el) return;
+    var input = el.querySelector('#clueInput');
+    if (input) input.value = draftClue;
+  }
+
+  function applyGameBodyRegions(body, regions) {
+    var wanted = {};
+    regions.forEach(function (r) { wanted[r.key] = 1; });
+    Object.keys(gameBodyEls).forEach(function (k) {
+      if (wanted[k]) return;
+      var entry = gameBodyEls[k];
+      if (entry && entry.el && entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+      delete gameBodyEls[k];
+    });
+
+    var created = {};
+    regions.forEach(function (r) {
+      var entry = gameBodyEls[r.key];
+      if (entry && entry.el && entry.html === r.html) return;
+      var node = htmlToElement(r.html);
+      if (!node) {
+        if (entry) {
+          if (entry.el && entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+          delete gameBodyEls[r.key];
+        }
+        return;
+      }
+      if (entry && entry.el && entry.el.parentNode) {
+        entry.el.parentNode.replaceChild(node, entry.el);
+        entry.el = node;
+        entry.html = r.html;
+      } else {
+        gameBodyEls[r.key] = { el: node, html: r.html };
+      }
+      created[r.key] = true;
+    });
+
+    var cursor = body.firstChild;
+    regions.forEach(function (r) {
+      var entry = gameBodyEls[r.key];
+      if (!entry) return;
+      var el = entry.el;
+      if (el === cursor) {
+        cursor = cursor.nextSibling;
+      } else {
+        body.insertBefore(el, cursor || null);
+      }
+    });
+
+    regions.forEach(function (r) {
+      var entry = gameBodyEls[r.key];
+      if (!entry) return;
+      if (created[r.key] && typeof r.onMount === 'function') r.onMount(entry.el);
+      if (typeof r.update === 'function') r.update(entry.el);
+    });
+  }
+
   function renderGameBody() {
     var body = $('#gameBody');
     if (!body || !game) return;
     if ((game.phase === 'vote' || game.phase === 'pkVote') && pendingVote && pendingVote.key !== voteKey()) {
       pendingVote = null;
     }
-    var html = wordCardHTML();
     var phase = game.phase;
+    if (phase === 'roundResult' || phase === 'matchEnd') {
+      var resultHtml = wordCardHTML() + resultHTML();
+      if (gameBodyMode === 'result' && lastResultHtml === resultHtml) return;
+      body.innerHTML = resultHtml;
+      gameBodyMode = 'result';
+      lastResultHtml = resultHtml;
+      gameBodyEls = {};
+      return;
+    }
+    if (gameBodyMode !== 'regions') {
+      body.innerHTML = '';
+      gameBodyMode = 'regions';
+      lastResultHtml = '';
+      gameBodyEls = {};
+    }
+
+    var regions = [];
+    var word = wordCardHTML();
+    if (word) regions.push({ key: 'word', html: word });
     if (phase === 'deal') {
-      html += dealHTML();
+      regions.push({ key: 'deal', html: dealHTML() });
     } else if (phase === 'describe' || phase === 'pkDescribe') {
-      html += describeHTML();
+      regions.push({ key: 'describe', html: describeHTML(), onMount: restoreClueInput });
       if (game.lastVote && Number(game.lastVote.round) === Number(game.round)) {
-        html += voteResultHTML(game.lastVote);
+        regions.push({ key: 'lastVote', html: voteResultHTML(game.lastVote) });
       }
       if (game.clues && game.clues.length) {
-        html += '<section class="card timeline"><div class="timeline">' + cluesTimelineHTML(game.clues) + '</div></section>';
+        regions.push({ key: 'timeline', html: '<section class="card timeline"><div class="timeline">' + cluesTimelineHTML(game.clues) + '</div></section>' });
       }
       var ev = roundEventsHTML();
-      if (ev) html += '<section class="card"><div class="event-list">' + ev + '</div></section>';
+      if (ev) {
+        regions.push({ key: 'events', html: '<section class="card"><div class="event-list">' + ev + '</div></section>' });
+      }
     } else if (phase === 'vote' || phase === 'pkVote') {
-      html += voteHTML();
+      regions.push({ key: 'vote', html: voteHTML(), update: updateVoteCard });
       if (game.lastVote && Number(game.lastVote.round) === Number(game.round)) {
-        html += voteResultHTML(game.lastVote);
+        regions.push({ key: 'lastVote', html: voteResultHTML(game.lastVote) });
       }
       if (game.clues && game.clues.length) {
-        html += '<section class="card timeline"><div class="timeline">' + cluesTimelineHTML(game.clues) + '</div></section>';
+        regions.push({ key: 'timeline', html: '<section class="card timeline"><div class="timeline">' + cluesTimelineHTML(game.clues) + '</div></section>' });
       }
       var ev2 = roundEventsHTML();
-      if (ev2) html += '<section class="card"><div class="event-list">' + ev2 + '</div></section>';
-    } else if (phase === 'roundResult' || phase === 'matchEnd') {
-      html += resultHTML();
+      if (ev2) {
+        regions.push({ key: 'events', html: '<section class="card"><div class="event-list">' + ev2 + '</div></section>' });
+      }
     }
-    body.innerHTML = html;
+    applyGameBodyRegions(body, regions);
   }
 
   function renderPlayerStrip() {
     var el = $('#playerStrip');
     if (!el) return;
     if (!game || !game.players || game.phase === 'waiting') {
-      el.innerHTML = '';
+      if (el.children.length) el.innerHTML = '';
+      playerStripEls = {};
+      playerStripOrder = '';
       return;
     }
     var active = activeSeats();
@@ -1428,8 +1489,7 @@
     else if (game.phase === 'pkVote' && game.vote) pkCand = game.vote.candidates;
     var over = game.phase === 'roundResult' || game.phase === 'matchEnd';
     var players = game.players.slice().sort(function (a, b) { return a.seat - b.seat; });
-
-    el.innerHTML = players.map(function (p) {
+    var desired = players.map(function (p) {
       var cls = ['player-pill'];
       var isMe = Number(p.seat) === Number(mySeat);
       var isActive = active.indexOf(Number(p.seat)) >= 0;
@@ -1455,14 +1515,32 @@
       }
       var host = (Number(p.seat) === Number(game.hostSeat || 0)) ? '<span class="pp-mark">房</span>' : '';
 
-      return '<span class="' + cls.join(' ') + '" title="' + esc(p.name) + '">' +
+      var html = '<span class="' + cls.join(' ') + '" title="' + esc(p.name) + '">' +
         '<span class="pp-no">' + (Number(p.seat) + 1) + '</span>' +
         '<span class="pp-name">' + esc(p.name) + '</span>' +
         (isMe ? '<span class="pp-mark">你</span>' : '') +
         host + roleHtml + mark +
         '<span class="pp-score">' + (p.score || 0) + '分</span>' +
         '</span>';
-    }).join('');
+      return { seat: p.seat, html: html };
+    });
+
+    var orderKey = desired.map(function (item) { return item.seat; }).join(',');
+    if (orderKey !== playerStripOrder || el.children.length !== desired.length) {
+      el.innerHTML = '';
+      playerStripEls = {};
+      playerStripOrder = orderKey;
+    }
+    desired.forEach(function (item) {
+      var node = playerStripEls[item.seat];
+      if (node && node.parentNode === el && node._ucHtml === item.html) return;
+      var fresh = htmlToElement(item.html);
+      if (!fresh) return;
+      fresh._ucHtml = item.html;
+      if (node && node.parentNode === el) el.replaceChild(fresh, node);
+      else el.appendChild(fresh);
+      playerStripEls[item.seat] = fresh;
+    });
   }
 
   /* ---------------- 实时刷新 / 自动推进 ---------------- */
@@ -1486,19 +1564,22 @@
     }
     if (timerEl) {
       if (remain === null) {
-        timerEl.classList.add('hidden');
-        timerEl.classList.remove('warn');
+        if (!timerEl.classList.contains('hidden')) timerEl.classList.add('hidden');
+        if (timerEl.classList.contains('warn')) timerEl.classList.remove('warn');
       } else {
-        timerEl.classList.remove('hidden');
-        timerEl.textContent = clockText(remain);
-        timerEl.classList.toggle('warn', remain <= 10000);
+        if (timerEl.classList.contains('hidden')) timerEl.classList.remove('hidden');
+        var timerText = clockText(remain);
+        if (timerEl.textContent !== timerText) timerEl.textContent = timerText;
+        var isWarn = remain <= 10000;
+        if (timerEl.classList.contains('warn') !== isWarn) timerEl.classList.toggle('warn', isWarn);
       }
     }
     if ((game.phase === 'vote' || game.phase === 'pkVote') && game.vote && window.UCGame) {
       var progressEl = $('#voteProgressText');
       if (progressEl) {
         var t = UCGame.tally(game, activeSeats());
-        progressEl.textContent = t.voted + '/' + t.eligible.length;
+        var progressText = t.voted + '/' + t.eligible.length;
+        if (progressEl.textContent !== progressText) progressEl.textContent = progressText;
       }
     }
   }
@@ -1630,66 +1711,44 @@
 
   async function startGameRun() {
     if (!isHost) return;
-    var count = activeSeats().length;
-    if (count < MIN_PLAYERS) {
-      toast('至少需要 ' + MIN_PLAYERS + ' 人');
-      return;
-    }
-    if (count > MAX_PLAYERS) {
-      toast('最多 ' + MAX_PLAYERS + ' 人');
-      return;
-    }
     var btn = $('#btnStartGame');
-    var errMsg = '';
     await withBusy(btn, '开始中…', async function () {
-      var ok = await commit(function (s, row) {
-        if (s.phase && s.phase !== 'waiting') return false;
-        if (Number(s.hostSeat != null ? s.hostSeat : 0) !== Number(mySeat)) return false;
-        var seats = activeSeatRowsFrom(row);
-        if (seats.length < MIN_PLAYERS || seats.length > MAX_PLAYERS) return false;
-        var r = UCGame.startMatch(s, seats, getLib(), Date.now());
-        if (!r.ok) { errMsg = r.error || ''; return false; }
-        return true;
-      }, { status: 'playing' });
-      if (!ok) toast(errMsg || '开局失败，请重试');
+      var pulled = await sync.pullNow();
+      if (closed || !roomCode) return;
+      if (!pulled) {
+        toast('同步失败，请检查网络');
+        return;
+      }
+      if (!game || (game.phase && game.phase !== 'waiting')) {
+        toast('游戏已经开始');
+        return;
+      }
+      var seats = activeSeatRows();
+      if (seats.length < MIN_PLAYERS) {
+        toast('至少需要 ' + MIN_PLAYERS + ' 人');
+        return;
+      }
+      if (seats.length > MAX_PLAYERS) {
+        toast('最多 ' + MAX_PLAYERS + ' 人');
+        return;
+      }
+      var next = cloneState(game);
+      var r = UCGame.startMatch(next, seats, getLib(), Date.now());
+      if (!r.ok) {
+        toast(r.error || '开局失败，请重试');
+        return;
+      }
+      next.updatedAt = Date.now();
+      var ok = await sync.startGame(next);
+      if (!ok && !closed) toast('开局失败，请重试');
     });
   }
 
   function updateConfig(patch) {
     if (!isHost || !game || game.phase !== 'waiting') return;
-    patch = patch || {};
-    if (configRunning) {
-      configQueued = Object.assign({}, configQueued || {}, patch);
-      return;
-    }
-    configRunning = true;
-    configWorker(patch);
-  }
-
-  async function configWorker(firstPatch) {
-    var epoch = roomEpoch;
-    var patch = firstPatch;
-    try {
-      while (patch && epoch === roomEpoch && !closed) {
-        var errMsg = '';
-        var ok = await commit(function (s) {
-          if (s.phase && s.phase !== 'waiting') return false;
-          if (Number(s.hostSeat != null ? s.hostSeat : 0) !== Number(mySeat)) return false;
-          var r = UCGame.updateConfig(s, patch, getLib());
-          if (!r.ok) { errMsg = r.error || ''; return false; }
-          return true;
-        });
-        if (epoch !== roomEpoch || closed) return;
-        if (!ok && errMsg) toast(errMsg);
-        patch = configQueued;
-        configQueued = null;
-      }
-    } finally {
-      if (epoch === roomEpoch) {
-        configRunning = false;
-        configQueued = null;
-      }
-    }
+    sync.setWaiting(patch || {}).then(function (ok) {
+      if (!ok && !closed && roomCode) toast('设置同步失败，请重试');
+    });
   }
 
   async function markReady() {
@@ -1901,53 +1960,25 @@
       }
     );
     if (!ok) return;
-    if (host) await disbandAndLeave();
-    else await leaveRoom();
+    await doLeave(host);
   }
 
-  async function disbandAndLeave() {
+  async function doLeave(host) {
     if (!roomCode) return;
-    leaving = true;
     var code = roomCode;
-    var seat = mySeat;
-    var cid = clientId;
-    for (var i = 0; i < 2; i++) {
-      try {
-        var row = await netGetRoom(code);
-        if (row && row.state && !row.state.closed) {
-          var base = row.state;
-          var next = JSON.parse(JSON.stringify(base));
-          next.closed = true;
-          next.rev = (Number(base.rev) || 0) + 1;
-          next._pushId = makePushId();
-          next.updatedAt = Date.now();
-          var res = await netUpdateGameState(code, next, 'finished', base.rev);
-          if (res && res.ok) break;
-        } else {
-          break;
-        }
-      } catch (e) {
-        console.warn('[undercover] disband write failed', e);
-      }
-      await sleep(300);
-    }
-    try { await netLeaveRoom(code, seat, cid); } catch (e) {}
-    leaving = false;
-    closeRoom('房间已解散');
-  }
-
-  async function leaveRoom() {
-    if (!roomCode) {
-      closeRoom('');
-      return;
-    }
+    var msg = host ? '房间已解散' : '已离开房间';
     leaving = true;
-    var code = roomCode;
-    var seat = mySeat;
-    var cid = clientId;
-    try { await netLeaveRoom(code, seat, cid); } catch (e) { console.warn('[undercover] leave failed', e); }
+    _leaveMessage = msg;
+    try {
+      await sync.leave();
+    } catch (e) {
+      console.warn('[undercover] leave failed', e);
+    }
+    if (!closed && roomCode === code) {
+      _leaveMessage = '';
+      cleanupRoom(msg);
+    }
     leaving = false;
-    closeRoom('已离开房间');
   }
 
   /* ---------------- 复制房间号 ---------------- */
@@ -2295,19 +2326,11 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') dismissModal();
     });
-
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') recover();
-    });
-    window.addEventListener('online', recover);
-    window.addEventListener('pageshow', function (e) {
-      if (e.persisted) recover();
-    });
   }
 
   window.UCO = {
     state: function () { return game; },
-    room: function () { return room; },
+    room: function () { return sync.getLastRoom(); },
     seat: function () { return mySeat; },
     host: function () { return isHost; },
     code: function () { return roomCode; },
