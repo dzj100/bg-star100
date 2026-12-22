@@ -192,16 +192,16 @@
       turnTime: p.turnTime || 60,
       lifeMode: !!p.lifeMode,
       lifeCount: p.lifeCount || 3,
-      askMode: p.askMode === 'voice' ? 'voice' : 'text'
+      askMode: p.askMode === 'text' ? 'text' : 'voice'
     };
   }
   function defaultSettings() {
     if (window.SOM && SOM.DEFAULT_SETTINGS) return SOM.DEFAULT_SETTINGS;
-    return { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
+    return { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'voice' };
   }
   function isVoiceMode(st) {
     var s = st || (S && S.settings) || null;
-    if (s) return s.askMode === 'voice';
+    if (s) return s.askMode !== 'text';
     if (window.SOM && typeof SOM.isVoiceMode === 'function') {
       try { return !!SOM.isVoiceMode(S); } catch (e) { /* ignore */ }
     }
@@ -465,7 +465,7 @@
           '<p>每人额头贴一个词，自己看不到，别人都看得到。支持<b>线上文字</b>和<b>线下语音</b>两种提问模式：轮流问「是 / 不是」问题，在本地翻倒排除，抢先猜中自己的词！</p></div>' +
         '<div class="rule-section"><h3>' + ico('flag') + '一局怎么玩</h3><ul>' +
           '<li>发牌：每人得到一张互不相同的<b>额头词</b>；面前 24 张候选<b>卡牌架</b>，自己的词一定在其中。</li>' +
-          '<li>提问模式：房主开局前可选<b>线上文字</b>或<b>线下语音</b>。线上文字使用打字/快捷问题并由全桌按钮回答；线下语音由玩家口头提问和回答，系统只负责回合、计时、翻牌、猜词与跳过。</li>' +
+          '<li>提问模式：房主开局前可选<b>线下语音</b>（默认）或<b>线上文字</b>。线上文字使用打字/快捷问题并由全桌按钮回答；线下语音由玩家口头提问和回答，系统只负责回合、计时、翻牌、猜词与跳过。</li>' +
           '<li>线上文字提问：轮到你时，打字（≤40 字）或用快捷问题芯片，问一个关于自己额头词的「是 / 不是」问题。</li>' +
           '<li>线上文字回答：全桌其他玩家各选「是 / 不是 / 算吧 / 不知道」，可改选，提问者实时看到。</li>' +
           '<li>翻牌与行动：把被排除的牌在卡牌架上翻倒（仅本机可见，可随时重新立起）；线上文字回答后或线下语音口头问答后，选择「跳过本回合」或猜一张仍立着的牌。</li>' +
@@ -922,20 +922,20 @@
   }
 
   function askModeLabel(st) {
-    return st && st.askMode === 'voice' ? '线下语音' : '线上文字';
+    return st && st.askMode === 'text' ? '线上文字' : '线下语音';
   }
 
   function askModeNoteHTML(st) {
-    var text = st && st.askMode === 'voice'
-      ? '线下语音：口头提问和回答，系统不记录问题和答案，只负责计时、翻牌、猜词与跳过。'
-      : '线上文字：回合玩家打字或点快捷问题，全桌点按钮回答；系统记录问题和回答。';
+    var text = st && st.askMode === 'text'
+      ? '线上文字：回合玩家打字或点快捷问题，全桌点按钮回答；系统记录问题和回答。'
+      : '线下语音：口头提问和回答，系统不记录问题和答案，只负责计时、翻牌、猜词与跳过。';
     return icoI('question', 15) + '<span>' + esc(text) + '</span>';
   }
 
   function voiceNoteHTML(st) {
-    var text = st && st.askMode === 'voice'
-      ? '线下语音模式：口头提问和回答，系统只负责计时、翻牌、猜词与跳过。'
-      : '平台无语音，提问用文字/快捷问题，全桌点按钮回答。';
+    var text = st && st.askMode === 'text'
+      ? '平台无语音，提问用文字/快捷问题，全桌点按钮回答。'
+      : '线下语音模式：口头提问和回答，系统只负责计时、翻牌、猜词与跳过。';
     return ico('question') + '<span>' + esc(text) + '</span>';
   }
 
@@ -973,8 +973,8 @@
       '<div class="setting-col"><div class="setting-label">' + ico('star') + '卡包</div>' +
         '<select class="pack-select" id="packSelect" data-act="set-pack" aria-label="选择卡包">' + packOpts + '</select></div>' +
       '<div class="setting-col"><div class="setting-label">' + ico('question') + '提问模式</div><div class="settings-chips">' +
-        '<button class="chip-opt" type="button" data-act="set-ask-mode" data-v="text" aria-pressed="' + (st.askMode !== 'voice' ? 'true' : 'false') + '">线上文字</button>' +
-        '<button class="chip-opt" type="button" data-act="set-ask-mode" data-v="voice" aria-pressed="' + (st.askMode === 'voice' ? 'true' : 'false') + '">线下语音</button>' +
+        '<button class="chip-opt" type="button" data-act="set-ask-mode" data-v="text" aria-pressed="' + (st.askMode === 'text' ? 'true' : 'false') + '">线上文字</button>' +
+        '<button class="chip-opt" type="button" data-act="set-ask-mode" data-v="voice" aria-pressed="' + (st.askMode !== 'text' ? 'true' : 'false') + '">线下语音</button>' +
       '</div></div>' +
       '<div class="life-note" id="askModeNote">' + askModeNoteHTML(st) + '</div>' +
       '<div class="setting-col"><div class="setting-label">' + ico('flag') + '局数</div><div class="settings-chips">' + roundBtns + '</div></div>' +
@@ -984,7 +984,7 @@
           (st.lifeMode ? '开（' + esc(st.lifeCount) + ' 气球）' : '关（猜错即爆）') + '</button></div>' +
       '<div class="life-note" id="lifeNote"' + (st.lifeMode ? '' : ' hidden') + '>' + icoI('star', 15) +
         '<span>开启后每人 ' + esc(st.lifeCount) + ' 个气球：猜错只破 1 个，气球没破完可以继续猜；破完 ' + esc(st.lifeCount) + ' 次才出局、只能帮大家回答。</span></div>' +
-      '<p class="setting-hint" id="settingHint">' + (st.askMode === 'voice'
+      '<p class="setting-hint" id="settingHint">' + (st.askMode !== 'text'
         ? '线下语音模式：系统只负责计时、翻牌、猜词与跳过；口头提问和回答不经过系统。'
         : '线上文字模式：回合时间是行动者提问、回答与行动的总时限；倒计时以房主时钟为准，各端自动校准。') + '</p></section>';
   }
@@ -1102,7 +1102,7 @@
       el.setAttribute('aria-pressed', Number(el.dataset.v) === st.turnTime ? 'true' : 'false');
     });
     $all('[data-act="set-ask-mode"]', appEl).forEach(function (el) {
-      el.setAttribute('aria-pressed', (el.dataset.v === 'voice' ? 'voice' : 'text') === (st.askMode === 'voice' ? 'voice' : 'text') ? 'true' : 'false');
+      el.setAttribute('aria-pressed', (el.dataset.v === 'voice') === (st.askMode !== 'text') ? 'true' : 'false');
     });
     var askModeNote = document.getElementById('askModeNote');
     if (askModeNote) askModeNote.innerHTML = askModeNoteHTML(st);
@@ -1110,7 +1110,7 @@
     if (voiceNote) voiceNote.innerHTML = voiceNoteHTML(st);
     var settingHint = document.getElementById('settingHint');
     if (settingHint) {
-      settingHint.textContent = st.askMode === 'voice'
+      settingHint.textContent = st.askMode !== 'text'
         ? '线下语音模式：系统只负责计时、翻牌、猜词与跳过；口头提问和回答不经过系统。'
         : '线上文字模式：回合时间是行动者提问、回答与行动的总时限；倒计时以房主时钟为准，各端自动校准。';
     }
@@ -2980,7 +2980,7 @@
       case 'set-ask-mode':
         e.preventDefault();
         if (!_view || !_view.isHost) return;
-        hostSetWaiting({ askMode: String(el.getAttribute('data-v') || 'text') === 'voice' ? 'voice' : 'text' });
+        hostSetWaiting({ askMode: String(el.getAttribute('data-v') || 'voice') === 'text' ? 'text' : 'voice' });
         return;
       case 'toggle-life':
         e.preventDefault();

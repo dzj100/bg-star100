@@ -284,9 +284,10 @@ async function scnTwoPlayers(browser) {
   // 房主改设置，成员同步
   await c1.page.click('[data-act="set-rounds"][data-v="3"]');
   await c1.page.click('[data-act="set-turn"][data-v="45"]');
+  await c1.page.click('[data-act="set-ask-mode"][data-v="text"]');
   await c1.page.selectOption('#packSelect', 'animals');
   await waitFor(() => c2.page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }),
-    p => p && p.rounds === 3 && p.turnTime === 45 && p.packId === 'animals' && p.lifeMode === false, 'member sees pending settings');
+    p => p && p.rounds === 3 && p.turnTime === 45 && p.packId === 'animals' && p.lifeMode === false && p.askMode === 'text', 'member sees pending settings');
   await waitFor(() => c2.page.evaluate(() => (document.querySelector('.screen.waiting .settings-card') || {}).innerText || ''),
     t => t.includes('3 局') && t.includes('45 秒') && t.includes('动物王国'), 'member waiting screen reflects settings');
 
@@ -472,9 +473,10 @@ async function scnThreeLife(browser) {
   await joinRoom(c[2], code, names[2]);
   await waitFor(() => c[0].page.evaluate(() => { const v = SON.getRoomView(); return v && v.seats ? v.seats.length : 0; }), n => n === 3, 'host sees 3 seats');
 
-  // 开启生命模式
+  // 开启生命模式并切到线上文字
   await c[0].page.click('[data-act="toggle-life"]');
-  await waitFor(() => c[2].page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }), p => p && p.lifeMode === true, 'member sees lifeMode on');
+  await c[0].page.click('[data-act="set-ask-mode"][data-v="text"]');
+  await waitFor(() => c[2].page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }), p => p && p.lifeMode === true && p.askMode === 'text', 'member sees lifeMode on and text mode');
 
   await hostStart(c[0]);
   for (let i = 1; i < 3; i++) await c[i].page.waitForSelector('.screen.playing', { timeout: 30000 });
@@ -616,13 +618,24 @@ async function scnVoiceMode(browser) {
   await joinRoom(c2, code, name2);
   await waitFor(() => c1.page.evaluate(() => { const v = SON.getRoomView(); return v && v.seats ? v.seats.length : 0; }), n => n === 2, 'voice host sees 2 seats');
 
-  // 默认线上文字；成员只读同步
+  // 默认线下语音；成员只读同步
   const initView = await c2.page.evaluate(() => SON.getRoomView());
-  assert(initView && initView.pending && initView.pending.askMode === 'text', '默认 askMode 应为 text: ' + JSON.stringify(initView && initView.pending));
+  assert(initView && initView.pending && initView.pending.askMode === 'voice', '默认 askMode 应为 voice: ' + JSON.stringify(initView && initView.pending));
   const initWait = await c2.page.evaluate(() => document.querySelector('.screen.waiting').innerText);
-  assert(initWait.includes('线上文字'), '默认等待室应显示线上文字: ' + initWait.slice(0, 400));
+  assert(initWait.includes('线下语音'), '默认等待室应显示线下语音: ' + initWait.slice(0, 400));
 
-  // 房主切到线下语音
+  // 房主切成线上文字再切回线下语音
+  await c1.page.click('[data-act="set-ask-mode"][data-v="text"]');
+  await waitFor(
+    () => c2.page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }),
+    p => p && p.askMode === 'text',
+    'member sees askMode text'
+  );
+  await waitFor(
+    () => c2.page.evaluate(() => (document.querySelector('.screen.waiting') || {}).innerText || ''),
+    t => t.includes('线上文字') && t.includes('平台无语音，提问用文字'),
+    'member waiting screen reflects text mode'
+  );
   await c1.page.click('[data-act="set-ask-mode"][data-v="voice"]');
   await waitFor(
     () => c2.page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }),

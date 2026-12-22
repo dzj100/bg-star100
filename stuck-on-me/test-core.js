@@ -129,7 +129,7 @@ test('常量契约', () => {
   eq(SOM.ANSWER_VALUES, ['yes', 'no', 'sorta', 'idk']);
   eq(SOM.ANSWER_LABELS, { yes: '是', no: '不是', sorta: '算吧', idk: '不知道' });
   eq(SOM.LIMITS, { NAME: 12, QUESTION: 40, RACK: 24, SEATS_MIN: 2, SEATS_MAX: 8 });
-  eq(SOM.DEFAULT_SETTINGS, { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' });
+  eq(SOM.DEFAULT_SETTINGS, { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'voice' });
   eq(SOM.SCORE, { HIT: 1, FIRST_BONUS: 1 });
 });
 
@@ -173,7 +173,7 @@ test('问题空/纯空白/null EMPTY', () => {
 section('normalizeSettings');
 
 test('无参/空对象补默认值', () => {
-  const def = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
+  const def = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'voice' };
   eq(SOM.normalizeSettings(), def);
   eq(SOM.normalizeSettings({}), def);
 });
@@ -186,10 +186,10 @@ test('合法值保留', () => {
 
 test('非法值回落到默认', () => {
   eq(SOM.normalizeSettings({ packId: 'nope', rounds: 4, turnTime: 30, lifeMode: false, lifeCount: 0 }),
-    { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' });
+    { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'voice' });
   eq(SOM.normalizeSettings({ rounds: '5', turnTime: '90' }),
-    { packId: 'mixed', rounds: 5, turnTime: 90, lifeMode: false, lifeCount: 3, askMode: 'text' });
-  eq(SOM.normalizeSettings({ askMode: 'offline' }).askMode, 'text');
+    { packId: 'mixed', rounds: 5, turnTime: 90, lifeMode: false, lifeCount: 3, askMode: 'voice' });
+  eq(SOM.normalizeSettings({ askMode: 'offline' }).askMode, 'voice');
 });
 
 test('每个词包 id 都被认可', () => {
@@ -1543,6 +1543,7 @@ section('askMode / 线下语音模式');
 test('isVoiceMode 安全且按 settings.askMode 判定', () => {
   eq(SOM.isVoiceMode(null), false);
   eq(SOM.isVoiceMode({}), false);
+  eq(SOM.isVoiceMode({ settings: {} }), true);
   eq(SOM.isVoiceMode({ settings: { askMode: 'text' } }), false);
   eq(SOM.isVoiceMode({ settings: { askMode: 'voice' } }), true);
 });

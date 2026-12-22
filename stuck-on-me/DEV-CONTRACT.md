@@ -29,7 +29,7 @@
 ```js
 S = {
   schema: 1,
-  settings: { packId:'mixed', rounds:5, turnTime:60, lifeMode:false, lifeCount:3, askMode:'text' },
+  settings: { packId:'mixed', rounds:5, turnTime:60, lifeMode:false, lifeCount:3, askMode:'voice' },
   seatNames: ['阿山','小海','橙子'],          // 开局快照（长度 2..8），离开者仍保留
   cards: { 0:'苹果', 1:'乌龟', 2:'牙刷' },    // 本局额头词（互不相同，共享但 UI 隐藏自己的）
   racks: { 0:['苹果','椅子',...], ... },       // 本局各座位候选牌架，长度 min(24, 词池数)，互不重复且含自己的牌
@@ -71,7 +71,7 @@ S = {
 
 - 座位号 `0..seatNames.length-1`；房主永远 seat 0。
 - 所有 `at` 都是写入者本地 `Date.now()`，只用于同座位新旧比较。
-- `settings.askMode`：`'text'` 线上文字（默认，缺省/非法回退）/ `'voice'` 线下语音。
+- `settings.askMode`：`'voice'` 线下语音（默认，缺省/非法回退）/ `'text'` 线上文字。
 - 线下语音模式下：`turn.step` 仍以 `'ask'` 初始化作为结构兼容，但 hostTick 与 UI 忽略提问/回答阶段；`asks` / `answers` 始终为 `{}`、`qCount` 全 0；行动者直接在 `acts[seat]` 写 `pass` 或 `guess`（无需先提问）；`solved[].questions` / `rows[].questions` 为 0，`awards.fewest = []`。
 - 等待室 `rooms.state`（开局前）：`{ schema:1, pending:{ packId, rounds, turnTime, lifeMode, lifeCount, askMode }, rev, _ts, _pushId }`。
 - 上表标注"host-owned"的字段只能由 host 写；成员只写自己座位的 `asks/answers/acts/ready`。
@@ -85,13 +85,13 @@ SOM.TURN_OPTIONS  = [45,60,90];
 SOM.ANSWER_VALUES = ['yes','no','sorta','idk'];
 SOM.ANSWER_LABELS = { yes:'是', no:'不是', sorta:'算吧', idk:'不知道' };
 SOM.LIMITS = { NAME:12, QUESTION:40, RACK:24, SEATS_MIN:2, SEATS_MAX:8 };
-SOM.DEFAULT_SETTINGS = { packId:'mixed', rounds:5, turnTime:60, lifeMode:false, lifeCount:3, askMode:'text' };
+SOM.DEFAULT_SETTINGS = { packId:'mixed', rounds:5, turnTime:60, lifeMode:false, lifeCount:3, askMode:'voice' };
 SOM.SCORE = { HIT:1, FIRST_BONUS:1 };   // 极简计分：猜中 +1，本局首个猜中额外 +1
 
 SOM.validateName(raw);        // {ok:true,name} | {ok:false,error:'EMPTY'|'TOO_LONG'}；1~12 码点
 SOM.validateQuestion(raw);    // {ok:true,text} | {ok:false,error:'EMPTY'|'TOO_LONG'}；1~40 码点，去首尾空白
-SOM.normalizeSettings(patch); // 校验/补全 settings；非法值回落到默认（packId 需存在于 SOM_WORDS.packs，否则 'mixed'；askMode 仅 'voice' 保留，否则 'text'）
-SOM.isVoiceMode(S);           // boolean：S.settings.askMode === 'voice'；对 null/缺省安全（缺省即 false）
+SOM.normalizeSettings(patch); // 校验/补全 settings；非法值回落到默认（packId 需存在于 SOM_WORDS.packs，否则 'mixed'；askMode 仅 'text' 保留，否则 'voice'）
+SOM.isVoiceMode(S);           // boolean：S.settings.askMode !== 'text'（缺省按默认 voice）；对 null/无 settings 安全（false）
 
 // 词池（读 window.SOM_WORDS；node 测试可自行挂载 window.SOM_WORDS）
 SOM.poolWords(packId);        // string[]：该包去重词条；'mixed' = 合并所有主题包去重；未知包 -> []
@@ -180,7 +180,7 @@ SOM.mergeState(local, remote, {seat, isHost});
 
 `online.js`：从 `../same-word/online.js` 复制改造为 `SON`：
 - `sessionKey` 默认 `stuckonme-online`、`prefsKey: 'stuckonme-prefs'`、`title: '贴我头上'`、`maxPlayers: 8`；
-- `DEFAULT_PENDING = Object.assign({}, SOM.DEFAULT_SETTINGS)`；`_normPending` 用 `SOM.normalizeSettings` 校验 `{packId, rounds, turnTime, lifeMode, lifeCount, askMode}`（6 字段白名单；缺省/非法 askMode 回退 `'text'`）；
+- `DEFAULT_PENDING = Object.assign({}, SOM.DEFAULT_SETTINGS)`；`_normPending` 用 `SOM.normalizeSettings` 校验 `{packId, rounds, turnTime, lifeMode, lifeCount, askMode}`（6 字段白名单；缺省/非法 askMode 回退 `'voice'`）；
 - `_merge` 调用 `SOM.mergeState`；离席调用 `SOM.markDeparted`；等待态合并保留 `pending`（host 值优先）；
 - 轮询 2.5s、重订阅 2s、重试退避、推送串行化、会话恢复、`tryRestore` 行为全部沿用 same-word；
 - `TRACK_ROUND_KEY = 'stuckonme-track'`、本地键 `stuckonme-pending` 等改为 `stuckonme-` 前缀（检查 same-word 里所有 `sameword` 字面量并替换）；

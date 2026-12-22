@@ -9,7 +9,7 @@
   var ANSWER_VALUES = ['yes', 'no', 'sorta', 'idk'];
   var ANSWER_LABELS = { yes: '是', no: '不是', sorta: '算吧', idk: '不知道' };
   var LIMITS = { NAME: 12, QUESTION: 40, RACK: 24, SEATS_MIN: 2, SEATS_MAX: 8 };
-  var DEFAULT_SETTINGS = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
+  var DEFAULT_SETTINGS = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'voice' };
   var SCORE = { HIT: 1, FIRST_BONUS: 1 };
 
   var HOST_FIELDS = ['schema', 'settings', 'seatNames', 'cards', 'racks', 'phase', 'gameNo', 'round',
@@ -86,12 +86,13 @@
     var lc = Number(patch.lifeCount);
     out.lifeCount = (isFinite(lc) && Math.floor(lc) === lc && lc >= 1 && lc <= 10)
       ? lc : DEFAULT_SETTINGS.lifeCount;
-    out.askMode = patch.askMode === 'voice' ? 'voice' : 'text';
+    out.askMode = (patch.askMode === 'text' || patch.askMode === 'voice')
+      ? patch.askMode : DEFAULT_SETTINGS.askMode;
     return out;
   }
 
   function isVoiceMode(S) {
-    return !!(S && S.settings && S.settings.askMode === 'voice');
+    return !!(S && S.settings && S.settings.askMode !== 'text');
   }
 
   /* ---------- 词池 ---------- */

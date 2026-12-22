@@ -13,7 +13,7 @@
   'use strict';
 
   const PENDING_KEYS = ['packId', 'rounds', 'turnTime', 'lifeMode', 'lifeCount', 'askMode'];
-  const FALLBACK_PENDING = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' };
+  const FALLBACK_PENDING = { packId: 'mixed', rounds: 5, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'voice' };
   const TRACK_ROUND_KEY = 'stuckonme-track';
 
   const _cfg = {
@@ -77,7 +77,7 @@
       turnTime: src.turnTime || 60,
       lifeMode: !!src.lifeMode,
       lifeCount: src.lifeCount || 3,
-      askMode: src.askMode === 'voice' ? 'voice' : 'text',
+      askMode: src.askMode === 'text' ? 'text' : 'voice',
     };
   }
 
@@ -95,7 +95,7 @@
             turnTime: r.turnTime != null ? r.turnTime : d.turnTime,
             lifeMode: r.lifeMode != null ? !!r.lifeMode : d.lifeMode,
             lifeCount: r.lifeCount != null ? r.lifeCount : d.lifeCount,
-            askMode: r.askMode === 'voice' ? 'voice' : 'text',
+            askMode: r.askMode === 'text' ? 'text' : 'voice',
           };
         }
       } catch (e) { console.warn('[SON] SOM.normalizeSettings failed:', e); }
@@ -109,7 +109,7 @@
       turnTime: p.turnTime !== undefined ? p.turnTime : d.turnTime,
       lifeMode: p.lifeMode !== undefined ? !!p.lifeMode : d.lifeMode,
       lifeCount: p.lifeCount !== undefined ? p.lifeCount : d.lifeCount,
-      askMode: p.askMode === 'voice' ? 'voice' : 'text',
+      askMode: p.askMode === 'text' ? 'text' : 'voice',
     };
   }
 
@@ -139,7 +139,7 @@
       pending: {
         packId: p.packId, rounds: p.rounds, turnTime: p.turnTime,
         lifeMode: !!p.lifeMode, lifeCount: p.lifeCount,
-        askMode: p.askMode === 'voice' ? 'voice' : 'text',
+        askMode: p.askMode === 'text' ? 'text' : 'voice',
       },
     }, rev, { waiting: true, seat: seat });
   }
