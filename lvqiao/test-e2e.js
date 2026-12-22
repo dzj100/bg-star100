@@ -269,6 +269,17 @@ async function scenarioB(browser) {
       const chip = document.querySelector('#waitChips');
       return chip && /不限时/.test(chip.innerText);
     }, null, { timeout: 15000 });
+    // 显式切回线上文字，供本场景完整验证文字叙事流程
+    await host.page.click('.screen.waiting [data-act="set-narrate-mode"][data-v="text"]');
+    await waitFor(() => g1.page.evaluate(() => {
+      const v = LQN.getRoomView && LQN.getRoomView();
+      return v && v.pending ? v.pending.narrateMode : '';
+    }), v => v === 'text', 'guest1 pending narrateMode=text', 30000);
+    await host.page.waitForFunction(() => {
+      const chip = document.getElementById('waitChips');
+      const btn = document.querySelector('[data-act="set-narrate-mode"][data-v="text"]');
+      return chip && /叙事：线上文字/.test(chip.innerText) && btn && btn.getAttribute('aria-pressed') === 'true';
+    }, null, { timeout: 15000 });
 
     await joinRoom(g2, code, '乙' + suffix);
     g2.seat = await g2.page.evaluate(() => LQN.getSeat());
@@ -294,6 +305,7 @@ async function scenarioB(browser) {
     assert(sStart.ruleset === 'modern', '开局规则不是 modern: ' + sStart.ruleset);
     assert(sStart.settings && sStart.settings.ruleset === 'modern', 'settings.ruleset 不是 modern');
     assert(sStart.settings.turnSeconds === 0, 'settings.turnSeconds 应为 0');
+    assert(sStart.settings.narrateMode === 'text', '本场景应显式使用线上文字: ' + JSON.stringify(sStart.settings));
     assert(Array.isArray(sStart.seatNames) && sStart.seatNames.length === 3, '开局座位数异常');
     assert(sStart.rounds === 3, '3 人局总轮数应为 3，实际 ' + sStart.rounds);
     assert(sStart.gameNo === 1, '首局 gameNo 应为 1');
@@ -540,14 +552,14 @@ async function scenarioC(browser) {
       return v && v.seats && v.seats.length === 2;
     }, null, { timeout: 30000 });
 
-    // 默认线上文字
-    assert((await host.page.getAttribute('[data-act="set-narrate-mode"][data-v="text"]', 'aria-pressed')) === 'true', '默认叙事模式应为线上文字');
-    assert((await host.page.getAttribute('[data-act="set-narrate-mode"][data-v="voice"]', 'aria-pressed')) === 'false', '默认线下语音按钮不应选中');
-    await host.page.waitForFunction(() => /叙事：线上文字/.test(document.getElementById('waitChips').innerText), null, { timeout: 15000 });
+    // 默认线下语音
+    assert((await host.page.getAttribute('[data-act="set-narrate-mode"][data-v="voice"]', 'aria-pressed')) === 'true', '默认叙事模式应为线下语音');
+    assert((await host.page.getAttribute('[data-act="set-narrate-mode"][data-v="text"]', 'aria-pressed')) === 'false', '默认线上文字按钮不应选中');
+    await host.page.waitForFunction(() => /叙事：线下语音/.test(document.getElementById('waitChips').innerText), null, { timeout: 15000 });
     assert((await g1.page.locator('[data-act="set-narrate-mode"]').count()) === 0, '成员不应看到叙事模式切换按钮');
     const g1Default = await g1.page.textContent('.screen.waiting');
-    assert(/叙事模式/.test(g1Default) && /线上文字/.test(g1Default), '成员等待室未展示线上文字叙事模式');
-    assert(/线上文字模式/.test(await g1.page.textContent('#voiceNote')), '成员等待室未展示线上文字说明');
+    assert(/叙事模式/.test(g1Default) && /线下语音/.test(g1Default), '成员等待室未展示线下语音叙事模式');
+    assert(/线下语音模式/.test(await g1.page.textContent('#voiceNote')), '成员等待室未展示线下语音说明');
 
     // 成员加入 / 退出只局部更新座位，不整页替换
     const gx = await boot(browser, 'C-temp');
@@ -600,13 +612,27 @@ async function scenarioC(browser) {
         && note && /线下语音模式/.test(note.innerText);
     }, null, { timeout: 15000 });
 
-    // 切回线上文字再切回线下语音
+    // 切到线上文字并同步成员，再切回线下语音
     await host.page.click('[data-act="set-narrate-mode"][data-v="text"]');
     await waitFor(() => g1.page.evaluate(() => {
       const v = LQN.getRoomView && LQN.getRoomView();
       return v && v.pending ? v.pending.narrateMode : '';
     }), v => v === 'text', 'guest1 pending narrateMode=text', 30000);
-    await g1.page.waitForFunction(() => /叙事：线上文字/.test(document.getElementById('waitChips').innerText), null, { timeout: 15000 });
+    await host.page.waitForFunction(() => {
+      const chip = document.getElementById('waitChips');
+      const btn = document.querySelector('[data-act="set-narrate-mode"][data-v="text"]');
+      return chip && /叙事：线上文字/.test(chip.innerText) && btn && btn.getAttribute('aria-pressed') === 'true';
+    }, null, { timeout: 15000 });
+    assert(/线上文字：玩家在叙事阶段用输入框续写故事/.test(await host.page.textContent('#narrateModeNote')), '房主线上文字说明异常');
+    assert(/线上文字模式/.test(await host.page.textContent('#voiceNote')), '房主线上文字底部说明异常');
+    await g1.page.waitForFunction(() => {
+      const chip = document.getElementById('waitChips');
+      const box = document.getElementById('waitingSettings');
+      const note = document.getElementById('voiceNote');
+      return chip && /叙事：线上文字/.test(chip.innerText)
+        && box && /叙事模式/.test(box.innerText) && /线上文字/.test(box.innerText)
+        && note && /线上文字模式/.test(note.innerText);
+    }, null, { timeout: 15000 });
     await host.page.click('[data-act="set-narrate-mode"][data-v="voice"]');
     await waitFor(() => g1.page.evaluate(() => {
       const v = LQN.getRoomView && LQN.getRoomView();

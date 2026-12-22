@@ -13,7 +13,7 @@
   'use strict';
 
   const PENDING_KEYS = ['turnSeconds', 'narrateMode'];
-  const FALLBACK_PENDING = { ruleset: 'modern', turnSeconds: 0, narrateMode: 'text' };
+  const FALLBACK_PENDING = { ruleset: 'modern', turnSeconds: 0, narrateMode: 'voice' };
   const TRACK_ROUND_KEY = 'lvqiao-track';
 
   const _cfg = {
@@ -74,7 +74,7 @@
     return {
       ruleset: 'modern',
       turnSeconds: src.turnSeconds != null ? Number(src.turnSeconds) : 0,
-      narrateMode: src.narrateMode === 'voice' ? 'voice' : 'text',
+      narrateMode: src.narrateMode === 'text' ? 'text' : 'voice',
     };
   }
 
@@ -89,7 +89,7 @@
           return {
             ruleset: 'modern',
             turnSeconds: r.turnSeconds != null ? Number(r.turnSeconds) : d.turnSeconds,
-            narrateMode: r.narrateMode === 'voice' ? 'voice' : 'text',
+            narrateMode: r.narrateMode === 'text' ? 'text' : 'voice',
           };
         }
       } catch (e) { console.warn('[LQN] LQG.normalizeSettings failed:', e); }
@@ -99,7 +99,7 @@
     return {
       ruleset: 'modern',
       turnSeconds: p.turnSeconds !== undefined ? Number(p.turnSeconds) : d.turnSeconds,
-      narrateMode: p.narrateMode === 'voice' ? 'voice' : 'text',
+      narrateMode: p.narrateMode === 'text' ? 'text' : 'voice',
     };
   }
 
@@ -128,7 +128,7 @@
       schema: 1,
       pending: {
         ruleset: 'modern', turnSeconds: p.turnSeconds,
-        narrateMode: p.narrateMode === 'voice' ? 'voice' : 'text',
+        narrateMode: p.narrateMode === 'text' ? 'text' : 'voice',
       },
     }, rev, { waiting: true, seat: seat });
   }

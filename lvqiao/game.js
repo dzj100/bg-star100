@@ -9,7 +9,7 @@
 
   var LIMITS = { NAME: 12, STORY: 240, GUESS: 40, SEATS_MIN: 3, SEATS_MAX: 6, HAND: 6 };
   var TURN_OPTIONS = [0, 15, 30, 60];
-  var DEFAULT_SETTINGS = { ruleset: 'modern', turnSeconds: 0, narrateMode: 'text' };
+  var DEFAULT_SETTINGS = { ruleset: 'modern', turnSeconds: 0, narrateMode: 'voice' };
 
   var RULESETS = {
     modern: {
@@ -149,12 +149,13 @@
     return {
       ruleset: 'modern',
       turnSeconds: ts,
-      narrateMode: patch.narrateMode === 'voice' ? 'voice' : 'text'
+      narrateMode: (patch.narrateMode === 'text' || patch.narrateMode === 'voice')
+        ? patch.narrateMode : DEFAULT_SETTINGS.narrateMode
     };
   }
 
   function isVoiceNarrate(S) {
-    return !!(S && S.settings && S.settings.narrateMode === 'voice');
+    return !!(S && S.settings && S.settings.narrateMode !== 'text');
   }
 
   function validateNarrateStory(S, raw) {

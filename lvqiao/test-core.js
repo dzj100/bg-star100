@@ -34,7 +34,7 @@ function mk(opts) {
   const now = opts.now || 1000000;
   const seed = opts.seed || 42;
   const S = G.createState({
-    settings: opts.settings || { turnSeconds: 0 },
+    settings: Object.assign({ turnSeconds: 0, narrateMode: 'text' }, opts.settings || {}),
     seatNames: opts.seatNames || ['甲', '乙', '丙'],
     departed: opts.departed,
     now: now,
@@ -90,14 +90,16 @@ test('昵称 / 故事 / 猜测 / 设置校验（仅新版、无候选词设置�
   assert.strictEqual(G.validateGuess('a'.repeat(41)).ok, false);
   assert.strictEqual(G.validateGuess(' 披萨 ').text, '披萨');
   assert.deepStrictEqual(G.normalizeSettings({ ruleset: 'classic', turnSeconds: 99, guessPool: true }),
-    { ruleset: 'modern', turnSeconds: 0, narrateMode: 'text' });
+    { ruleset: 'modern', turnSeconds: 0, narrateMode: 'voice' });
   assert.deepStrictEqual(G.normalizeSettings({ ruleset: 'first', turnSeconds: 30, guessPool: false }),
-    { ruleset: 'modern', turnSeconds: 30, narrateMode: 'text' });
+    { ruleset: 'modern', turnSeconds: 30, narrateMode: 'voice' });
   assert.deepStrictEqual(G.normalizeSettings({ turnSeconds: 15, narrateMode: 'voice' }),
     { ruleset: 'modern', turnSeconds: 15, narrateMode: 'voice' });
+  assert.deepStrictEqual(G.normalizeSettings({ turnSeconds: 15, narrateMode: 'text' }),
+    { ruleset: 'modern', turnSeconds: 15, narrateMode: 'text' });
   assert.deepStrictEqual(G.normalizeSettings({ narrateMode: 'weird' }),
-    { ruleset: 'modern', turnSeconds: 0, narrateMode: 'text' });
-  assert.deepStrictEqual(G.DEFAULT_SETTINGS, { ruleset: 'modern', turnSeconds: 0, narrateMode: 'text' });
+    { ruleset: 'modern', turnSeconds: 0, narrateMode: 'voice' });
+  assert.deepStrictEqual(G.DEFAULT_SETTINGS, { ruleset: 'modern', turnSeconds: 0, narrateMode: 'voice' });
   assert.deepStrictEqual(G.RULESET_ORDER, ['modern']);
   assert.deepStrictEqual(Object.keys(G.RULESETS), ['modern']);
   assert.strictEqual(G.tellStory, undefined);
@@ -110,6 +112,8 @@ test('3 人新版开局：手牌 6 张、叙事顺序 9 步、无经典残留字
   assert.strictEqual(S.ruleset, 'modern');
   assert.strictEqual(S.rulesetName, '新版');
   assert.deepStrictEqual(S.settings, { ruleset: 'modern', turnSeconds: 0, narrateMode: 'text' });
+  const defS = G.createState({ seatNames: ['甲', '乙', '丙'], now: 1000000, rng: rngFactory(4) });
+  assert.deepStrictEqual(defS.settings, { ruleset: 'modern', turnSeconds: 0, narrateMode: 'voice' });
   assert.strictEqual(S.round, 1);
   assert.strictEqual(S.rounds, 3);
   assert.strictEqual(S.phaseName, 'narrate');

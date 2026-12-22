@@ -116,27 +116,27 @@
     return {
       ruleset: 'modern',
       turnSeconds: Number(p.turnSeconds) || 0,
-      narrateMode: p.narrateMode === 'voice' ? 'voice' : 'text'
+      narrateMode: p.narrateMode === 'text' ? 'text' : 'voice'
     };
   }
   function isVoiceNarrate() {
     var g = G();
     if (g && typeof g.isVoiceNarrate === 'function') return g.isVoiceNarrate(S);
-    return !!(S && S.settings && S.settings.narrateMode === 'voice');
+    return !!(S && S.settings && S.settings.narrateMode !== 'text');
   }
   function narrateModeLabel(st) {
-    return st && st.narrateMode === 'voice' ? '线下语音' : '线上文字';
+    return st && st.narrateMode === 'text' ? '线上文字' : '线下语音';
   }
   function narrateModeNoteHTML(st) {
-    var text = st && st.narrateMode === 'voice'
-      ? '线下语音：玩家面对面或用语音描述故事，只需选牌打出；系统不记录故事文字，回忆阶段仍需手动输入猜词。'
-      : '线上文字：玩家在叙事阶段用输入框续写故事，系统记录故事文字；回忆阶段手动输入猜词。';
+    var text = st && st.narrateMode === 'text'
+      ? '线上文字：玩家在叙事阶段用输入框续写故事，系统记录故事文字；回忆阶段手动输入猜词。'
+      : '线下语音：玩家面对面或用语音描述故事，只需选牌打出；系统不记录故事文字，回忆阶段仍需手动输入猜词。';
     return icoI('question', 15) + '<span>' + esc(text) + '</span>';
   }
   function voiceNoteHTML(st) {
-    var text = st && st.narrateMode === 'voice'
-      ? '线下语音模式：叙事阶段请面对面或用语音描述故事，只需选牌打出；回忆猜词仍在输入框手动输入。'
-      : '线上文字模式：叙事阶段用输入框续写故事，回忆猜词也在输入框手动输入。';
+    var text = st && st.narrateMode === 'text'
+      ? '线上文字模式：叙事阶段用输入框续写故事，回忆猜词也在输入框手动输入。'
+      : '线下语音模式：叙事阶段请面对面或用语音描述故事，只需选牌打出；回忆猜词仍在输入框手动输入。';
     return ico('question') + '<span>' + esc(text) + '</span>';
   }
   function storyLineText(l) {
@@ -394,7 +394,7 @@
         '<div class="rule-section"><h3>' + ico('refresh') + '新版规则（叙事 + 回忆，3~6 人）</h3><ul>' +
           '<li>没有阻挡牌、没有扣牌。每人 6 张手牌；总轮数等于开局在座人数。</li>' +
           '<li><b>叙事阶段：</b>本轮首位玩家开始顺时针循环，每人每次打出 1 张手牌并续写 1~2 句。3 人时每人出 3 张，4~5 人时每人出 2 张，6 人时每人出 1 张。故事完成后大家补满 6 张手牌，首位玩家顺时针移交。</li>' +
-          '<li><b>叙事模式：</b>房主可在等候室选择<b>线上文字</b>或<b>线下语音</b>。线上文字用输入框续写故事；线下语音由玩家面对面或用语音口头描述故事，只需选牌打出，系统不记录故事文字。</li>' +
+          '<li><b>叙事模式：</b>房主可在等候室选择<b>线下语音</b>（默认）或<b>线上文字</b>。线上文字用输入框续写故事；线下语音由玩家面对面或用语音口头描述故事，只需选牌打出，系统不记录故事文字。</li>' +
           '<li><b>回忆阶段：</b>所有故事写完后依次宣读。每个故事的词卡洗混，从该故事首位玩家开始顺时针一人一张发完（3 人各 3 张 / 4~5 人各 2 张 / 6 人各 1 张）；然后从首位玩家开始顺时针轮流说出该故事里且不在自己手里的词。</li>' +
           '<li>猜中得牌 1 张；猜错或跳过不扣牌，只算一次失手。连续一整圈无人猜中则结束这个故事，未猜出的牌弃掉；若剩余未猜出的牌全在轮到者手里，则直接归他。</li>' +
           '<li>所有故事回忆完后，牌最多者获胜，同分共同获胜。</li>' +
@@ -768,8 +768,8 @@
       '<div class="section-title">对局设置 <span class="st-count">房主</span></div>' +
       '<div class="setting-row"><span class="setting-label">' + ico('star') + '规则版本</span><span class="setting-value">新版</span></div>' +
       '<div class="setting-col"><div class="setting-label">' + ico('question') + '叙事模式</div><div class="settings-chips">' +
-        '<button class="chip-opt" type="button" data-act="set-narrate-mode" data-v="text" aria-pressed="' + (st.narrateMode !== 'voice' ? 'true' : 'false') + '">线上文字</button>' +
-        '<button class="chip-opt" type="button" data-act="set-narrate-mode" data-v="voice" aria-pressed="' + (st.narrateMode === 'voice' ? 'true' : 'false') + '">线下语音</button>' +
+        '<button class="chip-opt" type="button" data-act="set-narrate-mode" data-v="text" aria-pressed="' + (st.narrateMode === 'text' ? 'true' : 'false') + '">线上文字</button>' +
+        '<button class="chip-opt" type="button" data-act="set-narrate-mode" data-v="voice" aria-pressed="' + (st.narrateMode !== 'text' ? 'true' : 'false') + '">线下语音</button>' +
       '</div></div>' +
       '<div class="life-note" id="narrateModeNote">' + narrateModeNoteHTML(st) + '</div>' +
       '<div class="setting-col"><div class="setting-label">' + ico('clock') + '行动时限</div><div class="settings-chips">' + turnBtns + '</div></div>' +
@@ -881,7 +881,7 @@
       el.setAttribute('aria-pressed', Number(el.dataset.v) === st.turnSeconds ? 'true' : 'false');
     });
     $all('[data-act="set-narrate-mode"]', appEl).forEach(function (el) {
-      el.setAttribute('aria-pressed', (el.dataset.v === 'voice' ? 'voice' : 'text') === (st.narrateMode === 'voice' ? 'voice' : 'text') ? 'true' : 'false');
+      el.setAttribute('aria-pressed', (el.dataset.v === 'voice') === (st.narrateMode !== 'text') ? 'true' : 'false');
     });
     var narrateNote = document.getElementById('narrateModeNote');
     if (narrateNote) narrateNote.innerHTML = narrateModeNoteHTML(st);
@@ -1951,7 +1951,7 @@
       case 'set-narrate-mode':
         e.preventDefault();
         if (!_view || !_view.isHost) return;
-        hostSetWaiting({ narrateMode: String(el.getAttribute('data-v') || 'text') === 'voice' ? 'voice' : 'text' });
+        hostSetWaiting({ narrateMode: String(el.getAttribute('data-v') || 'voice') === 'text' ? 'text' : 'voice' });
         return;
       case 'start-game':
         e.preventDefault();

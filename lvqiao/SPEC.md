@@ -21,8 +21,8 @@
 - 每位玩家一个独立座位，昵称 1~12 个 Unicode 码点，允许重名，以座位颜色和序号区分；座位数 3~6。
 - 官方图卡 158 张（中德对照 `cards.js`），每张卡唯一；不复制原作美术素材，界面用纯文字词卡与内联 SVG。
 - 数字版没有站内语音/聊天，提供两种**叙事模式**（等候室由房主切换）：
-  - **线上文字**（默认）：叙事阶段用输入框续写故事，系统记录故事文字；
-  - **线下语音**：玩家面对面或用外部语音口头描述故事，只需选牌打出，系统不记录故事文字（空文本），属于朋友间信任模式。
+  - **线下语音（默认）**：玩家面对面或用外部语音口头描述故事，只需选牌打出，系统不记录故事文字（空文本），属于朋友间信任模式；
+  - **线上文字**：叙事阶段用输入框续写故事，系统记录故事文字。
 - 回忆阶段在两种叙事模式下都统一为**手动输入词名**，不再提供点选候选词。
 - 可选「行动时限」：不限时（默认）/ 15 / 30 / 60 秒，超时按各阶段规则自动处理。
 
@@ -136,7 +136,7 @@ net.js?v=20261221a → online.js?v=20261221a`。
 | 字段 | 说明 |
 | --- | --- |
 | `schema` | 状态版本，当前 1 |
-| `ruleset` / `rulesetName` / `settings` | 固定 `modern` / `新版`；设置 `{ruleset:'modern', turnSeconds, narrateMode}`（`narrateMode` 为 `text` / `voice`，不再包含 `guessPool`） |
+| `ruleset` / `rulesetName` / `settings` | 固定 `modern` / `新版`；设置 `{ruleset:'modern', turnSeconds, narrateMode}`（`narrateMode` 为 `text` / `voice`，默认 `voice`，不再包含 `guessPool`） |
 | `seatNames` / `departed` | 昵称数组与离席座位 |
 | `gameNo` | 对局序号（重开 +1） |
 | `phase` / `result` | `playing` / `finished`；`done` / `giveup` |
@@ -199,7 +199,7 @@ net.js?v=20261221a → online.js?v=20261221a`。
   - `checkOwnMismatch`：成员比较本地 `acts[seat]` 的 `at`，自己动作被远端旧快照抹掉时补推。
   - `onSeatLeft`：房主在非等候室调用 `LQG.markDeparted` 并 `sync.pushState`；成员仅提示；等待室只刷新座位。
   - `onPushApplied`：房主首次进入新对局时记录 `lvqiao-track` 并调用 `BG.onlineStart(players)`；`onBeforeLeave` 在房主对局中离开时 `BG.onlineEnd('left')`。
-  - 会话恢复 `localStorage['lvqiao-online']`（`tryRestore`）；等待室设置 `PENDING_KEYS = ['turnSeconds', 'narrateMode']`，`getPending` / `normalizePending` / `makeWaitingState` 仅输出 `{ruleset:'modern', turnSeconds, narrateMode}`（旧房间缺省补 `narrateMode:'text'`），兼容读取旧 `state.pending` / `state.settings`；`_viewSig` 包含 `narrateMode`，确保切换实时渲染到成员端。
+  - 会话恢复 `localStorage['lvqiao-online']`（`tryRestore`）；等待室设置 `PENDING_KEYS = ['turnSeconds', 'narrateMode']`，`getPending` / `normalizePending` / `makeWaitingState` 仅输出 `{ruleset:'modern', turnSeconds, narrateMode}`（旧房间缺省补 `narrateMode:'voice'`），兼容读取旧 `state.pending` / `state.settings`；`_viewSig` 包含 `narrateMode`，确保切换实时渲染到成员端。
   - `getRoomView` 输出 `{code, seat, isHost, status, hostName, seats, pending, canStart}`；`canStart` 要求房主、等待室、在座 3~6 人。
   - 房主离开由共享 `sync.leave()` 写 `finished` + `state.closed='host-left'`，失败自动退回移除 seat0 的兜底路径；成员走 `leaveRoom`；均清理本地会话/埋点并触发 `onClosed('left')`。
 
@@ -293,6 +293,6 @@ node lvqiao/test-e2e.js
 - **统一手动输入**：点选候选词、`seen` 候选池与 `guessPool` 设置已移除，备份见 §2.2；因此回忆难度更贴近实体游戏。
 - **人数范围 3~6**：引擎、渲染、联机层（`net.js` / `online.js` / `index.html`）、根目录入口与房间配置全部同步为 3~6，满 6 席锁定。
 - **人数不足**：开局/重开要求至少 3 个在座；对局中只剩 1 人在座时提前结束为 `giveup`。2 人仍可继续直到结束。
-- **叙事模式**：线下语音模式只改变叙事阶段的输入方式与校验（隐藏输入框、允许空文本），不改变故事推进、补牌、回忆猜词与计分；由于系统无法采集或校验口头故事，线下语音完全依赖玩家自觉，默认仍为线上文字。
+- **叙事模式**：线下语音模式只改变叙事阶段的输入方式与校验（隐藏输入框、允许空文本），不改变故事推进、补牌、回忆猜词与计分；由于系统无法采集或校验口头故事，线下语音完全依赖玩家自觉，默认即为线下语音，仍可显式切换为线上文字。
 - **信任模式**：完整状态经房间广播，理论上可被技术玩家查看隐藏信息；本站沿用平台既有信任模式，不额外部署权威服务端。
 - **操作时长**：故事最多 240 字、猜词 40 字，均按 Unicode 码点计数。
