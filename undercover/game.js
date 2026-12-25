@@ -11,6 +11,7 @@
   const ROUND_OPTIONS = [3, 5, 7];
   const TURN_OPTIONS = [0, 30, 45, 60, 90];
   const CLUE_MAX_LEN = 40;
+  const BLANK_ROLL_CHANCE = 1 / 3;
   const DEFAULT_CFG = { rounds: 5, blank: false, turnSeconds: 0, category: 'all' };
 
   const ROLE = { CIVILIAN: 'civilian', UNDERCOVER: 'undercover', BLANK: 'blank' };
@@ -85,7 +86,18 @@
     const under = n >= 7 ? 2 : 1;
     const blankCount = blank && n >= 6 ? 1 : 0;
     const civ = Math.max(0, n - under - blankCount);
-    return { civ: civ, under: under, blank: blankCount };
+    return { civ: civ, under: under, blank: blankCount, hiddenBlank: !!(blank && n < 6) };
+  }
+
+  function rollAllocation(n, blank, rng) {
+    const alloc = allocationFor(n, blank);
+    if (alloc.hiddenBlank) {
+      const r = rng || Math.random;
+      if (r() < BLANK_ROLL_CHANCE) {
+        return { civ: alloc.civ, under: 0, blank: 1, hiddenBlank: true };
+      }
+    }
+    return alloc;
   }
 
   function shuffle(arr, rng) {
@@ -197,7 +209,7 @@
   function startRoundInternal(state, active, lib, now, rng) {
     const r = rng || Math.random;
     const n = state.players.length;
-    const alloc = allocationFor(n, state.cfg.blank);
+    const alloc = rollAllocation(n, state.cfg.blank, r);
     const pair = pickPair(lib, state.cfg.category, state.usedPairs, r);
     if (!pair) return { ok: false, error: '词库为空，无法开局' };
     const flip = r() < 0.5;
@@ -234,7 +246,9 @@
     state.turnDeadline = null;
     state.phase = 'deal';
     state.roundStartedAt = now || 0;
-    log(state, '第 ' + state.round + ' 局开始：' + alloc.civ + ' 平民 · ' + alloc.under + ' 卧底' + (alloc.blank ? ' · 1 白板' : ''), now, 'start');
+    const shownUnder = alloc.hiddenBlank ? 1 : alloc.under;
+    const shownBlank = alloc.hiddenBlank ? 0 : alloc.blank;
+    log(state, '第 ' + state.round + ' 局开始：' + alloc.civ + ' 平民 · ' + shownUnder + ' 卧底' + (shownBlank ? ' · ' + shownBlank + ' 白板' : ''), now, 'start');
     return { ok: true };
   }
 
@@ -766,6 +780,7 @@
     normalizeConfig: normalizeConfig,
     newState: newState,
     allocationFor: allocationFor,
+    rollAllocation: rollAllocation,
     startMatch: startMatch,
     startNextRound: startNextRound,
     allReady: allReady,

@@ -738,6 +738,7 @@ button.tp-person:focus-visible { outline: 2px solid var(--accent); outline-offse
 .modal-body .muted { margin-top: 6px; }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 .modal-actions .btn { min-width: 92px; }
+.modal-actions .btn-block { flex: 1 1 100%; min-width: 0; }
 .rules-table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 0.78rem; }
 .rules-table th, .rules-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; }
 .rules-table th { color: var(--muted); font-weight: 700; }

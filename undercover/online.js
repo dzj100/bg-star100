@@ -781,8 +781,12 @@
       allocHtml = '当前 <b>' + n + '</b> / ' + MAX_PLAYERS + ' 人 · 4~6 人配置 <b>1 卧底</b>，7 人起 <b>2 卧底</b>';
     } else {
       var a = UCGame.allocationFor(n, cfg.blank);
-      var extra = (cfg.blank && n < 6) ? ' · <span class="mini-note">白板需 6 人起生效，当前未加入</span>' : '';
-      allocHtml = '当前 <b>' + n + '</b> 人身份：<b>平民 ' + a.civ + '</b> · <b>卧底 ' + a.under + '</b>' + (a.blank ? ' · <b>白板 ' + a.blank + '</b>' : '') + extra;
+      if (a.hiddenBlank) {
+        allocHtml = '当前 <b>' + n + '</b> 人身份：<b>平民 ' + a.civ + '</b> · <b>卧底 ' + a.under + '</b>' +
+          ' · <span class="mini-note">每局 1/3 概率卧底为白板，是否有词不公开</span>';
+      } else {
+        allocHtml = '当前 <b>' + n + '</b> 人身份：<b>平民 ' + a.civ + '</b> · <b>卧底 ' + a.under + '</b>' + (a.blank ? ' · <b>白板 ' + a.blank + '</b>' : '');
+      }
     }
     setRoomHTML('alloc', $('#allocPreview'), allocHtml);
 
@@ -834,7 +838,7 @@
       '<div class="cfg-row"><div class="cfg-label"><span>局数</span><small>打满后按总分排名</small></div>' +
         chips('rounds', UCGame.ROUND_OPTIONS.map(function (r) { return [r, r + ' 局']; }), cfg.rounds) +
       '</div>' +
-      '<div class="cfg-row"><div class="cfg-label"><span>白板</span><small>6 人起可选，固定 1 名</small></div>' +
+      '<div class="cfg-row"><div class="cfg-label"><span>白板</span><small>4~5 人概率替代卧底，6 人起固定 1 名</small></div>' +
         chips('blank', [[1, '有白板'], [0, '无白板']], cfg.blank ? 1 : 0) +
       '</div>' +
       '<div class="cfg-row"><div class="cfg-label"><span>行动时限</span><small>每次描述 / 投票的倒计时</small></div>' +
@@ -843,7 +847,7 @@
       '<div class="cfg-row"><div class="cfg-label"><span>词库主题</span><small>共 ' + (lib.pairs || []).length + ' 对词</small></div>' +
         '<select id="selCategory" class="cfg-select"' + dis + '>' + catOptions + '</select>' +
       '</div>' +
-      '<p class="cfg-note">每局随机词对且不会重复；平民与卧底随机拿其中一边。4~6 人 1 卧底，7~10 人 2 卧底。</p>';
+      '<p class="cfg-note">每局随机词对且不会重复；平民与卧底随机拿其中一边。4~6 人 1 卧底，7~10 人 2 卧底；4~5 人开启白板时，卧底位每局有 1/3 概率变为白板（67% 概率为带词卧底），是否有词不公开。</p>';
   }
 
   /* ---------------- 对局渲染 ---------------- */
@@ -2201,7 +2205,7 @@
 
   function showRules() {
     openModal('游戏规则', rulesHTML(), [
-      { label: '关闭', kind: 'btn-secondary', onClick: closeModal }
+      { label: '关闭', kind: 'btn-primary btn-block', onClick: closeModal }
     ], { onDismiss: closeModal });
   }
 
@@ -2210,14 +2214,15 @@
     for (var n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
       var a = UCGame.allocationFor(n, false);
       var b = UCGame.allocationFor(n, true);
-      rows += '<tr><td>' + n + ' 人</td><td>' + a.civ + ' / ' + a.under + '</td><td>' +
-        (b.blank ? (b.civ + ' / ' + b.under + ' / ' + b.blank) : '—') + '</td></tr>';
+      var bText = b.hiddenBlank ? (b.civ + ' / ' + b.under + '*') : (b.blank ? (b.civ + ' / ' + b.under + ' / ' + b.blank) : '—');
+      rows += '<tr><td>' + n + ' 人</td><td>' + a.civ + ' / ' + a.under + '</td><td>' + bText + '</td></tr>';
     }
     return '' +
       '<h3>身份配置</h3>' +
       '<table class="rules-table"><thead><tr><th>人数</th><th>无白板<br>平民 / 卧底</th><th>有白板<br>平民 / 卧底 / 白板</th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table>' +
-      '<p>平民拿到同一个词，卧底拿到相近但不同的词，白板没有词。白板需 6 人起才会加入，且固定 1 名。</p>' +
+      '<p class="mini-note">* 4~5 人开启白板时，唯一的卧底位置每局有 1/3 概率变为白板（无词）、2/3 概率为带词卧底，该结果不对外公布；6 人起固定加入 1 名白板。</p>' +
+      '<p>平民拿到同一个词，卧底拿到相近但不同的词，白板没有词。6 人起白板固定 1 名。</p>' +
       '<p>非白板玩家在局中<b>不会被告知</b>自己是平民还是卧底，只能看到自己的词，卧底之间也互不知道身份；白板知道自己没有词。玩家被投票淘汰时立即公开其身份；全部身份与词在每局结束时公开。</p>' +
       '<h3>每局流程</h3>' +
       '<ol>' +
