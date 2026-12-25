@@ -230,10 +230,37 @@
     return true;
   }
 
+  function _txOfState(st) {
+    const G = window.SOM;
+    if (G && typeof G.txOf === 'function') {
+      try { return G.txOf(st); } catch (e) { /* ignore */ }
+    }
+    if (!st || typeof st !== 'object') return null;
+    const ok = function (tx) {
+      return !!(tx && typeof tx === 'object' && Number(tx.v) === 2 && isFinite(Number(tx.seq)));
+    };
+    if (st.turn && ok(st.turn.tx)) return st.turn.tx;
+    if (st.roundResult && ok(st.roundResult.tx)) return st.roundResult.tx;
+    if (ok(st.tx)) return st.tx;
+    return null;
+  }
+
   /** 远端覆盖了房主字段（成员用旧快照写入）→ 稍后补推 */
   function _checkHostDrift(local, remote) {
     if (!local || !local.phase || !remote || !remote.phase) return false;
-    const keys = ['phase', 'round', 'gameNo', 'result', 'resultBy', 'deadline'];
+    const ltx = _txOfState(local);
+    const rtx = _txOfState(remote);
+    if (ltx || rtx) {
+      // v2：本地 tx 较新通常只是即时推送在途，发件箱与 SWR 重试会负责送达；
+      // 这里只补推被远端覆盖的房主配置字段，避免重复补推与在途推送争抢 rev。
+      const cfgKeys = ['schema', 'settings', 'seatNames', 'cards', 'racks', 'gameNo', 'departed', 'pending'];
+      for (let i = 0; i < cfgKeys.length; i++) {
+        const k = cfgKeys[i];
+        if (!_sameValue(local[k], remote[k])) return true;
+      }
+      return false;
+    }
+    const keys = ['phase', 'round', 'gameNo', 'result', 'resultBy', 'deadline', 'settings'];
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (!_sameValue(local[k], remote[k])) return true;
@@ -242,9 +269,11 @@
   }
 
   /* 别的端用旧快照写入时，自己刚做的动作（提问/回答/行动/准备）可能从远端消失：
-     本地合并后仍保留，此时补推一次把「自己的字段」写回去（按 at 比较，幂等） */
+     本地合并后仍保留，此时补推一次把「自己的字段」写回去（按 c/at 比较，幂等）。
+     v2 状态由发件箱（持久化重试）与即时推送负责补推，避免与在途推送重复争抢 rev。 */
   function _checkOwnMismatch(merged, remote, seat) {
     if (seat === null || !merged || !remote) return false;
+    if (_txOfState(merged) || _txOfState(remote)) return false;
     const s = seat;
     const at = function (v) { return v && typeof v === 'object' ? (Number(v.at) || 0) : 0; };
     const keys = ['asks', 'answers', 'acts', 'ready'];

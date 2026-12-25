@@ -14,6 +14,9 @@
  *    最后机会横幅 → 结算明细/奖项 → 房主结束整场(giveup)
  *  D 2 人线下语音模式：等待室切换模式 → 开局无输入框/无全桌回答按钮 → 直接猜词/跳过 →
  *    最后机会文案 → 结算无最少提问 → 第 2 局猜错出局 → 刷新恢复语音模式
+ *  G 线上文字模式不提问直接猜：快捷提问收进按钮并悬浮弹层（点选填入/外部与 Escape 收起）→
+ *    发送问题下方有直接猜答案入口 → 切换猜牌/取消 →
+ *    未发问题直接猜中（提问数 0）→ 成员最后机会直接猜中 → 结算提问数 0
  *
  * 使用真实 Supabase 共享房间表：昵称带随机后缀，结束后房主离开关闭房间。
  */
@@ -40,13 +43,16 @@ async function newClient(browser, tag, opts) {
     reducedMotion: o.reducedMotion,
   });
   const page = await ctx.newPage();
+  const client = { ctx, page, tag, allowNetErrors: false };
   page.setDefaultTimeout(25000);
   page.on('pageerror', e => problems.push({ tag, kind: 'pageerror', text: e.message }));
   page.on('console', m => {
-    if (m.type() === 'error') problems.push({ tag, kind: 'console', text: m.text().slice(0, 300) });
+    if (m.type() !== 'error') return;
+    if (client.allowNetErrors && /Failed to load resource: net::ERR_/.test(m.text())) return;
+    problems.push({ tag, kind: 'console', text: m.text().slice(0, 300) });
   });
   page.on('dialog', d => d.accept());
-  return { ctx, page, tag };
+  return client;
 }
 
 async function shot(page, name) {
@@ -323,9 +329,12 @@ async function scnTwoPlayers(browser) {
   await c2.page.waitForSelector('.ans-btns [data-act="answer"]', { timeout: 15000 });
   const ansBtns = await c2.page.$$eval('.ans-btns [data-act="answer"]', els => els.map(e => e.getAttribute('data-v')));
   assert(ansBtns.length === 4 && ['yes', 'no', 'sorta', 'idk'].every(v => ansBtns.includes(v)), '回答按钮不完整: ' + JSON.stringify(ansBtns));
+  // 线上文字模式：非行动者在回答阶段也看到全桌回答列表
+  await c2.page.waitForSelector('.ans-list .ans-row', { timeout: 15000 });
   await answer(c2, 'yes');
   await waitS(c1, s => s.answers && s.answers['1'] && s.answers['1'].value === 'yes', 'p1 sees p2 answer');
   await c1.page.waitForSelector('.ans-pill.v-yes', { timeout: 15000 });
+  await c2.page.waitForSelector('.ans-list .ans-pill.v-yes', { timeout: 15000 });
 
   const own0 = st.cards['0'];
   await guess(c1, own0);
@@ -369,6 +378,12 @@ async function scnTwoPlayers(browser) {
   await assertNoOverflow(c1.page, '390 roundend');
   await shot(c1.page, 'roundend-p1');
 
+  // 局间房主切换下一局词库：成员端同步展示，第 2 局按新词库发牌
+  await c1.page.selectOption('#nextPackSelect', 'fruits');
+  await waitS(c2, s => s.settings && s.settings.packId === 'fruits', 'p2 sees next pack fruits');
+  await waitFor(() => c2.page.evaluate(() => (document.querySelector('.screen.roundend .settings-card') || {}).innerText || ''),
+    t => t.includes('果蔬天地'), 'member roundend shows next pack');
+
   // 双方准备 → 自动进入第 2 局
   await clickReady(c1);
   await clickReady(c2);
@@ -376,6 +391,8 @@ async function scnTwoPlayers(browser) {
   await waitS(c2, s => s.phase === 'playing' && s.round === 2, 'round2 auto start on p2');
   const s2 = await state(c1);
   assert(s2.history.length === 1 && s2.scores['0'] === 2, '第 2 局开局状态异常: ' + JSON.stringify(s2.scores));
+  const fruitsPool = await c1.page.evaluate(() => SOM.poolWords('fruits'));
+  assert(fruitsPool.includes(s2.cards['0']) && fruitsPool.includes(s2.cards['1']), '第 2 局应按新词库 fruits 发牌: ' + JSON.stringify(s2.cards));
   await c1.page.waitForSelector('.screen.playing', { timeout: 15000 });
 
   // ---- 第 2 局 ----
@@ -484,6 +501,18 @@ async function scnThreeLife(browser) {
   assert(st.seatNames.length === 3 && st.lives['0'] === 3 && st.lives['1'] === 3 && st.lives['2'] === 3, '生命初始化异常: ' + JSON.stringify(st.lives));
   const own = { 0: st.cards['0'], 1: st.cards['1'], 2: st.cards['2'] };
 
+  // 输入焦点回归：状态同步重绘不应重建/失焦提问输入框
+  await c[0].page.waitForSelector('#qInput', { timeout: 15000 });
+  await c[0].page.fill('#qInput', '草稿');
+  const keepFocus = await c[0].page.evaluate(() => {
+    const before = document.getElementById('qInput');
+    before.focus();
+    SOR.applyRemote(window.SOR.getState(), {});
+    const after = document.getElementById('qInput');
+    return { same: before === after, focused: document.activeElement === after, value: after ? after.value : '' };
+  });
+  assert(keepFocus.same && keepFocus.focused && keepFocus.value === '草稿', '重绘不应重建/失焦提问输入框: ' + JSON.stringify(keepFocus));
+
   // ---- 回合 1：seat0 提问，seat1/seat2 各自回答 ----
   await sendQuestion(c[0], '我是生物吗？');
   await waitS(c[1], s => s.turn.seat === 0 && s.turn.step === 'answer', 'c2 sees question');
@@ -494,6 +523,10 @@ async function scnThreeLife(browser) {
   await waitS(c[0], s => s.answers['2'] && s.answers['2'].value === 'no' && s.answers['2'].n === s.turn.n, 'c1 sees seat2 no');
   await c[0].page.waitForSelector('.ans-pill.v-yes', { timeout: 10000 });
   await c[0].page.waitForSelector('.ans-pill.v-no', { timeout: 10000 });
+  // 回答公示：成员端也实时看到彼此回答
+  await c[1].page.waitForSelector('.ans-list .ans-pill.v-no', { timeout: 10000 });
+  await c[2].page.waitForSelector('.ans-list .ans-pill.v-yes', { timeout: 10000 });
+  await c[2].page.waitForSelector('.ans-list .ans-pill.v-no', { timeout: 10000 });
   await shot(c[0].page, 'life3p-answers');
 
   // seat0 猜错 → 气球 3→2，不出局，轮到 seat1
@@ -677,7 +710,7 @@ async function scnVoiceMode(browser) {
   assert(!(await c1.page.$('#qInput')), '语音模式不应渲染问题输入框');
   assert(!(await c1.page.$('[data-act="send-question"]')), '语音模式不应渲染发送问题按钮');
   assert(!(await c1.page.$('[data-act="answer"]')), '语音模式行动者不应渲染回答按钮');
-  assert(!(await c1.page.$('.q-chips')), '语音模式不应渲染快捷问题');
+  assert(!(await c1.page.$('[data-act="toggle-quick"]')) && !(await c1.page.$('[data-act="chip-q"]')), '语音模式不应渲染快捷提问入口或问题');
   const actorText = await c1.page.evaluate(() => document.querySelector('.action-card').innerText);
   assert(!actorText.includes('我问完了'), '语音模式不应出现「我问完了」: ' + actorText);
   assert(await c1.page.$('[data-act="pass-turn"]'), '语音模式行动者缺少跳过按钮');
@@ -719,6 +752,7 @@ async function scnVoiceMode(browser) {
   assert(!(await c1.page.$('[data-act="answer"]')), '语音模式已猜中玩家不应渲染回答按钮');
 
   await c2.page.click('[data-act="pass-turn"]');
+  await waitS(c2, s => s.acts && s.acts['1'] && s.acts['1'].n === 2 && s.acts['1'].type === 'pass', 'voice r1 pass local');
   await waitS(c1, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'voice r1 roundend host');
   await waitS(c2, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'voice r1 roundend member');
   const r1 = (await state(c1)).roundResult;
@@ -794,6 +828,387 @@ async function scnVoiceMode(browser) {
   await c2.ctx.close();
 }
 
+/* ---------------- 场景 E：v2 本地即时判定 / 断网不丢 / 刷新恢复 / 连点幂等 ---------------- */
+
+async function outboxRaw(c, code) {
+  return await c.page.evaluate(code => {
+    try { return localStorage.getItem('stuckonme-outbox-' + code); } catch (e) { return null; }
+  }, code);
+}
+
+async function scnV2NoLoss(browser) {
+  const suffix = rand();
+  const c1 = await boot(browser, 'E1');
+  const c2 = await boot(browser, 'E2');
+  const code = await createRoom(c1, '阿山' + suffix);
+  await joinRoom(c2, code, '橙子' + suffix);
+  await waitFor(() => c1.page.evaluate(() => { const v = SON.getRoomView(); return v && v.seats ? v.seats.length : 0; }), n => n === 2, 'E host sees 2 seats');
+  await c1.page.waitForFunction(() => {
+    const b = document.querySelector('[data-act="start-game"]');
+    return b && !b.disabled;
+  }, null, { timeout: 20000 });
+  await c1.page.click('[data-act="set-rounds"][data-v="3"]');
+  await c1.page.click('[data-act="set-turn"][data-v="45"]');
+  await c1.page.click('[data-act="set-ask-mode"][data-v="text"]');
+  await sleep(500);
+  await hostStart(c1);
+  await c2.page.waitForSelector('.screen.playing', { timeout: 30000 });
+  const st0 = await waitS(c1, s => s.phase === 'playing' && s.seatNames && s.seatNames.length === 2, 'E playing');
+  assert(st0.tx && st0.tx.v === 2, 'v2 房间应带 tx 元数据: ' + JSON.stringify(st0.tx));
+
+  // 1) 本地即时推进：点击提问后本地当帧进入 answer，随后其他端同步
+  await c1.page.fill('#qInput', 'E局：我是动物吗？');
+  const askT0 = Date.now();
+  await c1.page.click('[data-act="send-question"]');
+  await waitS(c1, s => s.turn && s.turn.step === 'answer' && s.turn.question === 'E局：我是动物吗？', 'E host local answer step', 1000);
+  const askLocalMs = Date.now() - askT0;
+  assert(askLocalMs < 800, '本地提问推进过慢: ' + askLocalMs + 'ms');
+  await waitS(c2, s => s.turn && s.turn.step === 'answer' && s.turn.question === 'E局：我是动物吗？', 'E member sees ask');
+  await waitFor(() => outboxRaw(c1, code), raw => !raw, 'E host ask outbox cleared');
+  await c1.page.waitForFunction(() => { const el = document.getElementById('syncPending'); return !el || el.hidden; }, null, { timeout: 5000 });
+
+  // 成员连点回答：本地立即生效，重复提交幂等，最终房主只看到一次有效回答
+  await c2.page.waitForSelector('[data-act="answer"][data-v="yes"]', { timeout: 15000 });
+  const ansT0 = Date.now();
+  await c2.page.evaluate(() => {
+    const b = document.querySelector('[data-act="answer"][data-v="yes"]');
+    b.click(); b.click(); b.click();
+  });
+  await waitS(c2, s => s.answers && s.answers['1'] && s.answers['1'].value === 'yes', 'E member local answer', 1000);
+  assert(Date.now() - ansT0 < 800, '本地回答推进过慢');
+  await waitS(c1, s => s.answers && s.answers['1'] && s.answers['1'].value === 'yes', 'E host sees answer');
+  await waitFor(() => outboxRaw(c2, code), raw => !raw, 'E member answer outbox cleared');
+
+  // 2) 房主断网猜中：本地先推进并显示同步中，恢复后自动补推不丢包
+  c1.allowNetErrors = true;
+  await c1.ctx.setOffline(true);
+  await sleep(150);
+  const own0 = (await state(c1)).cards['0'];
+  await guess(c1, own0);
+  await waitS(c1, s => s.solved && s.solved['0'], 'E offline host local solved', 1500);
+  await c1.page.waitForFunction(() => { const el = document.getElementById('syncPending'); return el && !el.hidden; }, null, { timeout: 5000 });
+  const pendingRaw1 = await outboxRaw(c1, code);
+  assert(pendingRaw1 && JSON.parse(pendingRaw1).length === 1, '断网后发件箱应有 1 笔待同步: ' + pendingRaw1);
+  await sleep(1100);
+  const c2Still = await state(c2);
+  assert(!(c2Still.solved && c2Still.solved['0']), '断网期间成员不应收到房主猜中');
+  await c1.ctx.setOffline(false);
+  await waitS(c2, s => s.solved && s.solved['0'], 'E online host solved reaches member', 15000);
+  await waitS(c2, s => s.turn && s.turn.seat === 1 && s.turn.lastChance === true, 'E member lastChance');
+  await waitFor(() => outboxRaw(c1, code), raw => !raw, 'E offline transition outbox cleared');
+
+  // 3) 成员最后机会提问；房主回答时拦截 PATCH 模拟提交在途，刷新后从发件箱恢复并最终落库
+  await c2.page.fill('#qInput', 'E局：我是水果吗？');
+  await c2.page.click('[data-act="send-question"]');
+  await waitS(c1, s => s.turn && s.turn.seat === 1 && s.turn.step === 'answer' && s.turn.question === 'E局：我是水果吗？', 'E host sees lastChance ask');
+  let blockedPatch = 0;
+  const patchBlocker = route => {
+    if (route.request().method() === 'PATCH') {
+      blockedPatch += 1;
+      return route.abort();
+    }
+    return route.continue();
+  };
+  await c1.page.route('**/rest/v1/**', patchBlocker);
+  await c1.page.click('[data-act="answer"][data-v="sorta"]');
+  await waitS(c1, s => s.answers && s.answers['0'] && s.answers['0'].value === 'sorta', 'E host local answer while blocked', 1500);
+  await waitFor(() => Promise.resolve(blockedPatch), n => n > 0, 'E PATCH blocked by route', 8000);
+  await waitFor(() => outboxRaw(c1, code), raw => !!raw && JSON.parse(raw).some(x => x.kind === 'answer' && x.status === 'pending'), 'E answer pending before reload');
+  await sleep(300);
+  const c2NoAns = await state(c2);
+  assert(!(c2NoAns.answers && c2NoAns.answers['0'] && c2NoAns.answers['0'].value === 'sorta'), 'PATCH 被拦截时成员不应看到房主回答');
+
+  // 刷新房主页面（GET 仍放行）：状态恢复 + 发件箱重放回答
+  await c1.page.reload({ waitUntil: 'domcontentloaded' });
+  await c1.page.waitForSelector('.screen.playing', { timeout: 30000 });
+  await waitFor(() => state(c1), s => s && s.phase === 'playing' && s.answers && s.answers['0'] && s.answers['0'].value === 'sorta',
+    'E host answer restored after reload', 15000);
+  assert((await c1.page.evaluate(() => window.SON && SON.isHost && SON.isHost())) === true, '刷新后房主身份丢失');
+  assert(blockedPatch >= 1, '未模拟到推送被拦截');
+  await c1.page.unroute('**/rest/v1/**', patchBlocker);
+  await waitS(c2, s => s.answers && s.answers['0'] && s.answers['0'].value === 'sorta', 'E member sees answer after unblock', 15000);
+  await waitFor(() => outboxRaw(c1, code), raw => !raw, 'E reloaded answer outbox cleared');
+  await sleep(300);
+  c1.allowNetErrors = false;
+
+  // 4) 成员连点确认猜词：只结算一次，不重复计分
+  const own1 = (await state(c2)).cards['1'];
+  await c2.page.click('[data-act="open-guess"]');
+  await c2.page.click('[data-act="rack-tile"][data-w="' + own1 + '"]');
+  await c2.page.waitForSelector('#sheetPanel [data-act="confirm-guess"]', { timeout: 10000 });
+  await c2.page.evaluate(() => {
+    const b = document.querySelector('#sheetPanel [data-act="confirm-guess"]');
+    b.click(); b.click();
+  });
+  await waitS(c1, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'E host roundend');
+  await waitS(c2, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'E member roundend');
+  const endSt = await waitS(c1, s => s.phase === 'roundend', 'E roundend state');
+  assert(Array.isArray(endSt.history) && endSt.history.length === 1, '连点猜词导致重复结算: ' + (endSt.history && endSt.history.length));
+  assert(endSt.scores['0'] === 2 && endSt.scores['1'] === 1, '连点猜词后分数异常: ' + JSON.stringify(endSt.scores));
+  await waitFor(() => outboxRaw(c2, code), raw => !raw, 'E guess outbox cleared');
+
+  // 房主结束整场并清理
+  await c1.page.waitForSelector('[data-act="end-match"]', { timeout: 15000 });
+  await c1.page.click('[data-act="end-match"]');
+  await c1.page.waitForSelector('#sheetPanel [data-act="confirm-ok"]', { timeout: 10000 });
+  await c1.page.click('#sheetPanel [data-act="confirm-ok"]');
+  await waitS(c1, s => s.phase === 'finished', 'E giveup host');
+  await waitS(c2, s => s.phase === 'finished', 'E giveup member');
+  await goHomeAndConfirm(c1);
+  await c1.page.waitForSelector('.screen.landing', { timeout: 25000 });
+  await c1.ctx.close();
+  await c2.ctx.close();
+}
+
+/* ---------------- 场景 F：4 人语音 + 房主对局中刷新恢复 ---------------- */
+
+async function scnFourVoiceHostRefresh(browser) {
+  const suffix = rand();
+  const cs = [];
+  for (let i = 0; i < 4; i++) cs.push(await boot(browser, 'F' + (i + 1)));
+  const names = ['阿山', '橙子', '小鹿', '海盐'].map(n => n + suffix);
+  const code = await createRoom(cs[0], names[0]);
+  for (let i = 1; i < 4; i++) await joinRoom(cs[i], code, names[i]);
+  await waitFor(() => cs[0].page.evaluate(() => { const v = SON.getRoomView(); return v && v.seats ? v.seats.length : 0; }), n => n === 4, 'F host sees 4 seats');
+  await cs[0].page.waitForFunction(() => {
+    const b = document.querySelector('[data-act="start-game"]');
+    return b && !b.disabled;
+  }, null, { timeout: 20000 });
+  await cs[0].page.click('[data-act="set-rounds"][data-v="3"]');
+  await cs[0].page.click('[data-act="set-turn"][data-v="45"]');
+  await cs[0].page.click('[data-act="set-ask-mode"][data-v="voice"]');
+  await sleep(500);
+  await hostStart(cs[0]);
+  for (let i = 1; i < 4; i++) await cs[i].page.waitForSelector('.screen.playing', { timeout: 30000 });
+  const st = await waitS(cs[0], s => s.phase === 'playing' && s.seatNames && s.seatNames.length === 4, 'F playing 4 seats');
+  assert(st.settings.askMode === 'voice' && st.turn.seat === 0, 'F 设置/初始回合异常');
+
+  // seat0、seat1 依次语音猜中
+  await guess(cs[0], st.cards['0']);
+  await waitS(cs[1], s => s.solved && s.solved['0'] && s.turn && s.turn.seat === 1, 'F seat1 turn');
+  await guess(cs[1], st.cards['1']);
+  await waitS(cs[2], s => s.solved && s.solved['0'] && s.solved['1'] && s.turn && s.turn.seat === 2, 'F seat2 turn');
+
+  // 房主在对局中刷新：应恢复房主、4 座、已解决状态与当前回合锚点
+  await cs[0].page.reload({ waitUntil: 'domcontentloaded' });
+  await cs[0].page.waitForSelector('.screen.playing', { timeout: 30000 });
+  const hostRestored = await waitFor(() => cs[0].page.evaluate(() => ({
+    seat: window.SON && SON.getSeat ? SON.getSeat() : null,
+    host: window.SON && SON.isHost ? SON.isHost() : false,
+    st: window.SOR && SOR.getState ? SOR.getState() : null,
+  })), r => r && r.seat === 0 && r.host && r.st && r.st.phase === 'playing' && r.st.solved && r.st.solved['0'] && r.st.solved['1'] && r.st.turn && r.st.turn.seat === 2,
+    'F host restored mid-game', 20000);
+  assert(hostRestored.st.tx && hostRestored.st.tx.v === 2, '房主刷新后 tx 锚点丢失');
+  assert(hostRestored.st.seatNames.length === 4, '房主刷新后座位丢失');
+
+  // seat2、seat3 继续猜中 → 全员猜中结束第 1 局
+  await guess(cs[2], st.cards['2']);
+  await waitS(cs[3], s => s.solved && s.solved['0'] && s.solved['1'] && s.solved['2'] && s.turn && s.turn.seat === 3 && s.turn.lastChance === true, 'F seat3 lastChance');
+  await guess(cs[3], st.cards['3']);
+  await waitS(cs[0], s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'F roundend host');
+  await waitS(cs[3], s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'F roundend seat3');
+  const endSt = await state(cs[0]);
+  assert(endSt.history.length === 1 && endSt.scores['0'] === 2 && endSt.scores['1'] === 1 && endSt.scores['2'] === 1 && endSt.scores['3'] === 1,
+    'F 四人计分异常: ' + JSON.stringify(endSt.scores));
+
+  await cs[0].page.waitForSelector('[data-act="end-match"]', { timeout: 15000 });
+  await cs[0].page.click('[data-act="end-match"]');
+  await cs[0].page.waitForSelector('#sheetPanel [data-act="confirm-ok"]', { timeout: 10000 });
+  await cs[0].page.click('#sheetPanel [data-act="confirm-ok"]');
+  await waitS(cs[0], s => s.phase === 'finished', 'F giveup host');
+  await waitS(cs[3], s => s.phase === 'finished', 'F giveup seat3');
+  await goHomeAndConfirm(cs[0]);
+  await cs[0].page.waitForSelector('.screen.landing', { timeout: 25000 });
+  for (const c of cs) await c.ctx.close();
+}
+
+/* ---------------- 场景 G：线上文字模式不提问直接猜 ---------------- */
+
+async function scnDirectGuessText(browser) {
+  const suffix = rand();
+  const c1 = await boot(browser, 'G1');
+  const c2 = await boot(browser, 'G2');
+  const code = await createRoom(c1, '阿山' + suffix);
+  await joinRoom(c2, code, '橙子' + suffix);
+  await waitFor(() => c1.page.evaluate(() => { const v = SON.getRoomView(); return v && v.seats ? v.seats.length : 0; }), n => n === 2, 'G host sees 2 seats');
+  await c1.page.click('[data-act="set-rounds"][data-v="3"]');
+  await c1.page.click('[data-act="set-turn"][data-v="45"]');
+  await c1.page.click('[data-act="set-ask-mode"][data-v="text"]');
+  await waitFor(() => c2.page.evaluate(() => { const v = SON.getRoomView(); return v && v.pending; }),
+    p => p && p.rounds === 3 && p.askMode === 'text', 'G member sees text settings');
+  await hostStart(c1);
+  await c2.page.waitForSelector('.screen.playing', { timeout: 30000 });
+  const st = await waitS(c1, s => s.phase === 'playing' && s.turn && s.turn.seat === 0 && s.turn.step === 'ask', 'G playing seat0 ask');
+  assert(st.settings.askMode === 'text', 'G 应处于线上文字模式: ' + JSON.stringify(st.settings));
+
+  // 入口按钮紧跟在「发送问题」下方，且带猜牌图标
+  await c1.page.waitForSelector('.action-card [data-act="send-question"]', { timeout: 15000 });
+  const btnInfo = await c1.page.evaluate(() => {
+    const card = document.querySelector('.action-card');
+    const send = card.querySelector('[data-act="send-question"]');
+    const open = card.querySelector('[data-act="open-guess"]');
+    const btns = Array.from(card.querySelectorAll('.action-btns button')).map(b => b.getAttribute('data-act'));
+    return {
+      hasSend: !!send, hasOpen: !!open,
+      openLabel: open ? open.innerText.trim() : '',
+      openIcon: !!(open && open.querySelector('svg')),
+      sendRect: send ? send.getBoundingClientRect().toJSON() : null,
+      openRect: open ? open.getBoundingClientRect().toJSON() : null,
+      btns,
+    };
+  });
+  assert(btnInfo.hasSend && btnInfo.hasOpen, 'G 行动卡缺少发送问题或直接猜答案按钮: ' + JSON.stringify(btnInfo));
+  assert(btnInfo.openLabel.includes('直接猜答案'), 'G 直接猜答案按钮文案异常: ' + btnInfo.openLabel);
+  assert(btnInfo.openIcon, 'G 直接猜答案按钮缺少图标');
+  assert(btnInfo.btns.indexOf('open-guess') === btnInfo.btns.indexOf('send-question') + 1, 'G 直接猜答案应紧跟在发送问题之后: ' + JSON.stringify(btnInfo.btns));
+  assert(btnInfo.openRect.top >= btnInfo.sendRect.bottom - 1, 'G 直接猜答案按钮应在发送问题按钮下方: ' + JSON.stringify({ send: btnInfo.sendRect, open: btnInfo.openRect }));
+  await assertNoOverflow(c1.page, '390 text ask direct-guess');
+  await shot(c1.page, 'text-ask-direct-guess');
+
+  // 快捷提问收进按钮，点击悬浮弹出；点选填入并收起，点外部/再点按钮收起
+  await c1.page.waitForSelector('[data-act="toggle-quick"]', { timeout: 10000 });
+  const quickInit = await c1.page.evaluate(() => {
+    const btn = document.getElementById('quickBtn');
+    const sheet = document.getElementById('quickSheet');
+    const chips = sheet ? Array.from(sheet.querySelectorAll('[data-act="chip-q"]')) : [];
+    const btnRect = btn ? btn.getBoundingClientRect().toJSON() : null;
+    const vis = chips.filter(ch => {
+      const r = ch.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }).length;
+    return {
+      hasBtn: !!btn, hasSheet: !!sheet, hidden: sheet ? sheet.hidden : true,
+      expanded: btn ? btn.getAttribute('aria-expanded') : '',
+      label: btn ? btn.innerText.trim() : '',
+      chipCount: chips.length, visibleChips: vis,
+      sheetDisplay: sheet ? getComputedStyle(sheet).display : '',
+      btnRect,
+    };
+  });
+  assert(quickInit.hasBtn && quickInit.hasSheet, 'G 行动卡缺少快捷提问按钮或弹层: ' + JSON.stringify(quickInit));
+  assert(quickInit.label.includes('快捷提问'), 'G 快捷提问按钮文案异常: ' + quickInit.label);
+  assert(quickInit.hidden && quickInit.expanded === 'false' && quickInit.visibleChips === 0 && quickInit.sheetDisplay === 'none',
+    'G 快捷提问初始应处于收起状态: ' + JSON.stringify(quickInit));
+  assert(quickInit.chipCount >= 7, 'G 快捷问题数量异常: ' + quickInit.chipCount);
+
+  await c1.page.click('[data-act="toggle-quick"]');
+  await c1.page.waitForFunction(() => {
+    const btn = document.getElementById('quickBtn');
+    const sheet = document.getElementById('quickSheet');
+    return btn && sheet && !sheet.hidden && btn.getAttribute('aria-expanded') === 'true' &&
+      btn.classList.contains('is-on') && sheet.getBoundingClientRect().height > 0;
+  }, null, { timeout: 10000 });
+  const quickOpen = await c1.page.evaluate(() => {
+    const btn = document.getElementById('quickBtn');
+    const sheet = document.getElementById('quickSheet');
+    const sr = sheet.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    const cs = getComputedStyle(sheet);
+    return {
+      sheetRect: sr.toJSON(), btnRect: br.toJSON(), position: cs.position, zIndex: cs.zIndex,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1 || document.body.scrollWidth > window.innerWidth + 1,
+      text: sheet.innerText,
+    };
+  });
+  assert(quickOpen.position === 'absolute', 'G 快捷提问弹层应相对按钮锚定定位: ' + quickOpen.position);
+  assert(quickOpen.sheetRect.top >= quickOpen.btnRect.bottom - 1, 'G 快捷提问弹层应在按钮下方: ' + JSON.stringify({ btn: quickOpen.btnRect, sheet: quickOpen.sheetRect }));
+  assert(quickOpen.sheetRect.left >= 0 && quickOpen.sheetRect.right <= 391 && quickOpen.sheetRect.bottom <= 845,
+    'G 快捷提问弹层超出视口: ' + JSON.stringify(quickOpen.sheetRect));
+  assert(!quickOpen.overflow, 'G 快捷提问弹层导致横向溢出');
+  assert(quickOpen.text.includes('我是动物吗？'), 'G 快捷提问弹层缺少通用问题: ' + quickOpen.text.slice(0, 120));
+  await sleep(220);
+  await shot(c1.page, 'text-quick-sheet');
+
+  // 滚动时弹层随按钮一起移动，不应出现定位漂移
+  const gap0 = quickOpen.sheetRect.top - quickOpen.btnRect.bottom;
+  await c1.page.evaluate(() => window.scrollBy(0, 80));
+  await sleep(120);
+  const afterScroll = await c1.page.evaluate(() => {
+    const b = document.getElementById('quickBtn').getBoundingClientRect();
+    const s = document.getElementById('quickSheet').getBoundingClientRect();
+    return { gap: s.top - b.bottom, dy: window.scrollY, btnTop: b.top, sheetTop: s.top };
+  });
+  assert(afterScroll.dy > 0 && Math.abs(afterScroll.gap - gap0) <= 1,
+    'G 滚动后快捷提问弹层相对按钮位置漂移: ' + JSON.stringify({ gap0, afterScroll }));
+  await c1.page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(80);
+
+  // 点选快捷问题：填入输入框、收起弹层、输入框获得焦点且不发送问题
+  await c1.page.click('#quickSheet [data-act="chip-q"]');
+  await c1.page.waitForFunction(() => {
+    const sheet = document.getElementById('quickSheet');
+    const q = document.getElementById('qInput');
+    return sheet && sheet.hidden && q && q.value.length > 0 && document.activeElement === q;
+  }, null, { timeout: 10000 });
+  const pickedVal = await c1.page.inputValue('#qInput');
+  const afterChip = await state(c1);
+  assert(afterChip.turn.step === 'ask' && !(afterChip.asks && afterChip.asks['0']), 'G 点选快捷问题不应发送提问: ' + JSON.stringify({ turn: afterChip.turn, asks: afterChip.asks }));
+
+  // 再次打开后点外部收起；再打开后按 Escape 收起
+  await c1.page.click('[data-act="toggle-quick"]');
+  await c1.page.waitForFunction(() => { const s = document.getElementById('quickSheet'); return s && !s.hidden; }, null, { timeout: 10000 });
+  await c1.page.click('.desk-grid');
+  await c1.page.waitForFunction(() => { const s = document.getElementById('quickSheet'); return s && s.hidden; }, null, { timeout: 10000 });
+  await c1.page.click('[data-act="toggle-quick"]');
+  await c1.page.waitForFunction(() => { const s = document.getElementById('quickSheet'); return s && !s.hidden; }, null, { timeout: 10000 });
+  await c1.page.keyboard.press('Escape');
+  await c1.page.waitForFunction(() => { const s = document.getElementById('quickSheet'); return s && s.hidden; }, null, { timeout: 10000 });
+
+  // 清空草稿，继续验证不提问直接猜
+  await c1.page.fill('#qInput', '');
+  assert(pickedVal.length > 0, 'G 快捷问题未填入输入框');
+
+  // 切换猜牌模式 / 取消，不发送问题，步骤仍为 ask
+  await c1.page.click('[data-act="open-guess"]');
+  await c1.page.waitForFunction(() => {
+    const card = document.querySelector('.action-card');
+    const open = card && card.querySelector('[data-act="open-guess"]');
+    return card && card.getAttribute('data-picking') === '1' && open && open.innerText.includes('取消猜牌');
+  }, null, { timeout: 10000 });
+  const afterPick = await state(c1);
+  assert(afterPick.turn.step === 'ask' && !(afterPick.asks && afterPick.asks['0']), 'G 进入猜牌模式不应发送问题: ' + JSON.stringify({ turn: afterPick.turn, asks: afterPick.asks }));
+  await c1.page.click('[data-act="open-guess"]');
+  await c1.page.waitForFunction(() => {
+    const card = document.querySelector('.action-card');
+    const open = card && card.querySelector('[data-act="open-guess"]');
+    return card && card.getAttribute('data-picking') === '0' && open && open.innerText.includes('直接猜答案');
+  }, null, { timeout: 10000 });
+
+  // 不提问直接猜中自己的词
+  const own0 = st.cards['0'];
+  await guess(c1, own0);
+  await waitS(c1, s => s.solved && s.solved['0'], 'G seat0 direct solved');
+  await waitS(c2, s => s.solved && s.solved['0'], 'G member sees seat0 direct solved');
+  const mid = await state(c1);
+  assert(mid.turn.step === 'ask' && mid.turn.seat === 1 && mid.turn.lastChance === true, 'G 直接猜中后应到 seat1 最后机会: ' + JSON.stringify(mid.turn));
+  assert(!(mid.asks && mid.asks['0']) && !(mid.answers && mid.answers['0']), 'G 直接猜中不应产生提问/回答: ' + JSON.stringify({ asks: mid.asks, answers: mid.answers }));
+  assert(mid.qCount['0'] === 0 && mid.solved['0'].questions === 0, 'G 直接猜中提问数应为 0: ' + JSON.stringify({ qCount: mid.qCount, solved: mid.solved }));
+  assert(mid.acts['0'] && mid.acts['0'].type === 'guess' && mid.acts['0'].word === own0, 'G 直接猜词未写入 acts: ' + JSON.stringify(mid.acts));
+  assert(mid.lastReveal && mid.lastReveal.type === 'correct', 'G 直接猜中未产生 correct lastReveal: ' + JSON.stringify(mid.lastReveal));
+
+  // 成员最后机会同样不提问直接猜中 → 本局结算
+  const own1 = (await state(c2)).cards['1'];
+  await guess(c2, own1);
+  await waitS(c1, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'G roundend host');
+  await waitS(c2, s => s.phase === 'roundend' && s.roundResult && s.roundResult.round === 1, 'G roundend member');
+  const end = await state(c1);
+  const row0 = end.roundResult.rows.find(r => r.seat === 0);
+  const row1 = end.roundResult.rows.find(r => r.seat === 1);
+  assert(row0.status === 'solved' && row0.questions === 0 && row1.status === 'solved' && row1.questions === 0, 'G 结算提问数异常: ' + JSON.stringify({ row0, row1 }));
+  assert(JSON.stringify(end.roundResult.awards.fewest) === JSON.stringify([0, 1]), 'G 全员 0 提问时 fewest 应为并列 [0,1]: ' + JSON.stringify(end.roundResult.awards));
+
+  await c1.page.waitForSelector('[data-act="end-match"]', { timeout: 15000 });
+  await c1.page.click('[data-act="end-match"]');
+  await c1.page.waitForSelector('#sheetPanel [data-act="confirm-ok"]', { timeout: 10000 });
+  await c1.page.click('#sheetPanel [data-act="confirm-ok"]');
+  await waitS(c1, s => s.phase === 'finished', 'G giveup host');
+  await waitS(c2, s => s.phase === 'finished', 'G giveup member');
+  await goHomeAndConfirm(c1);
+  await c1.page.waitForSelector('.screen.landing', { timeout: 25000 });
+  await c1.ctx.close();
+  await c2.ctx.close();
+}
+
 /* ---------------- 主流程 ---------------- */
 
 (async () => {
@@ -804,6 +1219,9 @@ async function scnVoiceMode(browser) {
     ['B', scnTwoPlayers],
     ['C', scnThreeLife],
     ['D', scnVoiceMode],
+    ['E', scnV2NoLoss],
+    ['F', scnFourVoiceHostRefresh],
+    ['G', scnDirectGuessText],
   ];
   let failed = false;
   for (const [name, fn] of scenarios) {

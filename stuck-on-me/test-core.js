@@ -11,8 +11,10 @@ sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, 'game.js'), 'utf8'), sandbox, { filename: 'game.js' });
 vm.runInContext(fs.readFileSync(path.join(__dirname, 'words.js'), 'utf8'), sandbox, { filename: 'words.js' });
+vm.runInContext(fs.readFileSync(path.join(__dirname, 'outbox.js'), 'utf8'), sandbox, { filename: 'outbox.js' });
 const SOM = sandbox.window.SOM;
 const SOM_WORDS = sandbox.window.SOM_WORDS;
+const SOM_OUTBOX = sandbox.window.SOM_OUTBOX;
 
 /* ---------- 迷你测试框架 ---------- */
 
@@ -135,7 +137,7 @@ test('常量契约', () => {
 
 test('API 完整导出', () => {
   const fns = ['validateName', 'validateQuestion', 'normalizeSettings', 'isVoiceMode', 'poolWords', 'dealRound',
-    'createState', 'startNextRound', 'restartGame', 'ask', 'answer', 'passTurn', 'guess', 'setReady',
+    'createState', 'startNextRound', 'restartGame', 'setNextPack', 'ask', 'answer', 'passTurn', 'guess', 'setReady',
     'markDeparted', 'activeSeats', 'activeSolvers', 'canAnswer', 'hostNextRound', 'hostFinishMatch',
     'finish', 'hostTick', 'mergeState'];
   fns.forEach((k) => ok(typeof SOM[k] === 'function', k));
@@ -617,10 +619,27 @@ test('passTurn 离席被拒', () => {
   eq(SOM.passTurn(S, 0, T0 + 2), { ok: false, error: 'DEPARTED' });
 });
 
-test('未提问直接猜被拒 NOT_ASKED', () => {
+test('未提问可直接猜（ask 阶段），questions 记为 0', () => {
   const S = mk();
-  eq(SOM.guess(S, 0, S.cards[0], T0 + 1), { ok: false, error: 'NOT_ASKED' });
-  eq(S.acts, {});
+  eq(SOM.guess(S, 0, S.cards[0], T0 + 1), { ok: true });
+  eq(S.acts[0], { n: 1, type: 'guess', word: S.cards[0], at: T0 + 1 });
+  eq(S.turn.step, 'ask');
+  eq(S.solved, {});
+  eq(SOM.hostTick(S, T0 + 1), true);
+  eq(S.solved[0].word, S.cards[0]);
+  eq(S.solved[0].questions, 0);
+  eq(SOM.activeSolvers(S), [1]);
+});
+
+test('未提问直接猜错（ask 阶段）也正常判定并轮转', () => {
+  const S = mk();
+  const wrong = wrongWord(S, 0);
+  eq(SOM.guess(S, 0, wrong, T0 + 1), { ok: true });
+  eq(SOM.hostTick(S, T0 + 1), true);
+  ok(S.out[0], '应出局');
+  eq(S.lastReveal.type, 'wrong');
+  eq(S.lastReveal.guess, wrong);
+  eq(S.turn.seat, 1);
 });
 
 test('非行动者猜被拒 NOT_YOUR_TURN', () => {
@@ -1151,6 +1170,42 @@ test('hostNextRound：roundend 强制下一局或 done；非 roundend 返回 fal
   eq(SOM.hostNextRound(S, T0 + 26), false);
 });
 
+test('setNextPack：局间切换下一局词库，下一局按新词库发牌', () => {
+  const S = mk({ settings: { rounds: 3, packId: 'animals' } });
+  eq(SOM.setNextPack(S, 'nope'), { ok: false, error: 'BAD_PACK' });
+  eq(SOM.setNextPack(S, null), { ok: false, error: 'BAD_PACK' });
+  eq(S.settings.packId, 'animals');
+
+  solveTurn(S, T0);
+  SOM.passTurn(S, 1, T0 + 1);
+  SOM.hostTick(S, T0 + 1);
+  eq(S.phase, 'roundend');
+  const beforeCards = JSON.stringify(S.cards);
+  eq(SOM.setNextPack(S, 'fruits'), { ok: true, changed: true });
+  eq(S.settings.packId, 'fruits');
+  eq(JSON.stringify(S.cards), beforeCards, '本局已发牌不应改变');
+  eq(SOM.setNextPack(S, 'fruits'), { ok: true, changed: false });
+
+  eq(SOM.hostNextRound(S, T0 + 5, seedRng(4)), true);
+  eq(S.round, 2);
+  const pool = SOM.poolWords('fruits');
+  ok(pool.indexOf(S.cards[0]) >= 0 && pool.indexOf(S.cards[1]) >= 0, '第 2 局应按 fruits 词库发牌');
+  ok(S.racks[0].every((w) => pool.indexOf(w) >= 0) && S.racks[1].every((w) => pool.indexOf(w) >= 0), '卡架应只含新词库词条');
+
+  // 全员 ready 自动进入下一局时同样使用新词库
+  solveTurn(S, T0 + 10);
+  SOM.passTurn(S, 1, T0 + 11);
+  SOM.hostTick(S, T0 + 11);
+  eq(S.phase, 'roundend');
+  eq(SOM.setNextPack(S, 'vehicles'), { ok: true, changed: true });
+  SOM.setReady(S, 0, true, T0 + 12);
+  SOM.setReady(S, 1, true, T0 + 12);
+  eq(SOM.hostTick(S, T0 + 12), true);
+  eq(S.round, 3);
+  const vpool = SOM.poolWords('vehicles');
+  ok(vpool.indexOf(S.cards[0]) >= 0 && vpool.indexOf(S.cards[1]) >= 0, '自动下一局也应按新词库发牌');
+});
+
 test('hostFinishMatch：任意阶段 -> finished giveup，保留已产生分数', () => {
   const S = mk();
   enterAnswer(S, T0);
@@ -1623,9 +1678,11 @@ test('语音模式超时自动推进/最后机会结束', () => {
   eq(S.answers, {});
 });
 
-test('语音模式猜词校验、非法词超时兜底与文字模式回归', () => {
+test('语音模式猜词校验、非法词超时兜底与文字模式直接猜', () => {
   const T = mk();
-  eq(SOM.guess(T, 0, T.cards[0], T0 + 1), { ok: false, error: 'NOT_ASKED' });
+  eq(SOM.guess(T, 0, T.cards[0], T0 + 1), { ok: true });
+  eq(SOM.hostTick(T, T0 + 1), true);
+  eq(T.solved[0].questions, 0);
   const S = mk({ settings: { askMode: 'voice' } });
   eq(SOM.guess(S, 0, '不在牌架', T0 + 1), { ok: false, error: 'NOT_IN_RACK' });
   eq(SOM.guess(S, 1, S.cards[1], T0 + 1), { ok: false, error: 'NOT_YOUR_TURN' });
@@ -1648,7 +1705,6 @@ test('语音模式生命模式猜错扣命、未归零继续；文字模式仍�
   eq(L.qCount, { 0: 0, 1: 0, 2: 0 });
 
   const T = mk();
-  eq(SOM.guess(T, 0, T.cards[0], T0 + 1), { ok: false, error: 'NOT_ASKED' });
   eq(SOM.ask(T, 0, '问题', T0 + 2), { ok: true, text: '问题' });
   eq(SOM.hostTick(T, T0 + 2), true);
   eq(SOM.canAnswer(T, 1), true);
@@ -1989,6 +2045,522 @@ test('回归：终局 finish 后推送合并不复活 ready，hostTick 不自动
   eq(S2.gameNo, 2);
   eq(S2.round, 1);
   eq(S2.phase, 'playing');
+});
+
+/* ========== 11. v2 协议：tx / 确定性本地转换 / 合并 ========== */
+
+function mk2(opts) {
+  opts = opts || {};
+  const settings = Object.assign(
+    { packId: 'animals', rounds: 3, turnTime: 60, lifeMode: false, lifeCount: 3, askMode: 'text' },
+    opts.settings || {}
+  );
+  return SOM.createState({
+    settings,
+    seatNames: opts.seatNames || ['阿山', '小海'],
+    pool: opts.pool,
+    now: opts.now == null ? T0 : opts.now,
+    rng: opts.rng || seedRng(opts.seed || 7),
+    v2: true,
+  });
+}
+
+function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+function stripMeta(v) {
+  if (!v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(stripMeta);
+  const out = {};
+  Object.keys(v).forEach((k) => {
+    if (k === 'tx' || k === 'txId' || k === 'c' || k === 'id') return;
+    out[k] = stripMeta(v[k]);
+  });
+  return out;
+}
+
+function memStore() {
+  const data = {};
+  return {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null),
+    setItem: (k, v) => { data[k] = String(v); },
+    removeItem: (k) => { delete data[k]; },
+  };
+}
+
+section('v2 tx 与确定性本地转换');
+
+test('createState(v2) 盖 tx 且锚点/镜像可读', () => {
+  const S = mk2();
+  const tx = SOM.txOf(S);
+  ok(tx, 'tx exists');
+  eq(tx.v, 2);
+  eq(tx.kind, 'start');
+  eq(tx.by, 0);
+  eq(SOM.isV2(S), true);
+  eq(S.turn.tx.id, tx.id);
+  const legacy = mk();
+  eq(SOM.isV2(legacy), false);
+  eq(SOM.txOf(legacy), null);
+});
+
+test('localAction 与 legacy 动作+hostTick 等价（文本 ask/answer/pass/guess）', () => {
+  const A = mk2();
+  const B = mk();
+  eq(SOM.localAction(A, 0, 'ask', '我是动物吗？', T0 + 10, 'a-ask').ok, true);
+  eq(SOM.ask(B, 0, '我是动物吗？', T0 + 10).ok, true);
+  eq(SOM.hostTick(B, T0 + 10), true);
+  eq(stripMeta(A), stripMeta(B), 'ask 等价');
+  eq(SOM.txOf(A).kind, 'ask');
+
+  eq(SOM.localAction(A, 1, 'answer', 'yes', T0 + 12, 'a-ans').ok, true);
+  eq(SOM.answer(B, 1, 'yes', T0 + 12).ok, true);
+  eq(stripMeta(A), stripMeta(B), 'answer 等价');
+
+  eq(SOM.localAction(A, 0, 'pass', null, T0 + 15, 'a-pass').ok, true);
+  eq(SOM.passTurn(B, 0, T0 + 15).ok, true);
+  eq(SOM.hostTick(B, T0 + 15), true);
+  eq(stripMeta(A), stripMeta(B), 'pass 等价');
+
+  const C = mk2();
+  const D = mk();
+  SOM.localAction(C, 0, 'ask', '问题', T0 + 20, 'c-ask');
+  SOM.ask(D, 0, '问题', T0 + 20);
+  SOM.hostTick(D, T0 + 20);
+  eq(SOM.localAction(C, 0, 'guess', C.cards[0], T0 + 25, 'c-guess').ok, true);
+  eq(SOM.guess(D, 0, D.cards[0], T0 + 25).ok, true);
+  eq(SOM.hostTick(D, T0 + 25), true);
+  eq(stripMeta(C), stripMeta(D), 'guess 等价');
+  eq(SOM.txOf(C).kind, 'guess');
+  eq(C.lastReveal.txId, SOM.txOf(C).id);
+
+  const E = mk2();
+  const F = mk();
+  eq(SOM.localAction(E, 0, 'guess', E.cards[0], T0 + 30, 'e-direct-guess').ok, true);
+  eq(SOM.guess(F, 0, F.cards[0], T0 + 30).ok, true);
+  eq(SOM.hostTick(F, T0 + 30), true);
+  eq(stripMeta(E), stripMeta(F), 'ask 阶段直接猜等价');
+  eq(E.solved[0].questions, 0);
+});
+
+test('localAction 与 legacy 等价（语音猜词 / 生命模式猜错 / ready）', () => {
+  const A = mk2({ settings: { askMode: 'voice' } });
+  const B = mk({ settings: { askMode: 'voice' } });
+  eq(SOM.localAction(A, 0, 'guess', A.cards[0], T0 + 5, 'v-g').ok, true);
+  eq(SOM.guess(B, 0, B.cards[0], T0 + 5).ok, true);
+  eq(SOM.hostTick(B, T0 + 5), true);
+  eq(stripMeta(A), stripMeta(B), '语音猜中等价');
+
+  const L = mk2({ settings: { askMode: 'voice', lifeMode: true, lifeCount: 2 }, seatNames: ['a', 'b', 'c'] });
+  const M = mk({ settings: { askMode: 'voice', lifeMode: true, lifeCount: 2 }, seatNames: ['a', 'b', 'c'] });
+  eq(SOM.localAction(L, 0, 'guess', wrongWord(L, 0), T0 + 6, 'l-g').ok, true);
+  eq(SOM.guess(M, 0, wrongWord(M, 0), T0 + 6).ok, true);
+  eq(SOM.hostTick(M, T0 + 6), true);
+  eq(stripMeta(L), stripMeta(M), '生命模式猜错等价');
+  eq(L.lives[0], 1);
+
+  const R = mk2();
+  const Q = mk();
+  SOM.localAction(R, 0, 'ask', '问', T0 + 10, 'r-a');
+  SOM.ask(Q, 0, '问', T0 + 10);
+  SOM.hostTick(Q, T0 + 10);
+  SOM.localAction(R, 0, 'guess', R.cards[0], T0 + 11, 'r-g');
+  SOM.guess(Q, 0, Q.cards[0], T0 + 11);
+  SOM.hostTick(Q, T0 + 11);
+  SOM.localAction(R, 1, 'pass', null, T0 + 12, 'r-p');
+  SOM.passTurn(Q, 1, T0 + 12);
+  SOM.hostTick(Q, T0 + 12);
+  eq(R.phase, 'roundend');
+  eq(SOM.localAction(R, 1, 'ready', { on: true }, T0 + 13, 'r-r').ok, true);
+  eq(SOM.setReady(Q, 1, true, T0 + 13).ok, true);
+  eq(stripMeta(R), stripMeta(Q), 'ready 等价');
+});
+
+test('localAction 超时拒绝；hostTick v2 宽限期只在 opts.graceMs 生效', () => {
+  const S = mk2();
+  const dl = S.deadline;
+  eq(SOM.localAction(S, 0, 'ask', '太晚了', dl + 1, 'late'), { ok: false, error: 'EXPIRED' });
+  eq(SOM.hostTick(S, dl + 1, { graceMs: 1400 }), false, '宽限期内不超时');
+  eq(SOM.hostTick(S, dl + 1399, { graceMs: 1400 }), false, '宽限期末尾仍不超时');
+  eq(SOM.hostTick(S, dl + 1400, { graceMs: 1400 }), true, '宽限期外超时');
+  eq(SOM.txOf(S).kind, 'timeout');
+  eq(SOM.txOf(S).seq, SOM.intentBase(mk2()).seq + 1);
+  eq(S.turn.n, 2);
+});
+
+test('markDeparted / setNextPack 盖 tx', () => {
+  const S = mk2();
+  eq(SOM.markDeparted(S, 1, T0 + 10), true);
+  eq(SOM.txOf(S).kind, 'depart');
+  eq(SOM.txOf(S).by, 1);
+
+  const R = mk2();
+  SOM.localAction(R, 0, 'ask', '问', T0 + 10, 'x-a');
+  SOM.localAction(R, 0, 'guess', R.cards[0], T0 + 11, 'x-g');
+  SOM.localAction(R, 1, 'pass', null, T0 + 12, 'x-p');
+  eq(R.phase, 'roundend');
+  const seqBefore = SOM.txOf(R).seq;
+  eq(SOM.setNextPack(R, 'fruits', T0 + 13).changed, true);
+  eq(SOM.txOf(R).kind, 'config');
+  eq(SOM.txOf(R).seq, seqBefore + 1);
+});
+
+section('v2 合并');
+
+test('同 seq 远端胜出；更大 seq 胜出；冲突双方收敛到落库方', () => {
+  const base = mk2();
+  const A = clone(base);
+  const B = clone(base);
+  SOM.localAction(A, 0, 'ask', 'A 的问题', T0 + 10, 'opA');
+  SOM.localAction(B, 0, 'ask', 'B 的问题', T0 + 10, 'opB');
+  eq(SOM.txOf(A).seq, SOM.txOf(B).seq, '同 base 同 seq');
+  const mergedMember = SOM.mergeState(B, A, { seat: 1, isHost: false });
+  eq(SOM.txOf(mergedMember).id, 'opA', '远端(落库方)同 seq 胜出');
+  eq(mergedMember.turn.question, 'A 的问题');
+  const mergedHost = SOM.mergeState(B, A, { seat: 0, isHost: true });
+  eq(SOM.txOf(mergedHost).id, 'opA', '房主合并同 seq 同样取远端落库方');
+  const convA = SOM.mergeState(A, A, { seat: 0, isHost: true });
+  const convB = SOM.mergeState(B, A, { seat: 1, isHost: false });
+  eq(SOM.txOf(convA).id, SOM.txOf(convB).id, '双方收敛');
+
+  const C = clone(A);
+  SOM.localAction(C, 0, 'pass', null, T0 + 20, 'opC');
+  eq(SOM.txOf(C).seq, SOM.txOf(A).seq + 1);
+  const mergedHigh = SOM.mergeState(A, C, { seat: 0, isHost: true });
+  eq(SOM.txOf(mergedHigh).id, 'opC', '更高 seq 胜出');
+});
+
+test('锚点 tx 在顶层 tx 缺失时仍可读出并参与合并', () => {
+  const base = mk2();
+  const local = clone(base);
+  SOM.localAction(local, 0, 'ask', '锚点问题', T0 + 10, 'anchorTx');
+  delete local.tx;
+  eq(SOM.txOf(local).id, 'anchorTx', 'turn.tx 兜底');
+  const merged = SOM.mergeState(local, base, { seat: 0, isHost: false });
+  eq(SOM.txOf(merged).id, 'anchorTx', '锚点 tx 胜出旧 base');
+  eq(merged.turn.question, '锚点问题');
+
+  const roundLocal = clone(local);
+  SOM.localAction(roundLocal, 0, 'pass', null, T0 + 15, 'afterAnchor');
+  SOM.localAction(roundLocal, 1, 'ask', '轮到我了', T0 + 16, 'ask2');
+  SOM.localAction(roundLocal, 1, 'guess', roundLocal.cards[1], T0 + 17, 'g1');
+  SOM.localAction(roundLocal, 0, 'pass', null, T0 + 18, 'p1');
+  eq(roundLocal.phase, 'roundend');
+  delete roundLocal.tx;
+  delete roundLocal.turn;
+  eq(SOM.txOf(roundLocal).id, 'p1', 'roundResult.tx 兜底');
+});
+
+test('房主配置字段房主为准；派生字段随胜者整体切换；座次字段按 c 合并', () => {
+  const base = mk2();
+  const host = clone(base);
+  const member = clone(base);
+  member.settings = Object.assign({}, member.settings, { packId: 'fruits', rounds: 8 });
+  member.cards = { 0: '假词', 1: '假词2' };
+  member.racks = { 0: ['假词'], 1: ['假词2'] };
+  const m1 = SOM.mergeState(member, host, { seat: 1, isHost: false });
+  eq(m1.settings.packId, host.settings.packId, '成员合并以房主配置为准');
+  eq(m1.cards, host.cards);
+  const m2 = SOM.mergeState(host, member, { seat: 0, isHost: true });
+  eq(m2.settings.packId, host.settings.packId, '房主合并保留本地配置');
+  eq(m2.cards, host.cards);
+
+  const A = clone(base);
+  SOM.localAction(A, 0, 'ask', '问题', T0 + 10, 'q1');
+  const B = clone(A);
+  SOM.localAction(A, 1, 'answer', 'yes', T0 + 11, 'ansA');
+  SOM.localAction(A, 1, 'answer', 'no', T0 + 12, 'ansA2');
+  const older = clone(A);
+  older.answers[1] = { n: 1, value: 'yes', at: T0 + 11, c: 1, id: 'ansA' };
+  const merged = SOM.mergeState(A, older, { seat: 1, isHost: false });
+  eq(merged.answers[1].c, 2, '较大 c 保留');
+  eq(merged.answers[1].value, 'no');
+  const tieL = clone(A);
+  tieL.answers[1] = { n: 1, value: 'yes', at: T0 + 12, c: 2, id: 'tie' };
+  const tieM = SOM.mergeState(tieL, A, { seat: 1, isHost: false });
+  eq(tieM.answers[1].value, 'no', '同 c/at 取远端');
+  eq(B.answers, {});
+});
+
+/* ========== 12. 发件箱 outbox ========== */
+
+section('outbox 判定');
+
+function txItem(over) {
+  return Object.assign({
+    id: 'txA', seat: 0, kind: 'ask', payload: '我是动物吗？', mode: 'tx',
+    baseSeq: 1, baseGameNo: 1, baseRound: 1, basePhase: 'playing',
+    baseTurnN: 1, baseStep: 'ask', createdAt: 1000,
+  }, over || {});
+}
+
+test('tx 意图：未落库保持 pending，落库接受，竞争/超时拒绝，过期清理', () => {
+  const base = mk2();
+  const committed = clone(base);
+  SOM.localAction(committed, 0, 'ask', '我是动物吗？', T0 + 10, 'txA');
+  let item = txItem();
+  eq(SOM_OUTBOX.create({ storage: memStore(), now: () => 1500 }).evaluate(item, committed, { committed: false }).status, 'pending');
+  eq(SOM_OUTBOX.create({ storage: memStore(), now: () => 1500 }).evaluate(item, committed, { committed: true }).status, 'accepted');
+
+  const other = clone(base);
+  SOM.localAction(other, 0, 'ask', '别的问题', T0 + 10, 'txB');
+  const rej = SOM_OUTBOX.create({ storage: memStore(), now: () => 1500 }).evaluate(item, other, { committed: true });
+  eq(rej.status, 'rejected');
+  eq(rej.reason, 'superseded');
+
+  const progressed = clone(committed);
+  SOM.localAction(progressed, 0, 'guess', progressed.cards[0], T0 + 12, 'txG');
+  eq(SOM_OUTBOX.create({ storage: memStore(), now: () => 1500 }).evaluate(item, progressed, { committed: true }).status, 'accepted',
+    '后续转换推进后仍可由本座记录确认原意图已生效');
+
+  const timeout = clone(base);
+  SOM.hostTick(timeout, base.deadline + 1400, { graceMs: 1400 });
+  const rejT = SOM_OUTBOX.create({ storage: memStore(), now: () => 1500 }).evaluate(item, timeout, { committed: true });
+  eq(rejT.status, 'rejected');
+  eq(rejT.reason, 'timeout');
+
+  const later = SOM_OUTBOX.create({ storage: memStore(), now: () => 1000 + 30001, maxAgeMs: 30000 });
+  eq(later.evaluate(item, base, { committed: false }).status, 'expired');
+});
+
+test('record 回退：房主处理的 tx 接受，竞争拒绝，落库记录接受', () => {
+  const base = mk2();
+  const rec = {
+    id: 'recAsk', seat: 0, kind: 'ask', payload: '问题', mode: 'record', recordC: 1,
+    baseSeq: 1, baseGameNo: 1, baseRound: 1, basePhase: 'playing',
+    baseTurnN: 1, baseStep: 'ask', createdAt: 1000,
+  };
+  const box = SOM_OUTBOX.create({ storage: memStore(), now: () => 1500 });
+  const processed = clone(base);
+  SOM.localAction(processed, 0, 'ask', '问题', T0 + 10, 'hostTx');
+  eq(box.evaluate(rec, processed, { committed: false }).status, 'accepted', '房主处理回退记录');
+
+  const competed = clone(base);
+  SOM.localAction(competed, 0, 'ask', '别的问题', T0 + 10, 'hostOther');
+  eq(box.evaluate(rec, competed, { committed: true }).status, 'rejected');
+
+  const legacy = clone(base);
+  SOM.ask(legacy, 0, '问题', T0 + 10);
+  legacy.asks[0].id = 'recAsk';
+  legacy.asks[0].c = 1;
+  eq(box.evaluate(rec, legacy, { committed: true }).status, 'accepted', 'legacy 落库记录');
+});
+
+test('answer / ready：提交接受、晚到被改选覆盖、超时拒绝', () => {
+  const base = mk2();
+  SOM.localAction(base, 0, 'ask', '问题', T0 + 10, 'q1');
+  const baseStep = clone(base);
+  const box = SOM_OUTBOX.create({ storage: memStore(), now: () => 1500 });
+  const ansItem = {
+    id: 'ansA', seat: 1, kind: 'answer', payload: 'yes', mode: 'tx', recordC: 1,
+    baseSeq: SOM.intentBase(baseStep).seq, baseGameNo: 1, baseRound: 1, basePhase: 'playing',
+    baseTurnN: 1, baseStep: 'answer', createdAt: 1000,
+  };
+  const answered = clone(baseStep);
+  SOM.localAction(answered, 1, 'answer', 'yes', T0 + 12, 'ansA');
+  eq(box.evaluate(ansItem, answered, { committed: false }).status, 'pending');
+  eq(box.evaluate(ansItem, answered, { committed: true }).status, 'accepted');
+
+  const newer = clone(answered);
+  SOM.localAction(newer, 1, 'answer', 'no', T0 + 13, 'ansB');
+  const rej = box.evaluate(ansItem, newer, { committed: false });
+  eq(rej.status, 'rejected');
+  eq(rej.reason, 'superseded');
+
+  const moved = clone(baseStep);
+  SOM.localAction(moved, 0, 'pass', null, T0 + 20, 'p1');
+  const rejT = box.evaluate(ansItem, moved, { committed: true });
+  eq(rejT.status, 'rejected');
+  eq(rejT.reason, 'timeout');
+
+  const roundEnd = mk2();
+  SOM.localAction(roundEnd, 0, 'ask', '问题', T0 + 10, 'q1');
+  SOM.localAction(roundEnd, 0, 'guess', roundEnd.cards[0], T0 + 11, 'g1');
+  SOM.localAction(roundEnd, 1, 'pass', null, T0 + 12, 'p2');
+  eq(roundEnd.phase, 'roundend');
+  const readyItem = {
+    id: 'rdA', seat: 1, kind: 'ready', payload: { on: true }, mode: 'tx', recordC: 1,
+    baseSeq: SOM.intentBase(roundEnd).seq, baseGameNo: 1, baseRound: 1, basePhase: 'roundend',
+    baseTurnN: 0, baseStep: '', createdAt: 1000,
+  };
+  const readyState = clone(roundEnd);
+  SOM.localAction(readyState, 1, 'ready', { on: true }, T0 + 13, 'rdA');
+  eq(box.evaluate(readyItem, readyState, { committed: true }).status, 'accepted');
+  const nextRound = clone(readyState);
+  SOM.hostNextRound(nextRound, T0 + 14, seedRng(3), SOM.poolWords('animals'));
+  eq(nextRound.phase, 'playing');
+  eq(box.evaluate(readyItem, nextRound, { committed: true }).status, 'accepted', '准备在阶段推进后视为已接受');
+  const readyNewer = clone(readyState);
+  SOM.localAction(readyNewer, 1, 'ready', { on: false }, T0 + 15, 'rdB');
+  eq(box.evaluate(readyItem, readyNewer, { committed: false }).reason, 'superseded');
+});
+
+test('持久化 / 去重 / sync 移除已解决项', () => {
+  const store = memStore();
+  const box1 = SOM_OUTBOX.create({ storage: store, now: () => 1000 });
+  const a = box1.enqueue('1234', txItem());
+  const b = box1.enqueue('1234', txItem());
+  eq(box1.pending('1234').length, 1);
+  eq(a.id, b.id);
+  ok(a.createdAt > 0);
+  const box2 = SOM_OUTBOX.create({ storage: store, now: () => 1200 });
+  eq(box2.pending('1234').length, 1, '新实例读取到持久化意图');
+  const base = mk2();
+  const out = box2.sync('1234', base, { committed: false });
+  eq(out.pending.length, 1);
+  eq(out.resolved.length, 0);
+  const later = SOM_OUTBOX.create({ storage: store, now: () => 1000 + 30001, maxAgeMs: 30000 });
+  const out2 = later.sync('1234', base, { committed: false });
+  eq(out2.resolved.map((x) => x.status), ['expired']);
+  eq(SOM_OUTBOX.create({ storage: store }).pending('1234').length, 0);
+
+  const box3 = SOM_OUTBOX.create({ storage: store, now: () => 1000 });
+  const c = box3.enqueue('9999', txItem({ id: 'one' }));
+  box3.markAttempt('9999', c.id);
+  eq(box3.pending('9999')[0].attempts, 1);
+  box3.discard('9999', c.id);
+  eq(box3.pending('9999').length, 0);
+  box3.enqueue('9999', txItem({ id: 'keep' }));
+  box3.clearRoom('9999');
+  eq(box3.pending('9999').length, 0);
+});
+
+test('混合版本：旧成员无 c/id 记录经锚点 tx 合并仍保留且不丢房主配置', () => {
+  const host = mk2({ seatNames: ['甲', '乙'] });
+  SOM.localAction(host, 0, 'ask', '我是动物吗？', T0 + 10, 'mixAsk');
+  // 模拟旧客户端：无顶层 tx、记录无 c/id，只整体复制 turn 锚点
+  const legacyMember = clone(host);
+  legacyMember.settings = Object.assign({}, legacyMember.settings, { packId: 'fruits' });
+  eq(SOM.answer(legacyMember, 1, 'yes', T0 + 12).ok, true, 'legacy answer');
+  delete legacyMember.tx;
+  delete legacyMember.asks[0].c;
+  delete legacyMember.asks[0].id;
+  const merged = SOM.mergeState(host, legacyMember, { seat: 0, isHost: true });
+  eq(SOM.txOf(merged).id, 'mixAsk', '锚点 tx 保留');
+  eq(merged.settings.packId, host.settings.packId, '房主配置不被旧成员覆盖');
+  eq(merged.answers[1].value, 'yes', '旧成员回答记录合并保留');
+});
+
+test('确定性乱序/重复包模拟：多端收敛、无重复计分、每个意图有明确结果', () => {
+  const settings = { packId: 'animals', rounds: 3, turnTime: 90, lifeMode: false, lifeCount: 3, askMode: 'text' };
+  const base = mk2({ settings, seatNames: ['甲', '乙', '丙'], seed: 19 });
+  const rng = seedRng(123);
+  const nowBox = () => T0 + 2100;
+  const mkClient = (seat, isHost) => ({
+    seat,
+    isHost,
+    S: clone(base),
+    box: SOM_OUTBOX.create({ storage: memStore(), now: nowBox }),
+    lastAnsN: 0,
+  });
+  const clients = [mkClient(0, true), mkClient(1, false), mkClient(2, false)];
+  const packets = [];
+  const intents = [];
+  let tick = 0;
+  let idSeq = 0;
+
+  const emit = (fromSeat, st) => {
+    clients.forEach((c) => {
+      if (c.seat === fromSeat) return;
+      const delay = 1 + Math.floor(rng() * 4);
+      packets.push({ to: c.seat, st: clone(st), at: tick + delay });
+      if (rng() < 0.25) packets.push({ to: c.seat, st: clone(st), at: tick + delay + 1 + Math.floor(rng() * 3) });
+    });
+  };
+  const deliverDue = () => {
+    for (;;) {
+      const due = [];
+      packets.forEach((p, i) => { if (p.at <= tick) due.push(i); });
+      if (!due.length) break;
+      const pick = due[Math.floor(rng() * due.length)];
+      const p = packets.splice(pick, 1)[0];
+      const c = clients.find((x) => x.seat === p.to);
+      if (c) c.S = SOM.mergeState(c.S, p.st, { seat: c.seat, isHost: c.isHost });
+    }
+  };
+  const logical = () => T0 + 1000 + tick * 100;
+  const act = (c, kind, payload, baseInfo) => {
+    const id = 'sim-' + (++idSeq) + '-' + kind;
+    const r = SOM.localAction(c.S, c.seat, kind, payload, logical(), id);
+    if (!r || !r.ok) return false;
+    intents.push({
+      id: id, seat: c.seat, kind: kind, payload: payload, mode: 'tx',
+      baseSeq: baseInfo.seq, baseGameNo: baseInfo.gameNo, baseRound: baseInfo.round,
+      basePhase: baseInfo.phase, baseTurnN: baseInfo.turnN, baseStep: baseInfo.step,
+      createdAt: T0 + 1000,
+    });
+    emit(c.seat, c.S);
+    return true;
+  };
+  const answersVals = ['yes', 'no', 'sorta', 'idk'];
+  let round2Started = false;
+  let guard = 0;
+
+  while (tick < 500 && !round2Started && guard++ < 500) {
+    tick += 1;
+    deliverDue();
+    const H = clients[0].S;
+    if (H.phase === 'playing' && H.turn) {
+      const n = H.turn.n;
+      if (H.turn.step === 'ask') {
+        const A = clients.find((c) => c.seat === H.turn.seat);
+        if (A && A.S.phase === 'playing' && A.S.turn && A.S.turn.seat === A.seat && A.S.turn.step === 'ask' && A.S.turn.n === n) {
+          act(A, 'ask', '模拟问题#' + n, SOM.intentBase(A.S));
+        }
+      } else if (H.turn.step === 'answer') {
+        clients.forEach((c) => {
+          if (c.seat === H.turn.seat) return;
+          const cs = c.S;
+          if (cs.phase !== 'playing' || !cs.turn || cs.turn.n !== n || cs.turn.step !== 'answer') return;
+          if (c.lastAnsN === n) return;
+          const val = answersVals[Math.floor(rng() * answersVals.length)];
+          c.lastAnsN = n;
+          act(c, 'answer', val, SOM.intentBase(cs));
+        });
+        const A = clients.find((c) => c.seat === H.turn.seat);
+        if (A && A.S.phase === 'playing' && A.S.turn && A.S.turn.seat === A.seat && A.S.turn.step === 'answer' && A.S.turn.n === n) {
+          act(A, 'guess', A.S.cards[String(A.seat)], SOM.intentBase(A.S));
+        }
+      }
+    } else if (H.phase === 'roundend' && H.roundResult && H.roundResult.round === 1) {
+      clients.forEach((c) => {
+        if (c.S.phase !== 'roundend') return;
+        if (c.S.ready && c.S.ready[c.seat] && c.S.ready[c.seat].on) return;
+        act(c, 'ready', { on: true }, SOM.intentBase(c.S));
+      });
+      if (H.ready && H.ready['0'] && H.ready['0'].on && H.ready['1'] && H.ready['1'].on && H.ready['2'] && H.ready['2'].on) {
+        const okNext = SOM.hostNextRound(H, logical(), seedRng(31), SOM.poolWords('animals'));
+        if (okNext) {
+          emit(0, H);
+          round2Started = true;
+        }
+      }
+    }
+  }
+  ok(round2Started, '模拟未推进到第 2 局 tick=' + tick);
+  // 投递全部剩余包并再合并一轮，验证收敛
+  packets.forEach((p) => { p.at = -1; });
+  tick += 1;
+  deliverDue();
+  tick += 1;
+  deliverDue();
+
+  const a = clients[0].S;
+  clients.forEach((c) => {
+    eq(stripMeta(c.S), stripMeta(a), '席位 ' + c.seat + ' 与服务端房主收敛');
+    eq(SOM.txOf(c.S).id, SOM.txOf(a).id, 'tx id 收敛');
+    eq(c.S.round, 2, '进入第 2 局');
+  });
+  eq(a.history.length, 1, '第 1 局只结算一次');
+  const histSum = a.history[0].rows.reduce((s, r) => s + (Number(r.pts) || 0), 0);
+  const scoreSum = Object.keys(a.scores).reduce((s, k) => s + (Number(a.scores[k]) || 0), 0);
+  eq(scoreSum, histSum, '分数与历史结算一致，无重复计分');
+  eq(new Set(a.history[0].rows.map((r) => r.seat)).size, a.seatNames.length, '历史行每个座位唯一');
+  ok(intents.length >= 8, '模拟动作数不足: ' + intents.length);
+  intents.forEach((it) => {
+    const res = clients[0].box.evaluate(it, a, { committed: true });
+    ok(res && (res.status === 'accepted' || res.status === 'rejected'),
+      '意图未得到明确终态: ' + it.kind + ' ' + show(res));
+  });
 });
 
 /* ---------- 汇总 ---------- */

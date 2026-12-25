@@ -34,6 +34,10 @@
   // 倒计时校准
   var _timerOffset = 0;
   var _lastHostNow = 0;
+  var _clockReady = false;
+  var _outbox = (window.SOM_OUTBOX && typeof SOM_OUTBOX.create === 'function') ? SOM_OUTBOX.create({}) : null;
+  var _activeOutboxRoom = '';
+  var _lastFastPull = 0;
 
   // 本地界面状态
   var _layer = { current: null, panel: null, prevFocus: null, kind: '' };
@@ -154,6 +158,239 @@
     } catch (e) { /* ignore */ }
     if (_view && _view.code) return String(_view.code);
     return _roomCodeCache || '';
+  }
+  function outboxRoom() {
+    var code = roomCode() || _activeOutboxRoom;
+    if (code) _activeOutboxRoom = code;
+    return code;
+  }
+  function cloneState(v) {
+    if (!v || typeof v !== 'object') return v;
+    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return null; }
+  }
+  function logicalNow() { return Date.now() + _timerOffset; }
+  function clockReadyForAction() { return netIsHost() || _clockReady; }
+  function txOfState(st) {
+    if (window.SOM && typeof SOM.txOf === 'function') {
+      try { return SOM.txOf(st); } catch (e) { /* ignore */ }
+    }
+    return null;
+  }
+  function v2LocalEnabled() {
+    return !!(window.SOM && typeof SOM.localAction === 'function' && typeof SOM.isV2 === 'function'
+      && SOM.isV2(S) && _outbox);
+  }
+  function pendingOutbox() {
+    if (!_outbox) return [];
+    var code = outboxRoom();
+    if (!code) return [];
+    return _outbox.pending(code);
+  }
+  function hasPendingTransition() {
+    var arr = pendingOutbox();
+    for (var i = 0; i < arr.length; i++) {
+      var k = arr[i].kind;
+      if (k === 'ask' || k === 'pass' || k === 'guess') return true;
+    }
+    return false;
+  }
+  function pendingChipHTML() {
+    var on = pendingOutbox().length > 0;
+    return '<span class="chip chip-soft sync-pending" id="syncPending"' + (on ? '' : ' hidden') + ' role="status" aria-live="polite">同步中…</span>';
+  }
+  function updatePendingUI() {
+    var el = document.getElementById('syncPending');
+    if (el) el.hidden = pendingOutbox().length === 0;
+  }
+  function toastOutboxResolved(res) {
+    if (!res) return;
+    if (res.status === 'rejected') {
+      if ((res.kind === 'answer' || res.kind === 'ready') &&
+        res.result && res.result.reason === 'superseded') return;
+      if (res.result && res.result.winnerKind === 'timeout') toast('已超时，本回合已跳过', 'warn');
+      else toast('状态已被其他操作更新，本次操作未生效', 'warn');
+    } else if (res.status === 'expired') {
+      if (res.kind === 'answer') toast('回答提交超时，请重新选择', 'warn');
+      else if (res.kind === 'ready') toast('准备状态提交超时，请再点一次', 'warn');
+      else toast('操作超时未生效，请重试', 'warn');
+    }
+  }
+  function resolveOutboxAgainst(state, committed, allowRollback, prevState) {
+    if (!_outbox) return { pending: [], resolved: [], rollback: null };
+    var code = outboxRoom();
+    if (!code) return { pending: [], resolved: [], rollback: null };
+    var out = null;
+    try { out = _outbox.sync(code, state, { committed: !!committed }); } catch (e) { out = { pending: [], resolved: [] }; }
+    var rb = null;
+    var resolved = (out && out.resolved) || [];
+    for (var i = 0; i < resolved.length; i++) {
+      var r = resolved[i];
+      if (allowRollback && prevState && r.status === 'expired' && r.mode !== 'record' &&
+        (r.kind === 'ask' || r.kind === 'pass' || r.kind === 'guess') && r.prev) {
+        rb = r.prev;
+      }
+      toastOutboxResolved(r);
+    }
+    return { pending: (out && out.pending) || [], resolved: resolved, rollback: rb ? cloneState(rb) : null };
+  }
+  function intentRecordPresent(it) {
+    if (!S || !it) return false;
+    if (it.kind === 'answer') return !!(S.answers && S.answers[it.seat] && S.answers[it.seat].id === it.id);
+    if (it.kind === 'ready') return !!(S.ready && S.ready[it.seat] && S.ready[it.seat].id === it.id);
+    var map = it.kind === 'ask' ? S.asks : S.acts;
+    return !!(map && map[it.seat] && map[it.seat].id === it.id);
+  }
+  function writeLegacyRecord(seat, kind, payload, id, t) {
+    if (!window.SOM) return { ok: false, error: 'NO_MODULE' };
+    if (kind !== 'ask' && kind !== 'pass' && kind !== 'guess') return { ok: false, error: 'BAD_KIND' };
+    var map = kind === 'ask' ? S.asks : S.acts;
+    var prevC = map && map[seat] ? (Number(map[seat].c) || 0) : 0;
+    var r;
+    if (kind === 'ask') r = SOM.ask(S, seat, payload, t);
+    else if (kind === 'pass') r = SOM.passTurn(S, seat, t);
+    else r = SOM.guess(S, seat, payload, t);
+    if (!r || !r.ok) return r || { ok: false, error: 'FAILED' };
+    map = kind === 'ask' ? S.asks : S.acts;
+    if (map && map[seat]) {
+      map[seat].c = prevC + 1;
+      map[seat].id = id;
+    }
+    return { ok: true, recordC: prevC + 1 };
+  }
+  function enqueueIntent(item) {
+    if (!_outbox) return null;
+    var code = outboxRoom();
+    if (!code) return null;
+    if (item && !item.createdAt) item.createdAt = Date.now();
+    return _outbox.enqueue(code, item);
+  }
+  function dropPendingSeatRecords(seat, kind) {
+    if (!_outbox) return;
+    var code = outboxRoom();
+    if (!code) return;
+    var arr = _outbox.pending(code);
+    for (var i = 0; i < arr.length; i++) {
+      var it = arr[i];
+      if (it && it.seat === seat && it.kind === kind) {
+        try { _outbox.discard(code, it.id); } catch (e) { /* ignore */ }
+      }
+    }
+  }
+  function replayPendingOutbox() {
+    if (!_outbox || !S || !hasSON()) return false;
+    var code = outboxRoom();
+    if (!code) return false;
+    var items = _outbox.pending(code);
+    if (!items.length) return false;
+    var pushed = false;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!it || it.status !== 'pending') continue;
+      if (!_outbox.isAtBase(it, S)) continue;
+      if (intentRecordPresent(it)) continue;
+      var t = logicalNow();
+      if (it.kind === 'ask' || it.kind === 'pass' || it.kind === 'guess') {
+        if (!v2LocalEnabled() || !clockReadyForAction()) continue;
+        var rem = rawRemain();
+        if (rem != null && rem <= 0) {
+          _outbox.discard(code, it.id);
+          toast('操作已超时，请重试', 'warn');
+          continue;
+        }
+        if (rem != null && rem <= 400) {
+          var lr = writeLegacyRecord(it.seat, it.kind, it.payload, it.id, t);
+          if (!lr || !lr.ok) {
+            _outbox.discard(code, it.id);
+            toast('操作未能恢复，请重试', 'warn');
+            continue;
+          }
+          _outbox.update(code, it.id, { mode: 'record', recordC: lr.recordC, atLogical: t });
+          pushed = true;
+          continue;
+        }
+        var prev = cloneState(S);
+        var r = SOM.localAction(S, it.seat, it.kind, it.payload, t, it.id);
+        if (!r || !r.ok) {
+          _outbox.discard(code, it.id);
+          toast(r && r.error === 'EXPIRED' ? '操作已超时，请重试' : '操作未能提交，请重试', 'warn');
+          continue;
+        }
+        _outbox.update(code, it.id, { mode: 'tx', prev: prev, atLogical: t });
+        pushed = true;
+      } else if (it.kind === 'answer' || it.kind === 'ready') {
+        var r2 = SOM.localAction(S, it.seat, it.kind, it.payload, t, it.id);
+        if (!r2 || !r2.ok) {
+          _outbox.discard(code, it.id);
+          toast('提交未能恢复，请重新操作', 'warn');
+          continue;
+        }
+        _outbox.update(code, it.id, { mode: 'tx', recordC: r2.recordC, atLogical: t });
+        pushed = true;
+      }
+    }
+    return pushed;
+  }
+  function outboxTick() {
+    if (!_outbox || !S) return;
+    var code = outboxRoom();
+    if (!code) return;
+    var before = _outbox.pending(code);
+    if (!before.length) {
+      updatePendingUI();
+      return;
+    }
+    var out = resolveOutboxAgainst(S, false, true, S);
+    if (out.rollback) {
+      S = out.rollback;
+      _guessMode = false;
+      if (S.phase !== 'playing') _draftQuestion = '';
+      try { renderGame(); } catch (e) { /* ignore */ }
+    }
+    var pushed = replayPendingOutbox();
+    var pend2 = _outbox.pending(code);
+    if (!pend2.length) {
+      updatePendingUI();
+      if (pushed) SWR.pushState();
+      return;
+    }
+    var now = Date.now();
+    var needPush = pushed;
+    if (!needPush && _net && !_pushBusy) {
+      var last = 0;
+      var attempts = 0;
+      for (var i = 0; i < pend2.length; i++) {
+        var it = pend2[i];
+        var la = Number(it.lastAttemptAt) || 0;
+        if (la > last) last = la;
+        var at = Number(it.attempts) || 0;
+        if (at > attempts) attempts = at;
+      }
+      var wait = Math.min(2500, 700 * Math.pow(1.8, Math.min(attempts, 4)));
+      if (now - last >= wait) needPush = true;
+    }
+    if (needPush && _net) {
+      for (var j = 0; j < pend2.length; j++) {
+        try { _outbox.markAttempt(code, pend2[j].id); } catch (e) { /* ignore */ }
+      }
+      SWR.pushState();
+    }
+    if (_net && !netIsHost() && hasSON() && typeof SON.pull === 'function' && now - _lastFastPull >= 850) {
+      _lastFastPull = now;
+      try { SON.pull(); } catch (e) { /* ignore */ }
+    }
+    updatePendingUI();
+  }
+  function maybeFastPoll() {
+    if (!S || !hasSON() || !_net || typeof SON.pull !== 'function') return;
+    if (netIsHost()) return;
+    var rem = rawRemain();
+    var near = rem != null && rem <= 2500 && rem >= -3500;
+    var pending = pendingOutbox().length > 0;
+    if (!near && !pending) return;
+    var now = Date.now();
+    if (now - _lastFastPull < 850) return;
+    _lastFastPull = now;
+    try { SON.pull(); } catch (e) { /* ignore */ }
   }
   function inviteURL(code) {
     var c = String(code || '');
@@ -466,9 +703,9 @@
         '<div class="rule-section"><h3>' + ico('flag') + '一局怎么玩</h3><ul>' +
           '<li>发牌：每人得到一张互不相同的<b>额头词</b>；面前 24 张候选<b>卡牌架</b>，自己的词一定在其中。</li>' +
           '<li>提问模式：房主开局前可选<b>线下语音</b>（默认）或<b>线上文字</b>。线上文字使用打字/快捷问题并由全桌按钮回答；线下语音由玩家口头提问和回答，系统只负责回合、计时、翻牌、猜词与跳过。</li>' +
-          '<li>线上文字提问：轮到你时，打字（≤40 字）或用快捷问题芯片，问一个关于自己额头词的「是 / 不是」问题。</li>' +
+          '<li>线上文字提问：轮到你时，打字（≤40 字）或点「快捷提问」从悬浮列表选常用问题填入，问一个关于自己额头词的「是 / 不是」问题；也可以不提问，直接点「直接猜答案」猜词。</li>' +
           '<li>线上文字回答：全桌其他玩家各选「是 / 不是 / 算吧 / 不知道」，可改选，提问者实时看到。</li>' +
-          '<li>翻牌与行动：把被排除的牌在卡牌架上翻倒（仅本机可见，可随时重新立起）；线上文字回答后或线下语音口头问答后，选择「跳过本回合」或猜一张仍立着的牌。</li>' +
+          '<li>翻牌与行动：把被排除的牌在卡牌架上翻倒（仅本机可见，可随时重新立起）；轮到你时随时可选择「跳过本回合」或猜一张仍立着的牌。</li>' +
           '<li>猜中：得分并停止获得回合（仍可在线上回答或线下语音帮大家回答）；猜错：玩偶爆炸，标准模式直接出局，生命模式破一个气球。</li>' +
           '<li>最后机会：只剩最后一名未猜中的玩家时，TA 还能再获得一次回合；线上文字可再问一次，线下语音可直接口头提问并猜词；跳过或超时则本局直接结束。</li>' +
         '</ul></div>' +
@@ -507,7 +744,7 @@
     if (!S || S.phase !== 'playing' || S.deadline == null) return null;
     var d = Number(S.deadline);
     if (!isFinite(d)) return null;
-    return d - (Date.now() + _timerOffset);
+    return d - logicalNow();
   }
   function remainMs() {
     var r = rawRemain();
@@ -517,38 +754,43 @@
     var st = S && S.settings ? S.settings : defaultSettings();
     return (Number(st.turnTime) || 60) * 1000;
   }
-  function recordClock(state) {
+  function recordClock(state, skipCalib) {
     if (!state) return;
     var h = Number(state.hostNow || state._ts || 0);
-    if (!h) return;
     // 房主本机就是权威时钟，不校准
-    if (netIsHost()) { _lastHostNow = h; _timerOffset = 0; return; }
+    if (netIsHost()) { _lastHostNow = h; _timerOffset = 0; _clockReady = true; return; }
+    if (skipCalib) return;
+    if (!h) return;
     if (_lastHostNow && h < _lastHostNow) return; // 旧快照不回拨
-    if (h === _lastHostNow) return;               // 同一 hostNow 沿用已保存偏移
+    if (h === _lastHostNow) { _clockReady = true; return; } // 同一 hostNow 沿用已保存偏移
     _lastHostNow = h;
     var savedOff = readLS(LS_TIMER);
     var savedHn = readLS(LS_TIMER_HN);
     if (savedOff != null && savedHn != null && Number(savedHn) === h && isFinite(Number(savedOff))) {
       _timerOffset = Number(savedOff);
+      _clockReady = true;
       return;
     }
     _timerOffset = h - Date.now();
+    _clockReady = true;
     writeLS(LS_TIMER, String(_timerOffset));
     writeLS(LS_TIMER_HN, String(h));
   }
   // 切前后台 / pageshow：只重校计时，不整页重绘
   function recalibTimer() {
     if (!S) return;
-    if (netIsHost()) { _timerOffset = 0; return; }
+    if (netIsHost()) { _timerOffset = 0; _clockReady = true; return; }
     var h = Number(S.hostNow || S._ts || 0);
     if (!h) return;
     var savedOff = readLS(LS_TIMER);
     var savedHn = readLS(LS_TIMER_HN);
     if (savedOff != null && savedHn != null && Number(savedHn) === h && isFinite(Number(savedOff))) {
       _timerOffset = Number(savedOff);
+      _clockReady = true;
       return;
     }
     _timerOffset = h - Date.now();
+    _clockReady = true;
     writeLS(LS_TIMER, String(_timerOffset));
     writeLS(LS_TIMER_HN, String(h));
   }
@@ -583,6 +825,7 @@
     if (!S) return;
     updateTimers();
     updateHostLate();
+    maybeFastPoll();
   }
 
   /* ---------------- 揭晓去重（内存 + sessionStorage 兜底） ---------------- */
@@ -649,7 +892,6 @@
   }
   function canGuessNow() {
     if (!S || S.phase !== 'playing' || !S.turn) return false;
-    if (!isVoiceMode() && S.turn.step !== 'answer') return false;
     var me = mySeat();
     if (me !== Number(S.turn.seat)) return false;
     if (isDeparted(me) || isSolvedSeat(me) || isOutSeat(me)) return false;
@@ -1025,7 +1267,7 @@
             '<span class="chip">等候室</span>' +
             '<span class="chip chip-soft" id="waitCountChip">' + count + ' / ' + MAX_SEATS + ' 人</span>' +
           '</div>' +
-          '<div class="hud-right">' + netChipHTML() +
+          '<div class="hud-right">' + pendingChipHTML() + netChipHTML() +
             '<button class="icon-btn" type="button" data-act="open-rules" aria-label="玩法规则">' + ico('help') + '</button>' +
           '</div>' +
         '</div>' +
@@ -1216,7 +1458,7 @@
     try { if (typeof SOM.poolWords === 'function') pool = SOM.poolWords(settings.packId); } catch (e) { pool = null; }
     var st = null;
     try {
-      st = SOM.createState({ settings: settings, seatNames: names, pool: pool, now: Date.now() });
+      st = SOM.createState({ settings: settings, seatNames: names, pool: pool, now: Date.now(), v2: true });
     } catch (e) {
       toast('开局失败，请刷新重试', 'warn');
       return;
@@ -1230,6 +1472,14 @@
       st.departed.sort(function (a, b) { return a - b; });
     }
     _mySeatCache = typeof _view.seat === 'number' ? _view.seat : 0;
+    var startCode = (_view && _view.code) ? String(_view.code) : roomCode();
+    if (startCode) {
+      _roomCodeCache = startCode;
+      _activeOutboxRoom = startCode;
+    }
+    if (_outbox) {
+      try { _outbox.clearRoom(outboxRoom()); } catch (e) { /* ignore */ }
+    }
     _draftQuestion = '';
     _guessMode = false;
     _histOpen = null;
@@ -1449,21 +1699,29 @@
       seen[c] = 1; uniq.push(c);
     }
     var chipsHTML = uniq.map(function (c) {
-      return '<button class="chip" type="button" data-act="chip-q" data-v="' + esc(c) + '">' + esc(c) + '</button>';
+      return '<button class="chip" type="button" role="menuitem" data-act="chip-q" data-v="' + esc(c) + '">' + esc(c) + '</button>';
     }).join('');
     var draftLen = charLen(_draftQuestion);
-    return '<section class="card action-card">' +
+    var picking = !!_guessMode && canGuessNow();
+    return '<section class="card action-card" data-picking="' + (picking ? '1' : '0') + '">' +
       '<div class="section-title">轮到你提问 <span class="st-count">是 / 否问题 · ≤' + QUESTION_MAX + ' 字</span></div>' +
       '<div class="q-box">' +
         '<textarea class="input q-input" id="qInput" rows="3" placeholder="问一个能用 是 / 不是 / 算吧 / 不知道 回答的问题…" aria-label="你的问题">' + esc(_draftQuestion) + '</textarea>' +
         '<span class="char-count' + (draftLen >= QUESTION_MAX - 5 ? ' near' : '') + '" id="qCount">' + draftLen + '/' + QUESTION_MAX + '</span>' +
       '</div>' +
-      '<div class="chips q-chips">' + chipsHTML + '</div>' +
+      '<div class="q-quick-row">' +
+        '<button class="q-quick-btn" type="button" id="quickBtn" data-act="toggle-quick" aria-expanded="false" aria-controls="quickSheet">' +
+          ico('question') + '<span>快捷提问</span><span class="q-quick-caret" aria-hidden="true">▾</span>' +
+        '</button>' +
+        '<div class="quick-sheet" id="quickSheet" role="menu" aria-label="快捷提问" hidden>' + chipsHTML + '</div>' +
+      '</div>' +
       '<div class="action-btns">' +
         '<button class="btn btn-primary btn-lg" type="button" data-act="send-question">' + ico('question') + '发送问题</button>' +
+        '<button class="btn btn-secondary btn-lg' + (picking ? ' is-on' : '') + '" type="button" data-act="open-guess">' +
+          ico('guess') + (picking ? '取消猜牌' : '直接猜答案') + '</button>' +
         '<button class="btn btn-ghost" type="button" data-act="pass-turn">跳过本回合</button>' +
       '</div>' +
-      '<p class="action-tip">提问后全桌（除你之外）各自回答；你可以根据回答再决定跳过或猜词。' +
+      '<p class="action-tip">提问后全桌（除你之外）各自回答；也可以不提问，直接点「直接猜答案」猜词。' +
         (S.turn && S.turn.lastChance ? '这是最后机会回合，跳过会直接结束本局！' : '') + '</p>' +
     '</section>';
   }
@@ -1569,6 +1827,7 @@
     return '<section class="card action-card">' +
       hint +
       '<div class="question-bubble is-big"><span class="qb-label">' + esc(nm) + ' 的问题</span><p>' + esc(q) + '</p></div>' +
+      answersListHTML(actor) +
       answerButtonsHTML(actor) +
       curHTML +
       '<p class="action-tip">' + (S.turn && S.turn.lastChance
@@ -1668,8 +1927,8 @@
   function playingHTML() {
     var total = Number(S.settings && S.settings.rounds) || 5;
     var round = Number(S.round) || 1;
-    return '<div class="screen playing">' +
-      '<header class="hud game-hud">' +
+    return '<div class="screen playing" data-turn-key="' + esc(stateTurnKey(S)) + '">' +
+      '<header class="hud game-hud" data-region="hud">' +
         '<div class="hud-row">' +
           '<div class="hud-left">' +
             '<svg style="width:26px;height:26px;flex:0 0 auto" viewBox="0 0 120 120" aria-hidden="true"><use href="#logo-felt"/></svg>' +
@@ -1683,7 +1942,7 @@
         '</div>' +
         '<div class="hud-row">' +
           '<div class="hud-left">' + turnChipHTML() + '</div>' +
-          '<div class="hud-right">' + netChipHTML() + '</div>' +
+          '<div class="hud-right">' + pendingChipHTML() + netChipHTML() + '</div>' +
         '</div>' +
         '<div class="host-late" id="hostLate" hidden>房主端好像掉线了，正在等待同步…</div>' +
       '</header>' +
@@ -1695,6 +1954,68 @@
         '<button class="btn btn-text btn-sm" type="button" data-act="open-rules">' + ico('help') + '怎么玩</button>' +
       '</div>' +
     '</div>';
+  }
+
+  function playingRegionKey(el) {
+    if (!el || !el.classList) return '';
+    if (el.classList.contains('game-hud')) return 'hud';
+    if (el.classList.contains('lastchance-banner')) return 'lastchance';
+    if (el.classList.contains('desk-grid')) return 'desk';
+    if (el.classList.contains('action-card')) return 'action';
+    if (el.classList.contains('rack-card')) return 'rack';
+    if (el.classList.contains('playing-foot')) return 'foot';
+    return '';
+  }
+
+  // 对局页区域级局部更新：状态同步不重建仍是同一回合提问中的 #qInput，避免丢焦点/收软键盘/打断输入法
+  function patchPlaying() {
+    var cur = appEl ? $('.screen.playing', appEl) : null;
+    if (!cur) { paintApp('playing', playingHTML()); return; }
+    var tmp = document.createElement('div');
+    tmp.innerHTML = playingHTML();
+    var nextScreen = tmp.firstElementChild;
+    if (!nextScreen) { paintApp('playing', playingHTML()); return; }
+    var oldNodes = Array.prototype.slice.call(cur.children);
+    var oldByKey = {};
+    var i;
+    for (i = 0; i < oldNodes.length; i++) {
+      var k = playingRegionKey(oldNodes[i]);
+      if (k) oldByKey[k] = oldNodes[i];
+    }
+    var newNodes = Array.prototype.slice.call(nextScreen.children);
+    var turnKey = stateTurnKey(S);
+    var prevTurnKey = cur.getAttribute('data-turn-key') || '';
+    var oldAction = oldByKey.action;
+    var newAction = null;
+    for (i = 0; i < newNodes.length; i++) if (playingRegionKey(newNodes[i]) === 'action') newAction = newNodes[i];
+    var oldQ = oldAction ? oldAction.querySelector('#qInput') : null;
+    var oldPicking = oldAction ? (oldAction.getAttribute('data-picking') || '') : '';
+    var newPicking = newAction ? (newAction.getAttribute('data-picking') || '') : '';
+    var keepAction = !!(oldQ && newAction && newAction.querySelector('#qInput') &&
+      prevTurnKey === turnKey && oldPicking === newPicking);
+    var keepScroll = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var desired = [];
+    for (i = 0; i < newNodes.length; i++) {
+      var node = newNodes[i];
+      var key = playingRegionKey(node);
+      var oldEl = key ? oldByKey[key] : null;
+      if (key === 'action' && keepAction && oldAction) desired.push(oldAction);
+      else if (oldEl && oldEl.outerHTML === node.outerHTML) desired.push(oldEl);
+      else desired.push(node);
+    }
+    for (i = 0; i < oldNodes.length; i++) {
+      if (desired.indexOf(oldNodes[i]) < 0 && oldNodes[i].parentNode === cur) cur.removeChild(oldNodes[i]);
+    }
+    for (i = 0; i < desired.length; i++) {
+      var want = desired[i];
+      var at = cur.children[i] || null;
+      if (at !== want) cur.insertBefore(want, at);
+    }
+    while (cur.children.length > desired.length) cur.removeChild(cur.lastElementChild);
+    cur.setAttribute('data-turn-key', turnKey);
+    var noAnim = $all('.question-bubble, .lastchance-banner', cur);
+    for (i = 0; i < noAnim.length; i++) noAnim[i].style.animation = 'none';
+    try { window.scrollTo(0, keepScroll); } catch (e) { /* ignore */ }
   }
 
   // 整屏重绘时保留输入焦点/光标/滚动位置（#qInput 草稿由 _draftQuestion 恢复）
@@ -1745,6 +2066,85 @@
     el.classList.toggle('near', n >= QUESTION_MAX - 5);
   }
 
+  function afterLocalStateChange(prevPhase, prevGameNo, prevRound) {
+    if (!S) return;
+    if (S.gameNo !== prevGameNo) {
+      _histOpen = null;
+      _guessMode = false;
+      _draftQuestion = '';
+    } else if (S.round !== prevRound) {
+      _guessMode = false;
+      _draftQuestion = '';
+    }
+    if (S.round !== prevRound || S.gameNo !== prevGameNo) pruneRackStore();
+    if (S.phase !== 'playing') {
+      _guessMode = false;
+      _draftQuestion = '';
+    }
+    if (prevPhase !== S.phase && S.phase !== 'playing' && _layer.current === 'sheet') closeLayer();
+  }
+
+  function localTimeChoice() {
+    if (!clockReadyForAction()) return 'record';
+    var rem = rawRemain();
+    if (rem != null && rem <= 0) return 'expired';
+    if (rem != null && rem <= 400) return 'record';
+    return 'tx';
+  }
+
+  function transitionPendingBlock() {
+    if (hasPendingTransition()) {
+      toast('上一步还在同步，请稍候', 'warn');
+      return true;
+    }
+    return false;
+  }
+
+  function runLocalTransition(me, kind, payload, id) {
+    var prevSnap = cloneState(S);
+    var base = SOM.intentBase(S);
+    var t = logicalNow();
+    var r = SOM.localAction(S, me, kind, payload, t, id);
+    if (!r || !r.ok) return r || { ok: false, error: 'FAILED' };
+    var txId = r.txId || id;
+    _outbox.enqueue(outboxRoom(), {
+      id: txId, seat: me, kind: kind, payload: payload, atLogical: t,
+      baseSeq: base.seq, baseGameNo: base.gameNo, baseRound: base.round,
+      basePhase: base.phase, baseTurnN: base.turnN, baseStep: base.step, baseDeadline: base.deadline,
+      mode: 'tx', prev: prevSnap, createdAt: Date.now()
+    });
+    return { ok: true, id: txId };
+  }
+
+  function runRecordFallback(me, kind, payload, id) {
+    var base = SOM.intentBase(S);
+    var t = logicalNow();
+    var lr = writeLegacyRecord(me, kind, payload, id, t);
+    if (!lr || !lr.ok) return lr || { ok: false, error: 'FAILED' };
+    _outbox.enqueue(outboxRoom(), {
+      id: id, seat: me, kind: kind, payload: payload, atLogical: t,
+      baseSeq: base.seq, baseGameNo: base.gameNo, baseRound: base.round,
+      basePhase: base.phase, baseTurnN: base.turnN, baseStep: base.step, baseDeadline: base.deadline,
+      mode: 'record', recordC: lr.recordC, createdAt: Date.now()
+    });
+    return { ok: true, id: id };
+  }
+
+  function toastQuestionError(e, input) {
+    if (e === 'EMPTY') {
+      toast('先写一个问题吧', 'warn');
+      if (input) { try { input.focus(); } catch (err) { /* ignore */ } }
+    } else if (e === 'TOO_LONG') {
+      toast('问题最多 ' + QUESTION_MAX + ' 个字哦', 'warn');
+      if (input) { try { input.focus(); } catch (err) { /* ignore */ } }
+    } else if (e === 'NOT_YOUR_TURN' || e === 'WRONG_STEP' || e === 'DEPARTED') {
+      toast('现在不能提问了', 'warn');
+      renderGame();
+    } else {
+      toast('问题没发出去，再试一次', 'warn');
+    }
+  }
+
   function sendQuestion() {
     if (!S || S.phase !== 'playing' || !S.turn) return;
     if (isVoiceMode()) { toast('线下语音模式无需发送问题', 'warn'); return; }
@@ -1754,27 +2154,40 @@
     var input = document.getElementById('qInput');
     var raw = input ? input.value : _draftQuestion;
     if (!window.SOM || typeof SOM.ask !== 'function') { toast('游戏模块还没加载好', 'warn'); return; }
-    var r = SOM.ask(S, me, raw, Date.now());
-    if (!r || !r.ok) {
-      var e = r && r.error;
-      if (e === 'EMPTY') {
-        toast('先写一个问题吧', 'warn');
-        if (input) { try { input.focus(); } catch (err) { /* ignore */ } }
-      } else if (e === 'TOO_LONG') {
-        toast('问题最多 ' + QUESTION_MAX + ' 个字哦', 'warn');
-        if (input) { try { input.focus(); } catch (err) { /* ignore */ } }
-      } else if (e === 'NOT_YOUR_TURN' || e === 'WRONG_STEP' || e === 'DEPARTED') {
-        toast('现在不能提问了', 'warn');
-        renderGame();
-      } else {
-        toast('问题没发出去，再试一次', 'warn');
+    var prevPhase = S.phase, prevGameNo = S.gameNo, prevRound = S.round;
+    if (v2LocalEnabled()) {
+      if (transitionPendingBlock()) return;
+      var mode = localTimeChoice();
+      if (mode === 'expired') { toast('本回合已超时，等待推进', 'warn'); renderGame(); return; }
+      var id = _outbox.makeId(me, 'ask');
+      var rr = mode === 'tx' ? runLocalTransition(me, 'ask', raw, id) : runRecordFallback(me, 'ask', raw, id);
+      if (!rr || !rr.ok) {
+        toastQuestionError(rr && rr.error, input);
+        return;
       }
+      _draftQuestion = '';
+      _guessMode = false;
+      afterLocalStateChange(prevPhase, prevGameNo, prevRound);
+      renderGame();
+      SWR.pushState();
+      return;
+    }
+    var r = SOM.ask(S, me, raw, logicalNow());
+    if (!r || !r.ok) {
+      toastQuestionError(r && r.error, input);
       return;
     }
     _draftQuestion = '';
     _guessMode = false;
     renderGame();
     SWR.pushState();
+  }
+
+  function toastPassError(e) {
+    if (e === 'NOT_YOUR_TURN') toast('还没轮到你行动', 'warn');
+    else if (e === 'DEPARTED') toast('你已离席，不能操作', 'warn');
+    else toast('现在不能跳过', 'warn');
+    renderGame();
   }
 
   function passTurn() {
@@ -1782,13 +2195,27 @@
     var me = mySeat();
     if (me !== Number(S.turn.seat)) return;
     if (!window.SOM || typeof SOM.passTurn !== 'function') { toast('游戏模块还没加载好', 'warn'); return; }
-    var r = SOM.passTurn(S, me, Date.now());
-    if (!r || !r.ok) {
-      var e = r && r.error;
-      if (e === 'NOT_YOUR_TURN') toast('还没轮到你行动', 'warn');
-      else if (e === 'DEPARTED') toast('你已离席，不能操作', 'warn');
-      else toast('现在不能跳过', 'warn');
+    var prevPhase = S.phase, prevGameNo = S.gameNo, prevRound = S.round;
+    if (v2LocalEnabled()) {
+      if (transitionPendingBlock()) return;
+      var mode = localTimeChoice();
+      if (mode === 'expired') { toast('本回合已超时，等待推进', 'warn'); renderGame(); return; }
+      var id = _outbox.makeId(me, 'pass');
+      var rr = mode === 'tx' ? runLocalTransition(me, 'pass', null, id) : runRecordFallback(me, 'pass', null, id);
+      if (!rr || !rr.ok) {
+        toastPassError(rr && rr.error);
+        return;
+      }
+      _draftQuestion = '';
+      _guessMode = false;
+      afterLocalStateChange(prevPhase, prevGameNo, prevRound);
       renderGame();
+      SWR.pushState();
+      return;
+    }
+    var r = SOM.passTurn(S, me, logicalNow());
+    if (!r || !r.ok) {
+      toastPassError(r && r.error);
       return;
     }
     _draftQuestion = '';
@@ -1797,19 +2224,42 @@
     SWR.pushState();
   }
 
+  function toastAnswerError(e) {
+    if (e === 'DEPARTED') toast('你已离席，不能回答', 'warn');
+    else if (e === 'WRONG_STEP') toast('本回合已经结束了', 'warn');
+    else if (e === 'NOT_ANSWERER') toast('行动者不用回答自己的问题', 'warn');
+    else toast('回答没提交上，再点一次', 'warn');
+    renderGame();
+  }
+
   function submitAnswer(v) {
     if (!S || S.phase !== 'playing' || !S.turn || isVoiceMode() || S.turn.step !== 'answer') return;
     var me = mySeat();
     if (me === Number(S.turn.seat)) return;
     if (!window.SOM || typeof SOM.answer !== 'function') { toast('游戏模块还没加载好', 'warn'); return; }
-    var r = SOM.answer(S, me, v, Date.now());
-    if (!r || !r.ok) {
-      var e = r && r.error;
-      if (e === 'DEPARTED') toast('你已离席，不能回答', 'warn');
-      else if (e === 'WRONG_STEP') toast('本回合已经结束了', 'warn');
-      else if (e === 'NOT_ANSWERER') toast('行动者不用回答自己的问题', 'warn');
-      else toast('回答没提交上，再点一次', 'warn');
+    if (v2LocalEnabled()) {
+      dropPendingSeatRecords(me, 'answer');
+      var base = SOM.intentBase(S);
+      var t = logicalNow();
+      var id = _outbox.makeId(me, 'answer');
+      var r = SOM.localAction(S, me, 'answer', v, t, id);
+      if (!r || !r.ok) {
+        toastAnswerError(r && r.error);
+        return;
+      }
+      _outbox.enqueue(outboxRoom(), {
+        id: id, seat: me, kind: 'answer', payload: v, atLogical: t,
+        baseSeq: base.seq, baseGameNo: base.gameNo, baseRound: base.round,
+        basePhase: base.phase, baseTurnN: base.turnN, baseStep: base.step, baseDeadline: base.deadline,
+        mode: 'tx', recordC: r.recordC, createdAt: Date.now()
+      });
       renderGame();
+      SWR.pushState();
+      return;
+    }
+    var ra = SOM.answer(S, me, v, logicalNow());
+    if (!ra || !ra.ok) {
+      toastAnswerError(ra && ra.error);
       return;
     }
     renderGame();
@@ -1824,6 +2274,51 @@
     }
     _guessMode = !_guessMode;
     renderGame();
+  }
+
+  function hideQuickSheet() {
+    var sheet = document.getElementById('quickSheet');
+    if (sheet) sheet.hidden = true;
+    var btn = document.getElementById('quickBtn');
+    if (btn) {
+      btn.classList.remove('is-on');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function positionQuickSheet() {
+    var sheet = document.getElementById('quickSheet');
+    var btn = document.getElementById('quickBtn');
+    if (!sheet || !btn || sheet.hidden) return;
+    var rect = btn.getBoundingClientRect();
+    var row = btn.parentNode;
+    var rowRect = row && row.getBoundingClientRect ? row.getBoundingClientRect() : rect;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 844;
+    var gap = 6;
+    var margin = 10;
+    var width = Math.min(Math.max(rect.width, 260), vw - margin * 2);
+    var spaceBelow = vh - rect.bottom - margin - gap;
+    var spaceAbove = rect.top - margin - gap;
+    var openAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
+    var avail = Math.max(120, Math.min(340, openAbove ? spaceAbove : spaceBelow));
+    var shift = Math.min(0, vw - margin - (rowRect.left + width));
+    if (shift < margin - rowRect.left) shift = margin - rowRect.left;
+    sheet.style.width = width + 'px';
+    sheet.style.left = shift + 'px';
+    sheet.style.maxHeight = avail + 'px';
+    sheet.classList.toggle('is-above', openAbove);
+  }
+
+  function toggleQuickSheet() {
+    var sheet = document.getElementById('quickSheet');
+    var btn = document.getElementById('quickBtn');
+    if (!sheet || !btn) return;
+    if (!sheet.hidden) { hideQuickSheet(); return; }
+    sheet.hidden = false;
+    btn.classList.add('is-on');
+    btn.setAttribute('aria-expanded', 'true');
+    positionQuickSheet();
   }
 
   function guessWarnText(word) {
@@ -1869,18 +2364,45 @@
     if (!S || S.phase !== 'playing' || !S.turn) { closeLayer(); return; }
     var w = String(word || '');
     var me = mySeat();
-    if (me !== Number(S.turn.seat) || (!isVoiceMode() && S.turn.step !== 'answer')) {
+    if (me !== Number(S.turn.seat)) {
       closeLayer();
       toast('现在不能猜词', 'warn');
       renderGame();
       return;
     }
     if (!window.SOM || typeof SOM.guess !== 'function') { toast('游戏模块还没加载好', 'warn'); return; }
-    var r = SOM.guess(S, me, w, Date.now());
+    if (v2LocalEnabled() && hasPendingTransition()) {
+      closeLayer();
+      toast('上一步还在同步，请稍候', 'warn');
+      return;
+    }
+    var prevPhase = S.phase, prevGameNo = S.gameNo, prevRound = S.round;
+    if (v2LocalEnabled()) {
+      var mode = localTimeChoice();
+      if (mode === 'expired') { closeLayer(); toast('本回合已超时，等待推进', 'warn'); renderGame(); return; }
+      var id = _outbox.makeId(me, 'guess');
+      var rr = mode === 'tx' ? runLocalTransition(me, 'guess', w, id) : runRecordFallback(me, 'guess', w, id);
+      if (!rr || !rr.ok) {
+        var er = rr && rr.error;
+        if (er === 'NOT_IN_RACK') toast('这张牌不在你的卡架里', 'warn');
+        else if (er === 'NOT_YOUR_TURN') toast('还没轮到你行动', 'warn');
+        else if (er === 'DEPARTED') toast('你已离席，不能猜词', 'warn');
+        else toast('暂时不能猜词', 'warn');
+        closeLayer();
+        renderGame();
+        return;
+      }
+      _guessMode = false;
+      closeLayer();
+      afterLocalStateChange(prevPhase, prevGameNo, prevRound);
+      renderGame();
+      SWR.pushState();
+      return;
+    }
+    var r = SOM.guess(S, me, w, logicalNow());
     if (!r || !r.ok) {
       var e = r && r.error;
       if (e === 'NOT_IN_RACK') toast('这张牌不在你的卡架里', 'warn');
-      else if (e === 'NOT_ASKED') toast('先提问或跳过，才能猜词', 'warn');
       else if (e === 'NOT_YOUR_TURN') toast('还没轮到你行动', 'warn');
       else if (e === 'DEPARTED') toast('你已离席，不能猜词', 'warn');
       else toast('暂时不能猜词', 'warn');
@@ -1940,7 +2462,8 @@
 
   function renderPlaying() {
     if (!S || S.phase !== 'playing') return;
-    paintApp('playing', playingHTML());
+    if (appEl && appEl.dataset.screen === 'playing' && $('.screen.playing', appEl)) patchPlaying();
+    else paintApp('playing', playingHTML());
     updateTimers();
     updateHostLate();
     maybeReveal();
@@ -2073,6 +2596,30 @@
     return s + '</span>';
   }
 
+  function nextPackCardHTML(isHost) {
+    var curId = (S && S.settings && S.settings.packId) || 'mixed';
+    if (!isHost) {
+      var curPack = packById(curId);
+      var label = curPack
+        ? ((curPack.icon ? curPack.icon + ' ' : '') + curPack.name + '（' + packWordCount(curPack) + ' 词）')
+        : curId;
+      return '<section class="card settings-card">' +
+        '<div class="section-title">下一局词库 <span class="st-count">房主可改</span></div>' +
+        '<div class="setting-col"><div class="setting-label">' + ico('star') + '卡包</div><div class="setting-value">' + esc(label) + '</div></div>' +
+        '<p class="setting-hint">房主可在下一局开始前更换词库。</p></section>';
+    }
+    var opts = packList().map(function (pk) {
+      var cnt = packWordCount(pk);
+      return '<option value="' + esc(pk.id) + '"' + (pk.id === curId ? ' selected' : '') + '>' +
+        esc((pk.icon ? pk.icon + ' ' : '') + pk.name + '（' + cnt + ' 词）') + '</option>';
+    }).join('');
+    return '<section class="card settings-card">' +
+      '<div class="section-title">下一局词库 <span class="st-count">房主</span></div>' +
+      '<div class="setting-col"><div class="setting-label">' + ico('star') + '卡包</div>' +
+        '<select class="pack-select" id="nextPackSelect" data-act="set-next-pack" aria-label="选择下一局词库">' + opts + '</select></div>' +
+      '<p class="setting-hint">第 ' + esc((Number(S.round) || 1) + 1) + ' 局将使用该词库发牌，不影响本局答案与得分。</p></section>';
+  }
+
   function roundendHTML() {
     var rr = roundResultOf();
     var round = Number(S.round) || (rr && Number(rr.round)) || 1;
@@ -2106,7 +2653,7 @@
             '<span class="chip chip-soft">' + esc(isVoiceMode() ? '线下语音' : '线上文字') + '</span>' +
             (S.settings && S.settings.lifeMode ? '<span class="chip chip-last">生命模式</span>' : '') +
           '</div>' +
-          '<div class="hud-right">' + netChipHTML() + '</div>' +
+          '<div class="hud-right">' + pendingChipHTML() + netChipHTML() + '</div>' +
         '</div>' +
       '</header>' +
       '<div class="round-banner">' +
@@ -2122,6 +2669,7 @@
         '<div class="section-title">累计总分 <span class="st-count">实时排名</span></div>' +
         scoreStripHTML() +
       '</section>' +
+      (isLast ? '' : nextPackCardHTML(isHost)) +
       '<section class="card ready-card">' +
         '<div class="ready-line">' +
           '<span>已准备 <b>' + readyCnt + '</b> / ' + active.length + ' 人</span>' +
@@ -2151,9 +2699,31 @@
     if (isDeparted(me)) return;
     if (!window.SOM || typeof SOM.setReady !== 'function') { toast('游戏模块还没加载好', 'warn'); return; }
     var cur = readyOn(me);
-    var r = SOM.setReady(S, me, !cur, Date.now());
-    if (!r || !r.ok) {
-      if (r && r.error === 'NOT_ACTIVE') toast('你已离席，不能准备', 'warn');
+    if (v2LocalEnabled()) {
+      dropPendingSeatRecords(me, 'ready');
+      var base = SOM.intentBase(S);
+      var t = logicalNow();
+      var id = _outbox.makeId(me, 'ready');
+      var r = SOM.localAction(S, me, 'ready', { on: !cur }, t, id);
+      if (!r || !r.ok) {
+        if (r && r.error === 'NOT_ACTIVE') toast('你已离席，不能准备', 'warn');
+        else toast('没准备好，再点一次', 'warn');
+        renderGame();
+        return;
+      }
+      _outbox.enqueue(outboxRoom(), {
+        id: id, seat: me, kind: 'ready', payload: { on: !cur }, atLogical: t,
+        baseSeq: base.seq, baseGameNo: base.gameNo, baseRound: base.round,
+        basePhase: base.phase, baseTurnN: base.turnN, baseStep: base.step, baseDeadline: base.deadline,
+        mode: 'tx', recordC: r.recordC, createdAt: Date.now()
+      });
+      renderGame();
+      SWR.pushState();
+      return;
+    }
+    var rr = SOM.setReady(S, me, !cur, logicalNow());
+    if (!rr || !rr.ok) {
+      if (rr && rr.error === 'NOT_ACTIVE') toast('你已离席，不能准备', 'warn');
       else toast('没准备好，再点一次', 'warn');
       renderGame();
       return;
@@ -2304,7 +2874,7 @@
         '</div>' +
         '<div class="hud-row">' +
           '<div class="hud-left"><span class="chip chip-soft">推理大师争夺战</span></div>' +
-          '<div class="hud-right">' + netChipHTML() + '</div>' +
+          '<div class="hud-right">' + pendingChipHTML() + netChipHTML() + '</div>' +
         '</div>' +
       '</header>' +
       '<section class="finish-hero">' +
@@ -2388,8 +2958,8 @@
 
   function revealKey(lr) {
     if (!lr || !S) return '';
-    // turn.n 每局从 1 重新开始，key 里必须带 round/gameNo
-    return [roomCode() || '-', S.gameNo || 1, S.round || 1, lr.n, lr.seat, lr.type].join('-');
+    // turn.n 每局从 1 重新开始，key 里必须带 round/gameNo；v2 再加 txId 防止同回合重放
+    return [roomCode() || '-', S.gameNo || 1, S.round || 1, lr.n, lr.seat, lr.type, lr.txId || ''].join('-');
   }
 
   function confettiHTML(count) {
@@ -2559,16 +3129,35 @@
       return;
     }
     var prev = S;
-    var prevPhase = prev ? prev.phase : '';
-    var prevGameNo = prev ? (prev.gameNo || 1) : 0;
-    var prevRound = prev ? (prev.round || 1) : 0;
-    var prevTurnKey = stateTurnKey(prev);
+    var cold = !prev || !prev.phase;
+    var rc = roomCode();
+    if (rc) _activeOutboxRoom = rc;
+    var resolved = resolveOutboxAgainst(state, cold, !cold, prev);
+    if (resolved.rollback) state = resolved.rollback;
     S = state;
     _view = null;
     _waitSig = '';
     _waitStructSig = '';
     _leaving = false;
-    recordClock(S);
+    var skipCalib = false;
+    if (!cold) {
+      var stx = txOfState(S);
+      if (stx) {
+        var pend = pendingOutbox();
+        for (var pi = 0; pi < pend.length; pi++) {
+          if (pend[pi] && pend[pi].mode !== 'record' && pend[pi].id === stx.id) { skipCalib = true; break; }
+        }
+      }
+    }
+    recordClock(S, skipCalib);
+    var replayed = false;
+    if (_outbox && pendingOutbox().length) {
+      try { replayed = replayPendingOutbox(); } catch (e) { replayed = false; }
+    }
+    var prevTurnKey = stateTurnKey(prev);
+    var prevPhase = prev ? prev.phase : '';
+    var prevGameNo = prev ? (prev.gameNo || 1) : 0;
+    var prevRound = prev ? (prev.round || 1) : 0;
     var gameNo = S.gameNo || 1;
     var round = S.round || 1;
     var turnKey = stateTurnKey(S);
@@ -2595,6 +3184,8 @@
     // 回合变化后关掉旧的猜牌确认弹层
     if (_layer.current === 'sheet' && prevTurnKey && prevTurnKey !== turnKey) closeLayer();
     renderGame();
+    updatePendingUI();
+    if (replayed) SWR.pushState();
   };
 
   /* ---------------- 昵称 / 推送 ---------------- */
@@ -2606,30 +3197,82 @@
     return -1;
   }
 
-  // 房主保护：远端回包若是旧快照（阶段/场次/局/回合更早），不覆盖本地
+  // 房主保护：远端回包若是旧快照（阶段/场次/局/回合/seq 更早），不覆盖本地
   function pushedOlder(local, remote) {
     if (!local || !remote || !local.phase || !remote.phase) return false;
+    var lt = txOfState(local);
+    var rt = txOfState(remote);
+    if (lt || rt) {
+      var tg = Number(local.gameNo) || 0;
+      var rg = Number(remote.gameNo) || 0;
+      if (tg !== rg) return rg < tg;
+      var tr = Number(local.round) || 0;
+      var rr = Number(remote.round) || 0;
+      if (tr !== rr) return rr < tr;
+      if (lt && rt) {
+        var ls = Number(lt.seq) || 0;
+        var rs = Number(rt.seq) || 0;
+        if (ls !== rs) return rs < ls;
+        return false;
+      }
+      if (lt && !rt) return true;
+      if (!lt && rt) return false;
+    }
     var lp = phaseRank(local.phase);
     var rp = phaseRank(remote.phase);
     if (lp !== rp) return rp < lp;
     var lg = Number(local.gameNo) || 0;
-    var rg = Number(remote.gameNo) || 0;
-    if (lg !== rg) return rg < lg;
+    var rg2 = Number(remote.gameNo) || 0;
+    if (lg !== rg2) return rg2 < lg;
     var lr = Number(local.round) || 0;
-    var rr = Number(remote.round) || 0;
-    if (lr !== rr) return rr < lr;
-    var lt = local.turn ? (Number(local.turn.n) || 0) : 0;
-    var rt = remote.turn ? (Number(remote.turn.n) || 0) : 0;
-    if (lt !== rt) return rt < lt;
+    var rr2 = Number(remote.round) || 0;
+    if (lr !== rr2) return rr2 < lr;
+    var ltn = local.turn ? (Number(local.turn.n) || 0) : 0;
+    var rtn = remote.turn ? (Number(remote.turn.n) || 0) : 0;
+    if (ltn !== rtn) return rtn < ltn;
     return false;
   }
 
   var _pushBusy = false;
   var _pushPending = false;
   var _pushWaiters = [];
+  var _pushFails = 0;
+  var _pushRetryTimer = 0;
+
+  function handlePushFail() {
+    var tnow = Date.now();
+    if (tnow - _lastSyncToast > 4000) {
+      _lastSyncToast = tnow;
+      toast('同步失败，正在重试…', 'warn');
+    }
+    if (_pushRetryTimer) return;
+    _pushFails = Math.min(_pushFails + 1, 3);
+    _pushRetryTimer = window.setTimeout(function () {
+      _pushRetryTimer = 0;
+      if (S && hasSON() && typeof SON.pushState === 'function') SWR.pushState();
+    }, 1000 * _pushFails);
+  }
+
+  function adoptMemberPushed(local, remote) {
+    var out = null;
+    if (window.SOM && typeof SOM.mergeState === 'function') {
+      try { out = SOM.mergeState(local, remote, { seat: mySeat(), isHost: false }); } catch (e) { out = null; }
+    }
+    if (!out || typeof out !== 'object') out = remote;
+    out.rev = remote.rev != null ? remote.rev : out.rev;
+    out._ts = remote._ts != null ? remote._ts : out._ts;
+    out._pushId = remote._pushId != null ? remote._pushId : out._pushId;
+    return out;
+  }
 
   function applyPushResult(local, r) {
+    if (r && r.ok === false) {
+      handlePushFail();
+      return;
+    }
     if (r && r.state) {
+      _pushFails = 0;
+      if (_pushRetryTimer) { clearTimeout(_pushRetryTimer); _pushRetryTimer = 0; }
       var remote = r.state;
       if (netIsHost()) {
         if (pushedOlder(local, remote)) {
@@ -2637,7 +3280,7 @@
           local._ts = remote._ts != null ? remote._ts : local._ts;
           local._pushId = remote._pushId != null ? remote._pushId : local._pushId;
           // 刚落库的是旧快照：稍后把本地更新状态补推上去
-          if (r.ok !== false && S) _pushPending = true;
+          if (S) _pushPending = true;
           return;
         }
         var merged = (window.SOM && typeof SOM.mergeState === 'function')
@@ -2652,23 +3295,22 @@
           if (S) _pushPending = true;
           return;
         }
-        var writtenOlder = pushedOlder(merged, remote);
         S = merged;
-        recordClock(S);
+        recordClock(S, true);
+        resolveOutboxAgainst(remote, true, false, null);
+        var writtenOlder = pushedOlder(merged, remote);
         renderGame();
-        if (writtenOlder && r.ok !== false) _pushPending = true;
+        updatePendingUI();
+        if (writtenOlder) _pushPending = true;
         return;
       }
-      if (S !== local) return;
-      S = remote;
-      recordClock(S);
+      if (S !== local) { if (S) _pushPending = true; return; }
+      // 成员：与同词相遇一致，用本地最新 S 与回包合并，避免覆盖推送期间的新点击/改选
+      S = adoptMemberPushed(local, remote);
+      recordClock(S, true);
+      resolveOutboxAgainst(remote, true, false, null);
       renderGame();
-    } else if (r && r.ok === false) {
-      var tnow = Date.now();
-      if (tnow - _lastSyncToast > 4000) {
-        _lastSyncToast = tnow;
-        toast('同步失败，请稍后重试', 'warn');
-      }
+      updatePendingUI();
     }
   }
 
@@ -2685,8 +3327,8 @@
       return Promise.resolve()
         .then(function () { return SON.pushState(local); })
         .then(function (r) {
-          try { applyPushResult(local, r); } catch (e) { /* ignore */ }
-        }, function () { /* ignore */ })
+          try { applyPushResult(local, r); } catch (e) { handlePushFail(); }
+        }, function () { handlePushFail(); })
         .then(function () {
           if (_pushPending && S) {
             _pushPending = false;
@@ -2712,6 +3354,12 @@
       if (_leaving || stillSeated) { _leaving = false; return; }
     }
     _leaving = false;
+    var closeRoom = outboxRoom();
+    if (closeRoom && _outbox) {
+      try { _outbox.clearRoom(closeRoom); } catch (e) { /* ignore */ }
+    }
+    _activeOutboxRoom = '';
+    _lastFastPull = 0;
     S = null;
     _view = null;
     _waitSig = '';
@@ -2719,6 +3367,8 @@
     _guessMode = false;
     _draftQuestion = '';
     _histOpen = null;
+    if (_pushRetryTimer) { clearTimeout(_pushRetryTimer); _pushRetryTimer = 0; }
+    _pushFails = 0;
     closeLayer(true);
     stopReveal();
     if (appEl) {
@@ -2760,7 +3410,12 @@
     var prevGameNo = S.gameNo;
     var prevRound = S.round;
     var changed = false;
-    try { changed = !!SOM.hostTick(S, Date.now()); } catch (e) { changed = false; }
+    try {
+      var tickOpts = (SOM.isV2 && SOM.isV2(S))
+        ? { graceMs: SOM.TIMEOUT_GRACE_MS || 1400 }
+        : null;
+      changed = tickOpts ? !!SOM.hostTick(S, Date.now(), tickOpts) : !!SOM.hostTick(S, Date.now());
+    } catch (e) { changed = false; }
     if (!changed) return;
     recordClock(S);
     if (S.gameNo !== prevGameNo) {
@@ -2820,6 +3475,12 @@
       if (_layer.current) {
         e.preventDefault();
         closeLayer();
+        return;
+      }
+      var qsEsc = document.getElementById('quickSheet');
+      if (qsEsc && !qsEsc.hidden) {
+        e.preventDefault();
+        hideQuickSheet();
       }
       return;
     }
@@ -2894,6 +3555,17 @@
     if (act === 'set-pack') {
       if (!_view || !_view.isHost) { paintWaiting(); return; }
       hostSetWaiting({ packId: String(t.value || '') });
+      return;
+    }
+    if (act === 'set-next-pack') {
+      if (!S || S.phase !== 'roundend' || !netIsHost()) { renderGame(); return; }
+      if (!window.SOM || typeof SOM.setNextPack !== 'function') return;
+      var r = SOM.setNextPack(S, String(t.value || ''));
+      if (!r || !r.ok) { renderGame(); return; }
+      if (r.changed) {
+        renderGame();
+        SWR.pushState();
+      }
     }
   }
 
@@ -2915,6 +3587,10 @@
   function onDocClick(e) {
     var target = e.target;
     if (!target) return;
+    if (target.closest) {
+      var qs = document.getElementById('quickSheet');
+      if (qs && !qs.hidden && !target.closest('#quickSheet') && !target.closest('#quickBtn')) hideQuickSheet();
+    }
     var el = target.closest ? target.closest('[data-act]') : null;
     if (!el) return;
     var act = el.getAttribute('data-act');
@@ -2997,9 +3673,14 @@
         e.preventDefault();
         leaveConfirm();
         return;
+      case 'toggle-quick':
+        e.preventDefault();
+        toggleQuickSheet();
+        return;
       case 'chip-q':
         e.preventDefault();
         _draftQuestion = String(el.getAttribute('data-v') || '');
+        hideQuickSheet();
         var qi = document.getElementById('qInput');
         if (qi) {
           qi.value = _draftQuestion;
@@ -3067,7 +3748,17 @@
     }
   }
 
-  function onOnline() { SWR.setNet(true, true); }
+  function onOnline() {
+    SWR.setNet(true, true);
+    if (!S) return;
+    var pushed = false;
+    if (_outbox && pendingOutbox().length) {
+      try { pushed = replayPendingOutbox(); } catch (e) { pushed = false; }
+    }
+    if (pushed) SWR.pushState();
+    else if (_outbox && pendingOutbox().length) outboxTick();
+    else if (netIsHost()) SWR.pushState();
+  }
   function onOffline() { SWR.setNet(false, false); }
 
   function onVisible() {
@@ -3075,6 +3766,7 @@
     if (!S) return;
     try { recalibTimer(); } catch (e) { /* ignore */ }
     tickTimer();
+    if (_outbox && pendingOutbox().length) outboxTick();
   }
 
   /* ---------------- 初始化 ---------------- */
@@ -3113,6 +3805,10 @@
     window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('pageshow', onVisible);
+    window.addEventListener('resize', function () {
+      var qs = document.getElementById('quickSheet');
+      if (qs && !qs.hidden) positionQuickSheet();
+    });
 
     if (navigator && navigator.onLine === false) _net = false;
     refreshNetUI();
@@ -3121,6 +3817,8 @@
     window.setInterval(hostLoop, 600);
     // 倒计时：200ms 只更新环形/数字，不整页重绘
     window.setInterval(tickTimer, 200);
+    // 发件箱：700ms 驱动重放、重试与过期回滚
+    window.setInterval(outboxTick, 700);
 
     if (!hasSON()) {
       // 联机模块缺失：降级为首页（点击创建/加入时提示）

@@ -93,20 +93,20 @@
 **线上文字模式**：
 
 1. **ask（提问阶段）**：轮到行动者 seat。
-   - 行动者输入问题（1~40 码点，去首尾空白）或点快捷问题芯片填入后发送 → 写自己的 `asks[seat] = { n, text, at }`；或直接跳过 → 写 `acts[seat] = { n, type:'pass', at }`。
-   - host tick 检测到 `asks[seat].n === turn.n` → 进入 `step='answer'`，`qCount[seat]++`，记录 `turn.question`，重置 `deadline = hostNow + turnTime*1000`。
+   - 行动者输入问题（1~40 码点，去首尾空白）或点快捷问题芯片填入后发送 → 写自己的 `asks[seat] = { n, text, at }`；或直接跳过 → 写 `acts[seat] = { n, type:'pass', at }`；或**不发送问题直接猜答案** → 写 `acts[seat] = { n, type:'guess', word, at }`（通过行动卡「发送问题」下方的「直接猜答案」入口进入猜牌并在牌架选牌确认）。
+   - host tick 检测到 `acts` 为 `pass` / `guess`（`n === turn.n`）时直接按行动处理；否则检测到 `asks[seat].n === turn.n` → 进入 `step='answer'`，`qCount[seat]++`，记录 `turn.question`，重置 `deadline = hostNow + turnTime*1000`。
 2. **answer（回答阶段）**：展示问题给全桌。
    - 所有有资格的回答者各自从 `是 / 不是 / 算吧 / 不知道` 选一个（可改选，直到本回合结束）→ 写 `answers[seat] = { n, value, at }`。
    - 行动者在本地翻牌；任意时刻可提交行动：
      - 跳过 → `acts[seat] = { n, type:'pass', at }`
-     - 猜测 → `acts[seat] = { n, type:'guess', word, at }`（`word` 必须是 `racks[seat]` 中的词；必须先提问进入 answer 阶段）
+     - 猜测 → `acts[seat] = { n, type:'guess', word, at }`（`word` 必须是 `racks[seat]` 中的词）
    - host tick 处理行动：
      - `pass` → 结束本回合，轮到下一位活跃求解者；若 `turn.lastChance` 为真则直接结算本局（原因 `lastChancePass`）。
      - `guess` → 判定（§3.4），写入 `lastReveal`，按结果更新状态/计分，再结束本回合或本局。
 3. **超时**（房主时钟）：
    - `deadline = 本回合开始/进入 answer 时 + turnTime*1000`（进入 answer 时重置；每回合开始设一次）。若到 `deadline` 行动者仍未提交任何 action → host 代按 `pass` 处理（若 `lastChance` 则结算本局）。
    - 回答者在回合结束前未作答视为未回答，不阻塞回合推进（行动者可随时行动，不必等齐）。
-   - 行动者提交问题进入 answer 后，若想直接猜也必须先提交过问题（保证 `qCount≥1`）；跳过不要求提问。
+   - 行动者可以在 ask 阶段不发送问题直接猜（或跳过），此时本回合不会产生提问/回答，`qCount[seat]` 保持原值（通常为 0），猜中时 `solved[seat].questions` 记录当时的 `qCount[seat]`；跳过不要求提问。
 
 **线下语音模式**：
 
@@ -133,7 +133,7 @@
 ### 3.4 猜测判定
 
 - host 校验：`racks[seat]` 包含 `word`（不合法则忽略该 action，保持等待，到超时按 pass 处理；UI 也不可能产生）。
-- 线上文字模式必须先提问进入 `answer` 阶段才能猜（否则 `NOT_ASKED`）；线下语音模式可在回合任意时刻直接猜。
+- 线上文字与线下语音模式均可在回合任意阶段（`ask` / `answer`）直接猜，无需先发送问题；文字模式 ask 阶段直接猜不会进入 answer，也不增加 `qCount`。
 - `word === cards[seat]` → **猜中**：
   - `solved[seat] = { word, at, turnN, questions: qCount[seat], order: (本局第几个猜中) }`
   - `lastReveal = { n, seat, type:'correct', word, at }`
@@ -155,7 +155,7 @@
 
 - 不设提问次数、名次权重；下列项目仅作**展示型奖项**不给分：
   - 「最快猜测」：本局第 1 个猜中者（已拿首个猜中奖）。
-  - 「最少提问」：仅线上文字模式计算——本局猜中者中 `questions` 最小者（并列都列出）；线下语音模式固定 `[]` 且界面不展示。
+  - 「最少提问」：仅线上文字模式计算——本局猜中者中 `questions` 最小者（并列都列出；直接猜不计提问，若猜中者全部 0 提问则并列 `0`）；线下语音模式固定 `[]` 且界面不展示。
 - `S.scores[seat]` 为整场累计分（跨局累加）。
 - `roundResult` 结构：
   ```js
@@ -174,6 +174,7 @@
 
 - 局数 `settings.rounds`：3 / 5 / 8（默认 5）。
 - `roundend`：全员点「准备好了」→ `ready` 全员为 on → host 自动进入下一局（`round++`，重新发牌 `dealRound`，清空本局 per-round 字段）；若已是最后一局 → `phase='finished'`。host 可「直接下一局 / 直接结算」强制推进；可在局间「结束整场」（二次确认）→ `finished`（`result='giveup'`）。
+- **局间可选词库（2026-12-24 增补）**：第 2 局及之后，每局开始前（即 `roundend` 且非最后一局）房主可在结算页选择下一局词库。选择仅改 `S.settings.packId`（host-owned），不改变本轮已发答案与得分；下一次 `dealRound`（无论全员 ready 自动开局还是房主「直接下一局」）按新词库发牌。未主动更换时沿用当前词库；成员端只读展示下一局词库。
 - `finished`：
   - 最终排名按 `scores` 降序，同分并列占位（5,5,2 → 1,1,3）。
   - 冠军称号「推理大师」；其余按名次展示总分（称号可扩展，见 §13）。
@@ -228,10 +229,10 @@
 **提问/回答区（按模式、角色与 step 变化）**：
 
 - **线上文字模式**：
-  - 我是行动者 · `step='ask'`：问题输入框（≤40 字）+ 快捷问题芯片（通用：我是动物吗？/ 我能吃吗？/ 我比椅子大吗？/ 我能装进兜里吗？/ 我是人造的吗？/ 我会飞吗？/ 我是交通工具吗？ + 当前卡包主题芯片若干）+「发送问题」+「跳过本回合」。
+  - 我是行动者 · `step='ask'`：问题输入框（≤40 字）+「快捷提问」按钮（点击在按钮下方悬浮弹层展示快捷问题，一行一个：通用 我是动物吗？/ 我能吃吗？/ 我比椅子大吗？/ 我能装进兜里吗？/ 我是人造的吗？/ 我会飞吗？/ 我是交通工具吗？ + 当前卡包主题问题若干；弹层相对按钮容器绝对定位，滚动时随页面自然移动不漂移；点选填入输入框、收起弹层并聚焦输入框，不自动发送；再点按钮、点弹层外或按 Escape 收起，窗口变化时自动避让视口边缘）+「发送问题」+ **紧随其下的「直接猜答案」**（点击切换猜牌模式，文案变「取消猜牌」；不发送问题，直接在卡牌架点选仍立着的牌 → 二次确认弹层 → 提交猜测）+「跳过本回合」。切入猜牌模式重绘行动卡时保留输入框草稿（`_draftQuestion`），不丢失已输入内容。
   - 我是行动者 · `step='answer'`：我的问题文本；各回答者回答实时列表（头像/昵称 + 是/不是/算吧/不知道 + 未答显示"思考中"）；主按钮「翻好了，跳过本回合」；次按钮「我猜是…」（点击卡牌架仍立着的牌 → 二次确认弹层 → 提交猜测）。
   - 我是其他玩家 · `step='ask'`：等待 XX 提问…（我的牌架与牌桌照常可操作）。
-  - 我是其他玩家 · `step='answer'`：大号问题文本 + 四个回答按钮（是 / 不是 / 算吧 / 不知道），点击即提交、可改选；行动者行动后本回合关闭（不可再改）。
+  - 我是其他玩家 · `step='answer'`：大号问题文本 + **全桌回答实时列表**（与行动者所见一致：头像/昵称 + 是/不是/算吧/不知道 + 未答显示"思考中"，本座位标注「（我）」）+ 四个回答按钮（是 / 不是 / 算吧 / 不知道），点击即提交、可改选；行动者行动后本回合关闭（不可再改）。**回答公示**：所有成员（含已猜中/已爆炸玩家）均可见彼此当前回答，随提交实时更新；仅显示当前 `turn.n` 的回答，线下语音模式不显示回答列表。
   - 我是已猜中/已爆炸玩家：提示「你已猜中/爆炸，本局继续帮大家回答问题」，仍显示回答按钮，不获得回合。
 - **线下语音模式**：
   - 行动者：显示「轮到你行动 · 线下语音」，提示口头向全桌提问并听取回答；系统不记录问题和答案；提供「我猜是…」与「跳过本回合」，**不设**问题输入框、快捷问题、回答列表或「我问完了」按钮；可直接猜词/跳过。
@@ -252,6 +253,7 @@
 - 展示型奖项：本局王冠 👑（最高分）、最快猜测；「最少提问」仅在线上文字模式展示。
 - 顶部/摘要显示当前提问模式（线上文字 / 线下语音）。
 - 累计总分条。
+- **下一局词库**（仅非最后一局显示）：房主可下拉选择下一局卡包（`SOM_WORDS.packs`，名称+词数）；成员只读展示当前下一局词库；切换后实时同步并影响下一次发牌，不影响本局结果。
 - 底部：全员「准备好了」→ 全员 ready 自动下一局（或最后一局进终局）；房主额外「直接下一局」（不等准备）与「结束整场」（二次确认）。
 
 ### 4.5 终局结算（`phase='finished'`）
@@ -276,7 +278,7 @@
 S = {
   schema: 1,
   settings: {
-    packId: 'mixed',      // 卡包 id
+    packId: 'mixed',      // 卡包 id（开局后可在非最后一局的 roundend 由房主改，供下一局发牌）
     rounds: 5,            // 3 | 5 | 8
     turnTime: 60,         // 45 | 60 | 90 秒
     lifeMode: false,      // 是否生命模式
@@ -297,28 +299,30 @@ S = {
     step: 'ask' | 'answer',
     lastChance: false,
     question: '',       // 已提交的问题文本
+    tx: { /* v2 转换元数据主锚点，见 §6.8 */ },
   },
   deadline: 1710000060000,   // 房主时钟；当前回合截止时间
   hostNow: 1710000000000,    // 房主写状态时的 Date.now()，用于校时
 
   // ── 玩家本人字段（按座位归属，仅本人写）──
-  asks:    { 0: { n: 1, text: '我是动物吗？', at: 1710000000000 } },
-  answers: { 1: { n: 1, value: 'yes'|'no'|'sorta'|'idk', at: ... } },
-  acts:    { 0: { n: 1, type: 'pass'|'guess', word?: '苹果', at: ... } },
-  ready:   { 0: { on: true, at: ... } },   // roundend / finished 准备
+  asks:    { 0: { n: 1, text: '我是动物吗？', at: ..., c: 1, id: '0-...-ask' } },
+  answers: { 1: { n: 1, value: 'yes'|'no'|'sorta'|'idk', at: ..., c: 1, id: '1-...-answer' } },
+  acts:    { 0: { n: 1, type: 'pass'|'guess', word?: '苹果', at: ..., c: 1, id: '0-...-guess' } },
+  ready:   { 0: { on: true, at: ..., c: 1, id: '0-...-ready' } },   // roundend / finished 准备
 
   // ── 本局结果（host-owned）──
   qCount: { 0: 2 },
   solved: { 0: { word: '苹果', turnN: 2, questions: 2, order: 1, at: ... } },
   out:    { 1: { at: ... } },
   lives:  { 0: 3, 1: 2 },
-  lastReveal: null | { n: 2, seat: 0, type: 'correct'|'wrong', word?, guess?, answer?, at },
-  roundResult: null | { /* 见 §3.5 */ },
+  lastReveal: null | { n: 2, seat: 0, txId: '0-...-guess', type: 'correct'|'wrong', word?, guess?, answer?, at },
+  roundResult: null | { /* 见 §3.5；v2 时含 tx 锚点 */ },
   scores: { 0: 21, 1: 0 },       // 整场累计
   history: [ /* roundResult[] */ ],
   result: null | 'done' | 'giveup' | 'limit',
   resultBy: 0 | null,
   departed: [2],
+  tx: { /* v2 转换元数据顶层镜像，见 §6.8 */ },
 
   rev: 12, _ts: 1710000000000, _pushId: '0-1710000000000-12',
 };
@@ -351,50 +355,50 @@ L = {
 - 加入仅限 `waiting`；开局后拒绝加入（"游戏已开始"）。
 - 房主 = seat 0；`status: waiting → playing → finished`；`roundend` 仍记 `playing`。
 
-### 6.2 字段所有权与合并协议（同 same-word）
+### 6.2 字段所有权与合并协议
 
-- **host-owned 字段**（合并时 `isHost ? local : remote`）：
-  `schema, settings, seatNames, cards, racks, phase, gameNo, round, turn, deadline, hostNow, qCount, solved, out, lives, lastReveal, roundResult, scores, history, result, resultBy, departed`。
-- **本人字段**（按座位 `at` 新旧合并，仅本人写）：`asks[seat], answers[seat], acts[seat], ready[seat]`。
-- `remote.gameNo/round` 与本机不同 → 丢弃本机的 per-round 字段（asks/answers/acts/ready/racks 本地状态随 round 重建），以远端为准。
+- **启用判定**：房间状态含合法 v2 `tx`（`tx.v === 2`，读取优先 `turn.tx` / `roundResult.tx` 锚点，缺失回退顶层 `tx`）即按 v2 合并；否则走旧版房主权威逻辑，无需握手。
+- **所有权分三组（v2）**：
+  1. **房主配置**（始终取房主）：`schema, settings, seatNames, cards, racks, gameNo, departed, pending`。对局中房主修改配置/发牌/离席/重开等必须盖房主 `tx` 递增 `seq`。
+  2. **派生整包**（不逐字段合并，整包取胜者）：`phase, round, turn, deadline, hostNow, qCount, solved, out, lives, lastReveal, roundResult, scores, history, result, resultBy`。胜者选择：校验 `tx.g/r` 与房主 `gameNo/round` 匹配（旧世代丢弃）→ 合法 v2 tx 优先于无 tx → `seq` 大者胜 → `seq` 相等保留远端（已落库方）。平手取远端可避免同序号并发转换来回翻转。
+  3. **回合字段**（按座位合并）：`asks, answers, acts, ready`。先比较每座位单调计数 `c`，再比较房主时钟域 `at`，相等取远端；跨局/跨轮时按世代较新一方整体取（防止乱序旧包回写旧局字段），阶段切换时 `ready` 清空。
+- 胜出包写回扁平字段、锚点 `tx` 和顶层 `tx` 镜像；`scores/history` 绝不逐字段合并，避免重复计分。
+- 双方都无 `tx` 时保留旧版规则（`isHost ? local : remote` 房主权威；本人字段按 `at` 合并）。
+- `remote.gameNo/round` 与本机不同 → per-round 字段不跨局合并；本地卡牌架状态按 round 本地重建。
 - 翻转卡牌状态纯本地，不进共享状态。
 - rev 乐观锁：`rev = remote.rev+1`，`netUpdateGameState(..., expectRev)` 条件更新；冲突重读重合并最多 3 次（200/500/1000ms）；PostgREST 不支持时按 same-word 自动降级；收到 `rev <= lastRev` 丢弃。
-- 任何在座玩家都可推送（merged push）；host 600ms tick 是唯一自动推进入口；成员只写自己的字段。
-- 推送串行化、2.5s 轮询兜底、visibility/pageshow/online 重建、重订阅 2s。
+- 推送串行化、2.5s 轮询兜底；有 pending 意图或临近截止时临时加速拉取（约 850ms，仅拉取不广播）；visibility/pageshow/online 重建、重订阅 2s。
 
-### 6.3 房主 tick（`SOM.hostTick(S, now)`，600ms）
+### 6.3 房主 tick（`SOM.hostTick(S, now, opts)`，600ms）与本地推进
 
-按顺序（有变化返回 true）：
-1. `departed` 处理后的推进（若当前行动者/回答者离席）。
-2. `phase='playing'`：
-   - **线下语音**：跳过 ask/answer 阶段，直接检查当前行动者 `acts[turn.seat].n === turn.n`：
-     - `pass` → 推进（`lastChance` 则 `endRound('lastChancePass')`）；
-     - `guess` → 校验词在牌架后判定（§3.4）；非法词忽略并等超时；
-     - `now >= deadline` 且无有效 action → 代 pass（`lastChance` 则结算本局）。
-   - **线上文字**：
-     - `step='ask'`：若 `asks[turn.seat].n === turn.n` → 进入 answer（`qCount++`、`turn.question` 落库）；若 `acts[turn.seat].n === turn.n` → 处理 pass（或忽略非法 guess）；若 `now >= deadline` → 代 pass。
-     - `step='answer'`：若存在 `acts[turn.seat].n === turn.n` → 处理（pass / guess 判定）；若 `now >= deadline` 且无 action → 代 pass。
-   - 处理 pass/guess 后按 §3.3 推进下一回合或结算本局。
-   - 无活跃求解者 → 结算本局（`clear`）。
-3. `phase='roundend'`：
-   - 全员 ready（在座非离席）→ 若 `round < settings.rounds` 开下一局 `dealRound`；否则 `finished`（`result='done'`）。
-   - 房主显式按钮通过成员/host 自身写字段或专用 host action 触发（实现沿用 same-word：host 按钮直接改 S 并 push）。
-4. `phase='finished'`：全员 ready（再来一局）→ 新一场 `restartGame`。
-5. 在座未离席人数 < 2 → `finish('giveup', 0)`。
-6. 同一 `turn.n` 的处理必须幂等（重复 tick 不重复计分/推进）。
+- v2 房间中，行动者的 `ask/pass/guess`（含生命模式、最后机会、终局猜词）先由本机 `SOM.localAction(S, seat, kind, payload, logicalNow(), id)` 完成规则校验与确定性转换：本地当帧更新派生状态并盖 `tx`，再通过发件箱推送；`SOM.localAction` 与房主 `hostTick` 共用同一 reducer，结果等价。
+- 回答与准备不是转换：`answer/ready` 由本人本地写入带 `c/id` 的记录并推送，不递增 `tx.seq`（或沿用当前 `seq`）。
+- 房主仍负责生命周期：下一局/重开/结束/发牌/离席/`setNextPack`，以及超时推进；房主对旧客户端记录（无 `tx`）仍按旧 `hostTick` 处理。
+- `hostTick` 顺序（有变化返回 true）：
+  1. `departed` 处理后的推进（若当前行动者/回答者离席）。
+  2. `phase='playing'`：
+     - **线下语音**：跳过 ask/answer 阶段，直接检查当前行动者 `acts[turn.seat].n === turn.n`：`pass` → 推进；`guess` → 校验词在牌架后判定；非法词忽略；超时阈值 `now >= deadline + grace`。
+     - **线上文字**：`step='ask'` 先检查 `acts[turn.seat].n === turn.n`：`pass` → 推进；`guess` → 校验词在牌架后判定（非法词在宽限超时后按 pass 处理）；若 `acts` 无有效动作且 `asks[turn.seat].n === turn.n` → 进入 answer（`qCount++`、`turn.question` 落库）；超时 `now >= deadline + grace` → 代 pass。`step='answer'` 若存在 `acts[turn.seat].n === turn.n` → 处理 pass/guess；超时同理。若成员已本地推进（`turn.step` 已变化、`turn.n` 前进或 `tx` 已更新），旧记录不得重复应用。
+     - 处理 pass/guess 后按 §3.3 推进下一回合或结算本局；无活跃求解者 → 结算本局（`clear`）。
+  3. `phase='roundend'`：全员 ready（在座非离席）→ 若 `round < settings.rounds` 开下一局 `dealRound`；否则 `finished`（`result='done'`）。房主显式按钮改 `settings.packId` 通过 `SOM.setNextPack` 生成房主 `tx`。
+  4. `phase='finished'`：全员 ready（再来一局）→ 新一场 `restartGame`。
+  5. 在座未离席人数 < 2 → `finish('giveup', 0)`。
+  6. 同一 `turn.n` 的处理必须幂等（重复 tick 不重复计分/推进）。
+- **超时宽限**：v2 房间 `hostTick` 使用 `TIMEOUT_GRACE_MS = 1400`（`now >= deadline + 1400` 才由房主代 pass），让截止前已发出的动作有足够时间落库；本地动作本身仍要求 `logicalNow() <= deadline`，已过截止则本地拒绝并等待房主推进。与超时并发时仍按 `seq` 合并且同 `seq` 落库方胜，败者回滚并显式提示。
 
 ### 6.4 倒计时
 
-- host 每回合开始/进入 answer 时写 `deadline` 与 `hostNow = Date.now()`；成员 `timerOffset = hostNow - Date.now()` 并持久化（同 same-word）。
-- 显示剩余 = `deadline - (Date.now()+timerOffset)`，到 0 由 host 代 pass。
-- 超时不是成员自行推进；成员看到 `deadline + 6s` 仍未推进可显示「房主暂时离线，等待恢复…」。
+- 房主每回合开始/进入 answer 时写 `deadline` 与 `hostNow = Date.now()`；成员用 `timerOffset = hostNow - Date.now()` 校准并持久化（只接受权威远端状态，不被本地乐观时间污染）；所有本地动作/转换时间使用 `logicalNow() = Date.now() + timerOffset`。
+- 显示剩余 = `deadline - logicalNow()`；到 0 由房主在宽限后（v2：`deadline + 1400`）代 pass。临近截止（剩余 ≤ 2.5s 或已过截止 3.5s 内）时成员临时加速拉取以看到房主推进，独立于在途发件箱触发。
+- 超时不是成员自行推进；未校时或剩余 ≤ 400ms 时成员不本地转换，退回写原始记录由房主判定。
+- 成员看到 `deadline + 6s` 仍未推进可显示「房主暂时离线，等待恢复…」。
 
 ### 6.5 离席与房主离开
 
 - 成员离开：`netLeaveRoom` 移除 seat；host 检测座位消失 → `onPlayerLeft` → `SOM.markDeparted(S, seat, now)` + push。
 - 被标记 departed 的玩家字段（ask/answer/act/ready）全部失效；不计分、不占回合、不回答。
 - 房主离开：成员 `onClosed('host-left')`，提示后回首页。
-- 刷新恢复：`localStorage['stuckonme-online']={room,token,seat,name,at}` 同 token 回原座位；本地卡牌架状态按 round 恢复；未确认字段补发。
+- 刷新恢复：`localStorage['stuckonme-online']={room,token,seat,name,at}` 同 token 回原座位；本地卡牌架状态按 round 恢复；未确认意图从房间发件箱恢复并重放（见 §6.8）。
 
 ### 6.6 信任模型
 
@@ -405,6 +409,42 @@ L = {
 
 - `net.js` 中沿用 same-word 的 `BG.onlineStart` / `BG.onlineEnd`：房主真正开局（含再来一局）记起点；`status==='finished'` 时 `BG.onlineEnd(result)`（`done/giveup`）；`../track.js?v=...` 带 `data-mode="online"`。
 - 根 `index.html` 的 `GAMES` 末尾追加 + 定义 `ICO_SOM`；`rooms.html` 的 `GAMES` 追加 `{ key:'stuckonme-', name:'贴我头上OL', short:'贴我头上', icon:ICO_SOM, max:8, url:'stuck-on-me/index.html' }`。
+
+### 6.8 v2 转换协议与无丢失发件箱（2026-12-24 增补）
+
+**转换元数据 `tx`**（同时挂在 `turn.tx` / `roundResult.tx` 锚点与顶层 `tx` 镜像，读取优先锚点）：
+
+```js
+{
+  v: 2,
+  g: gameNo,
+  r: round,
+  seq: 2,                      // 每局/整场单调递增；已知最大 seq + 1
+  at: 1710000000000,           // 房主时钟域 logical time
+  by: 0,                       // 行动座位 / 房主座位
+  kind: 'ask' | 'pass' | 'guess' | 'timeout' | 'roundend' | 'nextround' |
+        'restart' | 'finish' | 'depart' | 'config' | 'start',
+  id: '0-...-ask',             // 唯一动作 id：去重 + 回执判定
+  base: { seq, gameNo, round, turnN, step, deadline } // 诊断与拒绝提示
+}
+```
+
+- 任何派生状态转换（ask→answer、pass、guess、timeout、roundend、下一局、重开、结束、离席、房主配置变更）都递增 `seq` 并生成新 `tx.id`；`answers/ready` 只写带 `c/id` 的座位记录，不产生转换。
+- 旧客户端整体复制 `turn/roundResult` 会保留锚点；旧客户端若重建 `turn` 不带 `tx`，房间自动回退旧行为（`mergeState` 无 tx 时走旧逻辑）。旧成员的无 `c/id` 普通记录仍由房主 `hostTick` 处理；新成员在旧房主下保持被动。
+
+**发件箱 `stuck-on-me/outbox.js`**（`window.SOM_OUTBOX`，纯状态机，无 DOM 依赖，持久化到 `localStorage['stuckonme-outbox-<room>']`，不可用时退化为内存）：
+
+- 每笔意图：`{ id, seat, kind: ask|answer|pass|guess|ready, payload, atLogical, baseSeq/baseGameNo/baseRound/basePhase/baseTurnN/baseStep/baseDeadline, mode:'tx'|'record', status:'pending', attempts, createdAt, prev? }`。
+- 同一客户端同一时刻只允许一个转换意图（ask/pass/guess）在途，前一笔未明确接受/拒绝前再次触发会提示「上一步还在同步，请稍候」；回答/准备可继续提交，改选会丢弃旧 pending。
+- 提交即入箱并本地乐观推进（`localAction`），立即推送；推送失败或断网时保留 pending 并退避重试（发件箱约 700ms 驱动、退避至 2.5s；通用推送失败 1/2/3s 封顶重试不放弃），界面显示「同步中…」。
+- **结果只从已落库状态判定**：push 回执（`committed=true`）或远端/刷新状态同步时调用 `evaluate`：
+  - 当前 `tx.id` 匹配（非 committed 时仍 pending）或本座 `asks/acts` 记录 id 匹配且 payload 一致 → `accepted`；
+  - 基线 `seq` 及以上被其他转换胜出 → `rejected`（胜者 `timeout` 提示超时跳过，其他提示状态已更新）；
+  - 回答/准备：记录 id 匹配或阶段推进 → `accepted`；被更高 `c` 改选 → `rejected(superseded)`；回答跨回合/阶段 → `rejected(timeout)`；
+  - 仍在基线且耗时超过 30s → `expired`，转换类意图回滚到入箱前本地快照并提示重试。
+- 刷新/重连：先恢复已落库状态，再加载同房间发件箱；仅当仍处于入箱基线（同场/局/轮/回合且 `tx.seq` 未前进）且动作仍合法才重放，否则结算 accepted/rejected/expired；离线/未校时/距截止 ≤400ms 时不本地推进，退回普通记录由房主处理。
+- 快轮询：仅成员在存在 pending 意图或临近截止时加速 `SON.pull()`（约 850ms），不发额外广播；正常仍 2.5s 轮询 + Realtime。
+- 补推钩子：v2 下 `_checkOwnMismatch` 让位给发件箱与即时推送（避免重复补推争抢 rev）；`_checkHostDrift` 只比较房主配置字段漂移；本地 `tx.seq` 领先由即时推送 + 发件箱/通用重试送达。
 
 ---
 
@@ -482,7 +522,7 @@ L = {
 
 - 约束：每个主题包去重后 ≥24 词（不足 24 时卡牌架张数自动取词池数量）；`mixed` 为其余所有包合并去重。
 - 词条规范化：仅中文/字母数字与少量常见符号，去首尾空白。
-- 快捷问题芯片按卡包大类配置（如动物包给"我是动物吗？/我会飞吗？/我生活在水里吗？"等），仅作填入提示，可自由改写。
+- 快捷提问列表按卡包大类配置（如动物包给"我是动物吗？/我会飞吗？/我生活在水里吗？"等），点击仅填入输入框，可自由改写；行动卡平时只显示「快捷提问」按钮，点开才悬浮展示列表。
 
 ---
 
@@ -490,11 +530,12 @@ L = {
 
 ```
 stuck-on-me/
-├── index.html      # 着陆 + 游戏容器 + 弹层骨架；脚本顺序 game.js → words.js → render.js → supabase.min.js → net.js → online.js + 末尾初始化 + ../track.js
+├── index.html      # 着陆 + 游戏容器 + 弹层骨架；脚本顺序 game.js → words.js → outbox.js → render.js → supabase.min.js → net.js → online.js + 末尾初始化 + ../track.js
 ├── style.css       # 毛毡小屋主题样式（独立）
 ├── words.js        # 文字词库（window.SOM_WORDS）
-├── game.js         # 纯逻辑 SOM：发牌、回合机、判定、计分、合并、hostTick（不碰 DOM）
-├── render.js       # 界面 SOR：首页/等候室/对局/局间/终局/规则/动画
+├── game.js         # 纯逻辑 SOM：发牌、回合机、判定、计分、tx/localAction、合并、hostTick（不碰 DOM）
+├── outbox.js       # 纯逻辑 SOM_OUTBOX：持久化无丢失发件箱与结果判定
+├── render.js       # 界面 SOR：首页/等候室/对局/局间/终局/规则/动画、本地乐观推进与 pending UI
 ├── net.js          # 由 same-word/net.js 复制改前缀/人数
 ├── online.js       # 由 same-word/online.js 改造为 SON
 ├── supabase.min.js # 本地库（复制）
@@ -511,7 +552,7 @@ stuck-on-me/
   ```
 - `rooms.html`：`GAMES` 追加 `{ key:'stuckonme-', name:'贴我头上OL', short:'贴我头上', icon:ICO_SOM, max:8, url:'stuck-on-me/index.html' }`。
 - 无需新增 Supabase SQL（复用已部署 `join_room_free` / `leave_room`）。
-- localStorage：`stuckonme-name`（昵称）、`stuckonme-online`（会话）、`stuckonme-prefs`、`stuckonme-rack`（本地卡牌架状态）。
+- localStorage：`stuckonme-name`（昵称）、`stuckonme-online`（会话）、`stuckonme-prefs`、`stuckonme-rack`（本地卡牌架状态）、`stuckonme-outbox-<room>`（房间无丢失发件箱）。
 
 ---
 
@@ -541,9 +582,16 @@ stuck-on-me/
 22. 旧 round/旧 turn 的字段（asks/answers/acts）一律忽略。
 23. `roundResult` 与 `scores` 只由 host 写入，成员端只读展示。
 24. 隐藏自己的额头词：除 guess 正确揭晓 / 本局结算外，UI 任何位置不得显示 `cards[mySeat]`。
-25. 线下语音模式：不写 `asks` / `answers`，`qCount` 保持 0；行动者未提问即可直接猜词或跳过；超时/最后机会与线上文字一致推进。
+25. 线下语音模式：不写 `asks` / `answers`，`qCount` 保持 0；行动者未提问即可直接猜词或跳过；超时/最后机会与线上文字一致推进。线上文字模式同样允许在 `ask` 阶段不发送问题直接猜词或跳过，此时不写 `asks`/`answers`，`qCount` 不增加。
 26. 线下语音结算：`awards.fewest = []`，不显示「最少提问」与提问次数；已猜中/出局玩家仍可在语音中帮大家回答但不显示回答按钮。
 27. 旧房间/旧设置缺少 `askMode` 时统一回退为 `'voice'`（默认模式）；显式 `'text'` 保持线上文字。
+28. 连点/重复提交：同一客户端只允许一个转换在途，首个转换立即让本地回合失效；回答改选/重复点击幂等，只保留最新有效记录。
+29. 断网提交：本地当帧生效并显示「同步中…」，意图持久化到房间发件箱；恢复联网后先重放/重推，最终 accepted 或显式 rejected/expired，不静默丢包。
+30. 刷新打断在途提交：恢复已落库状态后从发件箱重放同基线合法意图，完成后落库并清除；超出离线时限给出明确失败提示。
+31. 截止竞态：本地点击时 `logicalNow() > deadline` 直接拒绝；截止前已发出的动作在房主宽限期内落库即生效；同 `seq` 并发由数据库先提交者胜，败者回滚并提示。
+32. 乱序/重复包与旧快照：`rev` 守卫丢弃旧包；v2 合并按 `seq`/`c` 与世代选择，旧局乱序包不得把新一局的 `asks/answers/acts/ready` 写回。
+33. 混合版本：旧成员普通记录由新房主 `hostTick` 处理；新成员遇旧房主回退旧记录路径；旧客户端复制 `turn/roundResult` 时锚点 `tx` 保留，故仍可按 v2 收敛。
+34. 未校时/临近截止（剩余 ≤400ms）：不进行本地转换，退回普通记录交由房主判定，避免本地误判超时。
 
 ---
 
@@ -560,16 +608,23 @@ stuck-on-me/
 - 合并：并发不同座位字段收敛；同座位 at 旧值被拒；旧 round/turn 字段丢弃；host 字段不被成员覆盖。
 - 超时：deadline 到点代 pass（含 lastChance）。
 - 提问模式：`normalizeSettings` 的 `askMode` 默认/合法/非法回退；`isVoiceMode`；线下语音下 `ask`/`answer` 返回 `VOICE_MODE`、`canAnswer=false`、可直接 `guess`、`pass` 与超时推进/最后机会结算、`awards.fewest=[]`、`qCount` 保持 0；线上文字模式回归不受影响。
+- v2 协议（2026-12-24 增补）：`createState(v2)` 盖 `tx` 与锚点往返；`localAction` 与 legacy 动作+`hostTick` 在文本/语音/生命/最后机会/ready 下结果等价；超时拒绝与房主宽限期；房主配置/派生包/回合字段合并、同 `seq` 远端胜、锚点兜底、旧局乱序包不回退、混合版本旧记录合并；发件箱 tx/record 接受、竞争/超时拒绝、改选/阶段推进、持久化去重清理；确定性乱序重复包多端模拟收敛、无重复计分、每个意图有明确终态。
 
 ### 11.2 E2E（Playwright，移动视口）
 
 - 2 人全流程：建房 → 加入 → 等待室改设置 → 开始 → 提问/回答 → 猜中得分 → 局间 → 终局 → 再来一局。
+- 线上文字回答公示：成员端在回答阶段看到全桌回答列表并随他人提交实时更新（含 2 人与 3 人场景）。
+- 输入焦点与提交可靠性：同一回合提问中状态同步重绘保留 `#qInput` 节点/焦点/草稿；推送失败保留本地最新字段并自动重试。
+- 局间换词库：第 1 局结算页房主切换词库 → 成员端同步展示 → 第 2 局按新词库发牌；最后一局不显示切换控件。
 - 2 人线下语音模式：等待室切换模式并同步成员 → 规则/首页包含双模式文案 → 开局无输入框/快捷问题/回答按钮/「我问完了」 → 直接猜中/跳过 → 最后机会「还能再行动一次」 → 结算无「最少提问」且显示「线下语音模式」 → 第 2 局猜错出局 → 刷新恢复语音模式。
+- 线上文字直接猜词（场景 G）：行动卡在「发送问题」正下方渲染「直接猜答案」；不发送问题切换/取消猜牌模式；直接猜中（提问数 0、无 asks/answers）→ 成员同步看到 → 最后机会同样直接猜中 → 结算行提问数 0 且 fewest 并列 [0,1]。
 - 3 人：全桌回答显示各自选择；猜错爆炸出局仍可回答；剩余玩家最后机会；本局结算明细。
 - 生命模式：猜错扣气球可继续；气球耗尽出局。
 - 刷新重连：ask/answer/roundend/finished 刷新恢复座位与卡牌架状态。
 - 离席：成员离开后推进与结算不炸；人数不足结束整场。
 - 并发：两端同时操作不丢字段（回答与提问交错）。
+- v2 本地即时与不丢包（场景 E）：点击后本地当帧推进；连点回答/连点猜词幂等且不重复计分；房主断网猜中本地先推进、显示同步中、恢复后自动补推；成员回答时拦截 PATCH 模拟在途并刷新页面，从发件箱恢复并最终落库。
+- 4 人语音 + 房主对局中刷新（场景 F）：4 座并发推进与计分；房主中途刷新后恢复房主身份、4 座、已解决集合、当前回合与 `tx` 锚点，继续完成本局。
 - 视觉回归：320/390/480px 无横向滚动；`prefers-reduced-motion` 下流程可完成。
 
 ---
@@ -599,5 +654,16 @@ stuck-on-me/
 6. **最后机会**：最后一名活跃求解者若跳过/超时，本局直接结束；否则照常判定。
 7. **范围取舍**：不内置语音/聊天频道、图片卡牌、创意工坊、观战、中途加入；信任模式（同 same-word）。
 8. **提问模式（2026-12-21 增补，2026-12-22 默认调整）**：等候室提供 `askMode: 'text' | 'voice'`，默认 `'voice'`（线下语音）；`'text'` 仍可显式切换为线上文字。`'voice'` 下由玩家口头提问/回答，系统仅保留回合、计时、翻牌、猜词/跳过与结算；不设「我问完了」按钮；规则弹层、首页与等候室文案同步说明双模式。
+9. **对局输入焦点与提交可靠性（2026-12-24 debug 沉淀）**：
+   - 对局页采用区域级局部更新（HUD / 牌桌 / 行动卡 / 卡架 / 底部），同一回合提问中保留现有 `#qInput` DOM 节点，状态同步、自身推送回包与房主 tick 重绘不得销毁输入框；目标：打字/输入法组合期间不丢焦点、不收软键盘、不打断中文输入。
+   - 成员端推送回包必须与本地最新 `S` 按座位 `at` 合并（复用 `SOM.mergeState`），不得整对象覆盖本地，避免推送在途期间的新回答/改选被旧回包吞掉。
+   - 推送失败（`{ok:false}` 或抛错）不得静默丢弃或把失败快照当作成功覆盖本地：保留本地最新字段、提示并自动重试（1/2/3s 封顶持续重试直到成功，不再固定上限）；v2 发件箱另按意图退避重试并由回执/落库状态结算，双击/连点不重复生效。
+   - `hostTick` 房主漂移检测包含 `settings`，防止成员旧快照把局间改好的词库覆盖回去。
+   - 共享同步层收到 `rev < lastRev` 的旧实时事件/旧拉取时直接忽略，不再反向补推，避免多人并发时形成「旧回包 → 补推 → rev 冲突」风暴导致后半程延迟/丢包。
+10. **第 2 局起局间可选词库（2026-12-24 增补）**：每局结束（`roundend`，非最后一局）房主可在结算页改下一局词库（`SOM.setNextPack` 仅改 host-owned `settings.packId`），本局已发牌不变；下一次发牌（全员 ready 自动开局或房主直接下一局）使用新词库。成员端只读同步展示；最后一局及终局不提供切换。新开一场（再来一局）默认沿用上次选择的词库。
+11. **线上文字回答公示（2026-12-24 增补）**：线上文字模式 `step='answer'` 时，全桌所有未离席成员（含行动者、已猜中/已爆炸玩家）看到同一份实时回答列表（`S.answers` 中当前 `turn.n` 的记录；未答显示「思考中」，本人标注「（我）」）；非行动者仍保留自己的四个回答按钮与「你的回答」提示。线下语音模式、提问阶段不显示回答列表；旧回合/旧局回答不展示。
+12. **线上文字可直接猜答案（2026-12-25 增补）**：线上文字模式行动者在 `step='ask'` 可不发送问题直接提交猜测（或跳过），无需先提问；行动卡「发送问题」下方提供「直接猜答案」入口（点击切换猜牌模式，支持取消），不发送问题时 `asks`/`answers` 为空、`qCount` 不增加，`solved[].questions`/结算行提问数为 0；hostTick 的 ask 分支与 `SOM.localAction`/旧 reducer 对直接猜的处理保持一致，去掉 `NOT_ASKED` 限制。
+13. **快捷提问悬浮弹层（2026-12-25 增补）**：线上文字提问区不再平铺快捷问题，改为「快捷提问」按钮；点击在按钮下方显示悬浮弹层（相对按钮行 `position: absolute` 锚定，随页面滚动自然跟随不漂移；窗口尺寸变化时重新计算方向与最大高度，空间不足自动向上展开并限制高度/滚动），点选后填入输入框并收起、聚焦输入框；再次点击按钮、点击弹层外或 Escape 收起；线下语音模式不渲染该入口。
+14. **本地即时判定 + 无丢失同步（2026-12-24 增补）**：v2 `tx` 协议 + 共享确定性 reducer + 发件箱（详见 §6.2/§6.3/§6.8）。行动者本地当帧完成提交/校验/推进，房主仅处理生命周期与宽限期（1400ms）超时；同 `seq` 并发以数据库先提交者胜、远端平手优先，败者回滚并显式提示；意图至少一次重试、按 id 至多一次生效，最终必有 accepted/rejected/expired；与旧客户端、旧状态保持兼容，不影响 `shared/online/*` 与其他游戏。
 
 ```
