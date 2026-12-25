@@ -241,8 +241,8 @@ h1,h2,h3,p{margin:0;}
 .seat .av{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   color:#0a0f18;background:var(--c);flex:none;}
 .seat .av svg{width:17px;height:17px;display:block;}
-.seat .nm{font-size:18px;line-height:1.2;color:var(--text);max-width:88px;overflow:hidden;text-overflow:ellipsis;}
-.seat.me .nm{color:var(--gold);max-width:150px;}
+.seat .nm{font-size:18px;line-height:1.2;color:var(--text);white-space:nowrap;}
+.seat.me .nm{color:var(--gold);}
 .seat-meta{display:flex;align-items:center;gap:6px;transform:translateX(var(--sx,0px));}
 .seat .sc{font-size:18px;font-weight:700;color:var(--gold);line-height:1.2;}
 .seat .sec{font-size:18px;line-height:1;color:#8fe6d2;padding:2px 5px;border-radius:8px;
@@ -283,12 +283,23 @@ h1,h2,h3,p{margin:0;}
 
 /* 我的手牌（背面） */
 .my-hand-label{position:absolute;left:50%;top:526px;transform:translateX(-50%);font-size:12px;color:var(--dim);white-space:nowrap;}
+.my-hand-label.revealed{color:var(--gold);}
 .my-back{position:absolute;width:58px;height:72px;border-radius:8px;transform-origin:bottom center;
   background:linear-gradient(160deg,#1b2a45,#0d1626);border:1px solid rgba(232,192,106,.35);
   display:flex;align-items:center;justify-content:center;color:rgba(232,192,106,.6);
   box-shadow:0 6px 14px rgba(0,0,0,.4),inset 0 0 12px rgba(120,170,230,.08);}
 .my-back .back-sigil{width:42px;height:55px;display:block;}
 .my-back::after{content:"";position:absolute;inset:4px;border:1px solid rgba(232,192,106,.16);border-radius:6px;}
+/* 结算亮牌：把自己看不见的手牌正面摊开 */
+.my-reveal-card{position:absolute;width:58px;height:72px;border-radius:8px;transform-origin:bottom center;
+  background:linear-gradient(160deg,#17263f,#0c1524);border:1.5px solid var(--c);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  box-shadow:0 6px 14px rgba(0,0,0,.4),inset 0 0 12px rgba(255,255,255,.05);}
+.my-reveal-card::before{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;
+  background:linear-gradient(180deg,var(--c),transparent 70%);opacity:.24;}
+.my-reveal-card .mrc-num{position:absolute;top:3px;left:5px;font-size:16px;line-height:1;color:#fff;font-weight:800;}
+.my-reveal-card .mrc-ico{font-size:24px;line-height:1;position:relative;}
+.my-reveal-card .mrc-name{font-size:11px;line-height:1.1;color:#dfe7f4;position:relative;white-space:nowrap;}
 
 /* 秘密宝石：取牌提示 / 我的秘密牌面 */
 .secret-reveal{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:8900;pointer-events:none;
@@ -418,6 +429,8 @@ h1,h2,h3,p{margin:0;}
   background:linear-gradient(180deg,#8fe0cf,#57c3ad);box-shadow:0 6px 16px rgba(87,195,173,.3);transition:transform .1s;}
 #palette .act-btn{padding:10px 8px;}
 .act-btn:active{transform:scale(.97);}
+.act-btn.next-locked{opacity:.55;filter:grayscale(.25);cursor:not-allowed;}
+.act-btn.next-locked:active{transform:none;}
 .act-btn.primary{background:linear-gradient(180deg,#f0cd7e,#d9a94e);box-shadow:0 6px 16px rgba(217,169,78,.3);}
 .act-btn.stop{background:rgba(255,255,255,.1);color:var(--text);border:1px solid var(--line);box-shadow:none;}
 .act-btn.danger{background:linear-gradient(180deg,#e06c5a,#c0392b);color:#fff;box-shadow:0 6px 16px rgba(192,57,43,.3);}
@@ -433,15 +446,29 @@ h1,h2,h3,p{margin:0;}
   border-radius:9px;padding:8px 12px;font-size:.86rem;}
 .sum-row.dead{opacity:.5;}
 .sum-row.win{border-color:var(--gold);box-shadow:0 0 12px rgba(232,192,106,.3);}
-.sum-nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sum-gain{color:var(--good);font-weight:700;}
+.sum-nm{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.3;}
+.sum-gain{flex:none;color:var(--good);font-weight:700;}
 .sum-gain i{color:var(--dim);font-style:normal;font-size:.72rem;font-weight:400;}
-.sum-tot{color:var(--gold);font-weight:700;}
+.sum-tot{flex:none;color:var(--gold);font-weight:700;}
 .round-sum.finish .rs-title{font-size:1.2rem;}
+
+/* ---------------- 吐司提示 ---------------- */
+.toast-layer{position:fixed;left:0;right:0;top:calc(92px + env(safe-area-inset-top));z-index:8900;
+  display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 16px;pointer-events:none;}
+.toast{max-width:min(88vw,360px);padding:10px 16px;border-radius:12px;text-align:center;
+  background:rgba(16,26,44,.96);border:1px solid rgba(232,192,106,.55);
+  box-shadow:0 10px 28px rgba(0,0,0,.45),0 0 18px rgba(232,192,106,.15);
+  color:var(--text);font-size:.85rem;line-height:1.45;
+  animation:toastIn .25s ease-out both,toastOut .4s ease-in 2.6s forwards;}
+.toast-title{color:var(--gold);font-weight:800;font-size:.92rem;margin-bottom:2px;}
+.toast-body b{color:var(--gold);}
+.toast-note{color:var(--dim);font-size:.72rem;margin-top:2px;}
+@keyframes toastIn{from{opacity:0;transform:translateY(-10px) scale(.96);}to{opacity:1;transform:translateY(0) scale(1);}}
+@keyframes toastOut{to{opacity:0;transform:translateY(-10px) scale(.97);}}
 
 /* ---------------- 弹窗 ---------------- */
 .modal-overlay{position:fixed;inset:0;z-index:9000;display:none;align-items:center;justify-content:center;
-  background:rgba(3,6,12,.72);backdrop-filter:blur(3px);padding:18px;}
+  background:rgba(3,6,12,.72);padding:18px;}
 .modal-overlay.show{display:flex;}
 .modal{background:linear-gradient(180deg,#121c30,#0b1320);border:1px solid var(--line);border-radius:16px;
   padding:18px;max-width:440px;width:100%;max-height:86vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.6);}

@@ -568,6 +568,20 @@ async function injectGame(page, opts) {
       ok('结算页 3 行、死者一行变暗', b.rows === 3 && b.dead === 1);
       ok('秘密加成写在对应行（' + b.second.replace(/\s+/g, ' ') + '）', b.second.indexOf('秘密+2') >= 0);
       ok('房主看到「下一轮」按钮', b.next === 1);
+      const sp0 = await page.evaluate(() => ({
+        toast: (document.querySelector('.settle-toast') || {}).textContent || '',
+        modal: !!document.querySelector('#modalOverlay.show'),
+        reveal: document.querySelectorAll('#stage .my-reveal-card').length,
+        backs: document.querySelectorAll('#stage .my-back').length,
+        label: (document.querySelector('#stage .my-hand-label') || {}).textContent || '',
+        locked: document.getElementById('nextRoundBtn') ? document.getElementById('nextRoundBtn').disabled : false,
+      }));
+      ok('触发结算显示吐司提示（' + sp0.toast.replace(/\s+/g, ' ') + '）',
+        sp0.toast.indexOf('本轮结束') >= 0 && sp0.toast.indexOf('击杀') >= 0 && !sp0.modal);
+      ok('结算时亮出自己手牌（' + sp0.reveal + ' 张亮牌 / ' + sp0.backs + ' 张背面）',
+        sp0.reveal === 5 && sp0.backs === 0 && sp0.label.indexOf('亮牌') >= 0);
+      ok('结算 3 秒内「下一轮」按钮禁用', sp0.locked === true);
+      await page.waitForTimeout(60);
       await shot(page, '06-summary');
 
       /* 5b. 真打一手清手胜 → 结算 → 下一轮 */
@@ -608,7 +622,21 @@ async function injectGame(page, opts) {
       }));
       ok('结算页摊开且第一行 +3（' + sum.first.replace(/\s+/g, ' ') + '）',
         sum.title.indexOf('结算') >= 0 && sum.first.indexOf('+3') >= 0);
-      ok('房主可点下一轮', sum.next === 1);
+      ok('房主可看到下一轮按钮', sum.next === 1);
+      const locked = await page.evaluate(() => {
+        const btn = document.getElementById('nextRoundBtn');
+        return { disabled: !!btn && btn.disabled, text: btn ? btn.textContent : '' };
+      });
+      ok('结算 3 秒等待期内按钮不可点（' + locked.text + '）', locked.disabled && /下一轮（\d+s）/.test(locked.text));
+      ok('技能动效播放期间结算提示尚未出现', !(await page.locator('#modalOverlay.show').count()) && !(await page.locator('.settle-toast').count()));
+      await page.waitForSelector('.settle-toast', { timeout: 5000 });
+      await page.waitForTimeout(60);
+      await page.waitForTimeout(3200);
+      const unlocked = await page.evaluate(() => {
+        const btn = document.getElementById('nextRoundBtn');
+        return { disabled: !!btn && btn.disabled, text: btn ? btn.textContent : '' };
+      });
+      ok('等待 3 秒后下一轮解锁（' + unlocked.text + '）', !unlocked.disabled && unlocked.text.indexOf('下一轮') >= 0);
       await page.locator('#palette .act-btn.primary.wide').click();
       await page.waitForTimeout(120);
       const nx = await page.evaluate(() => ({
@@ -655,6 +683,7 @@ async function injectGame(page, opts) {
       ok('终局页标题带「获胜」并标出胜者行', fp.title.indexOf('获胜') >= 0 && fp.win === 1 && fp.rows === 3);
       ok('终局页有「返回大厅」', fp.back === 1);
       ok('房主终局页有「再来一局」', fp.again === 1);
+      await page.waitForSelector('.settle-toast', { timeout: 5000 });
       const mem = await page.evaluate(() => {
         AG.isHost = false; ABR.render();
         return {

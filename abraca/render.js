@@ -44,6 +44,16 @@
   function spellOf(v) { return AB.SPELLS[v]; }
   function numOf(v) { return v + 1; } /* 展示用编号 1..8 */
 
+  /* 估算名牌宽度（世界单位）：CJK/emoji 近似 1em，拉丁字符约 0.58em */
+  function textW(str, px) {
+    let w = 0;
+    for (const ch of String(str || '')) {
+      const code = ch.codePointAt(0);
+      w += code > 0x2e7f ? px : px * 0.58;
+    }
+    return w;
+  }
+
   /* ---------------- 舞台缩放 ---------------- */
   function fitStage() {
     const wrap = document.getElementById('stageWrap');
@@ -107,13 +117,11 @@
       + '</div>';
 
     /* 信息块整体水平吸附：座位中心仍压在桌沿上，信息不超出可视区 */
-    let sx = 0;
-    if (!isMe) {
-      const nameW = Math.min((S.names[seatIndex] || '').length * 18, 88);
-      const infoW = Math.max(24 + 7 + nameW + 16, 58 + 6 + 36 + (secN ? 6 + 42 : 0)) + 2;
-      const half = infoW / 2;
-      sx = Math.min(Math.max(pos.x, bounds.minX + half), bounds.maxX - half) - pos.x;
-    }
+    const nmText = (S.names[seatIndex] || '') + (isMe ? ' (你)' : '');
+    const nameW = Math.ceil(textW(nmText, 18));
+    const infoW = Math.max(24 + 7 + nameW + 22, 58 + 6 + 36 + (secN ? 6 + 42 : 0)) + 2;
+    const half = infoW / 2;
+    const sx = Math.min(Math.max(pos.x, bounds.minX + half), bounds.maxX - half) - pos.x;
 
     /* 他人手牌（正面）：字号/牌面放大；环心内侧放置，1v1 单行铺开，
        其余 3 张一行。托盘同样水平吸附。4 人以上一律置于名牌上方，
@@ -151,6 +159,20 @@
     const total = n * cw + (n - 1) * gap;
     let x = (W - total) / 2;
     const y = 552;
+    /* 结算阶段亮出自己手牌，让玩家看到本轮真实持牌 */
+    if (S.state === 'WAIT_SHUFFLE') {
+      let out = '<div class="my-hand-label revealed">你的手牌 · 结算亮牌</div>';
+      for (let i = 0; i < n; i++) {
+        const v = AB.rankOf(cards[i]), sp = spellOf(v);
+        out += '<div class="my-reveal-card" style="left:' + (x + i * (cw + gap)) + 'px;top:' + y + 'px;'
+          + 'transform:rotate(' + ((i - (n - 1) / 2) * 5) + 'deg);--c:' + sp.color + '">'
+          + '<b class="mrc-num">' + numOf(v) + '</b>'
+          + '<span class="mrc-ico">' + sp.icon + '</span>'
+          + '<span class="mrc-name">' + sp.short + '</span>'
+          + '</div>';
+      }
+      return out;
+    }
     let out = '<div class="my-hand-label">你的手牌 · 你看不见</div>';
     for (let i = 0; i < n; i++) {
       out += '<div class="my-back" style="left:' + (x + i * (cw + gap)) + 'px;top:' + y + 'px;transform:rotate(' + ((i - (n - 1) / 2) * 5) + 'deg)">' + backSigil() + '</div>';
@@ -309,10 +331,143 @@
         + '</div>';
     }
     rows += '</div>';
+    const remain = settleRemain();
+    const sec = Math.ceil(remain / 1000);
     const btn = AG.isHost
-      ? '<button class="act-btn primary wide" onclick="actNext()">下一轮 ▶</button>'
-      : '<div class="waiting-bar">等待房主开始下一轮…</div>';
+      ? '<button class="act-btn primary wide' + (remain > 0 ? ' next-locked' : '') + '" id="nextRoundBtn"'
+        + (remain > 0 ? ' disabled' : ' onclick="actNext()"') + '>'
+        + (remain > 0 ? '下一轮（' + sec + 's）' : '下一轮 ▶') + '</button>'
+      : '<div class="waiting-bar" id="nextRoundWait">'
+        + (remain > 0 ? '下一轮将在 ' + sec + 's 后可开始…' : '等待房主开始下一轮…') + '</div>';
     return '<div class="round-sum"><div class="rs-title">第 ' + (S.round + 1) + ' 轮结算</div>' + rows + btn + '</div>';
+  }
+
+  /* ---------------- 结算时机：3 秒锁 + 吐司提示 ---------------- */
+  const NEXT_WAIT_MS = 3000;
+  let settleKey = null, settleAt = 0;
+  let settlePopupKey = null, nextTickTimer = null, settlePopupTimer = null;
+
+  function currentSettleKey(S) {
+    return S.round + '|' + ((S.roundEnd && S.roundEnd.reason) || 'end');
+  }
+  function settleRemain() {
+    if (settleKey === null) return 0;
+    return Math.max(0, NEXT_WAIT_MS - (Date.now() - settleAt));
+  }
+
+  function settleReasonText(S) {
+    const lo = S.lastOp || {};
+    const actor = (lo.playerId >= 0 && S.names[lo.playerId]) ? esc(S.names[lo.playerId]) : '有玩家';
+    if (S.roundEnd && S.roundEnd.reason === 'clear') {
+      return '<b>' + actor + '</b> 清空了手牌，本轮获胜！';
+    }
+    if (S.roundEnd && S.roundEnd.reason === 'kill') {
+      const dead = [];
+      for (let i = 0; i < S.N; i++) {
+        if (i !== lo.playerId && S.hps[i] <= 0) dead.push(esc(S.names[i]));
+      }
+      return '<b>' + actor + '</b> 击杀了 ' + (dead.length ? '<b>' + dead.join('、') + '</b>' : '其他玩家') + '，触发结算！';
+    }
+    if (S.roundEnd && S.roundEnd.reason === 'self') {
+      return '<b>' + actor + '</b> 施法失败，血量归零！';
+    }
+    return '本轮触发结算！';
+  }
+
+  function removeSettleToast() {
+    const layer = document.getElementById('toastLayer');
+    if (!layer) return;
+    const list = layer.querySelectorAll('.settle-toast');
+    for (let i = 0; i < list.length; i++) list[i].remove();
+  }
+
+  function openSettlePopup(S, key) {
+    settlePopupKey = key;
+    if (window.__modalLocked) return;
+    let layer = document.getElementById('toastLayer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'toastLayer';
+      layer.className = 'toast-layer';
+      document.body.appendChild(layer);
+    }
+    removeSettleToast();
+    const title = S.finish ? '🏆 本局结束' : '⚔️ 本轮结束';
+    const remain = settleRemain();
+    const sec = Math.ceil(remain / 1000);
+    const note = S.finish
+      ? '查看下方最终结果'
+      : (remain > 0 ? sec + ' 秒后可进入下一轮' : '可进入下一轮');
+    const el = document.createElement('div');
+    el.className = 'toast settle-toast';
+    el.innerHTML = '<div class="toast-title">' + title + '</div>'
+      + '<div class="toast-body">' + settleReasonText(S) + '</div>'
+      + '<div class="toast-note">' + note + '</div>';
+    layer.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 3200);
+  }
+
+  function syncSettlement() {
+    const S = AG.S;
+    if (S && S.state === 'WAIT_SHUFFLE') {
+      const key = currentSettleKey(S);
+      if (settleKey !== key) {
+        settleKey = key;
+        settleAt = Date.now();
+        settlePopupKey = null;
+        if (settlePopupTimer) { clearTimeout(settlePopupTimer); settlePopupTimer = null; }
+        removeSettleToast();
+      }
+    } else {
+      settleKey = null; settleAt = 0; settlePopupKey = null;
+      if (settlePopupTimer) { clearTimeout(settlePopupTimer); settlePopupTimer = null; }
+      removeSettleToast();
+    }
+  }
+
+  /* 等最后一次技能动效播完再弹窗，避免遮住血量归零/击杀画面 */
+  function scheduleSettlePopup(fxMs) {
+    const S = AG.S;
+    if (!S || S.state !== 'WAIT_SHUFFLE') return;
+    const key = currentSettleKey(S);
+    if (settlePopupKey === key) return;
+    settlePopupKey = key;
+    if (settlePopupTimer) { clearTimeout(settlePopupTimer); settlePopupTimer = null; }
+    if (!(fxMs > 0)) { openSettlePopup(S, key); return; }
+    settlePopupTimer = setTimeout(function () {
+      settlePopupTimer = null;
+      if (!AG.S || AG.S.state !== 'WAIT_SHUFFLE' || currentSettleKey(AG.S) !== key) return;
+      openSettlePopup(AG.S, key);
+    }, fxMs);
+  }
+
+  function tickNextRound() {
+    const btn = document.getElementById('nextRoundBtn');
+    const wait = document.getElementById('nextRoundWait');
+    const remain = settleRemain();
+    if (remain <= 0) {
+      if (nextTickTimer) { clearInterval(nextTickTimer); nextTickTimer = null; }
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove('next-locked');
+        btn.textContent = '下一轮 ▶';
+        btn.onclick = actNext;
+      }
+      if (wait) wait.textContent = '等待房主开始下一轮…';
+      return;
+    }
+    const sec = Math.ceil(remain / 1000);
+    if (btn) btn.textContent = '下一轮（' + sec + 's）';
+    if (wait) wait.textContent = '下一轮将在 ' + sec + 's 后可开始…';
+  }
+
+  function startNextCountdown() {
+    if (nextTickTimer) { clearInterval(nextTickTimer); nextTickTimer = null; }
+    tickNextRound();
+    if (settleRemain() > 0) nextTickTimer = setInterval(tickNextRound, 200);
+  }
+  function stopNextCountdown() {
+    if (nextTickTimer) { clearInterval(nextTickTimer); nextTickTimer = null; }
   }
 
   function finishPalette() {
@@ -340,9 +495,12 @@
     const stage = document.getElementById('stage');
     if (!stage) return;
     const prev = lastShown;
+    syncSettlement();
     document.getElementById('palette').innerHTML = paletteHtml();
     /* 施法台高度随状态变化，量完它再缩放舞台，否则会按旧的 wrap 高度算出过大的 k */
     fitStage();
+    if (AG.S.state === 'WAIT_SHUFFLE' && !AG.S.finish) startNextCountdown();
+    else stopNextCountdown();
     const bounds = stageBounds();
 
     let html = '<div class="table-oval"></div>' + centerHtml();
@@ -359,7 +517,9 @@
     fitStage();
     if (window.AGFX) AGFX.attach(stage);
     lastShown = AG.S;
-    if (prev && prev !== AG.S) playFx(prev, AG.S);
+    let fxMs = 0;
+    if (prev && prev !== AG.S) fxMs = playFx(prev, AG.S) || 0;
+    scheduleSettlePopup(fxMs);
 
     const exitBtn = document.getElementById('exitBtn');
     if (exitBtn) exitBtn.style.display = (window.__onlineActive ? 'inline-flex' : 'none');
@@ -397,19 +557,19 @@
     return [(parseInt(h.substr(0, 2), 16) || 232), (parseInt(h.substr(2, 2), 16) || 192), (parseInt(h.substr(4, 2), 16) || 106)].join(',');
   }
   function playFx(prev, next) {
-    if (!window.AGFX || !prev || !next) return;
+    if (!window.AGFX || !prev || !next) return 0;
     const lo = next.lastOp || {};
-    if (lo.type !== 'USE' && lo.type !== 'DICE') return;
-    if (stateSig(prev) === stateSig(next)) return;
+    if (lo.type !== 'USE' && lo.type !== 'DICE') return 0;
+    if (stateSig(prev) === stateSig(next)) return 0;
     /* 猫头鹰取秘密只是 WAIT_SEE → WAIT_GOON，不再重放一次施法光效 */
-    if (lo.card === AB.OWL && prev.state === 'WAIT_SEE' && next.state === 'WAIT_GOON') return;
+    if (lo.card === AB.OWL && prev.state === 'WAIT_SEE' && next.state === 'WAIT_GOON') return 0;
     /* 巨龙/甜梦声明后先进 WAIT_DICE：伤害/回血要等掷骰才落地，
        此时演出会先跳一次「出包 -1」再在掷骰后重播，故掷骰前不出特效 */
-    if (next.state === 'WAIT_DICE') return;
+    if (next.state === 'WAIT_DICE') return 0;
     const N = next.N, mySeat = AG.mySeat;
-    if (!(lo.playerId >= 0 && lo.playerId < N)) return;
+    if (!(lo.playerId >= 0 && lo.playerId < N)) return 0;
     const stage = document.getElementById('stage');
-    if (!stage) return;
+    if (!stage) return 0;
     /* 骰点刚落地（上一拍还没有）：先播 0.8s 骰子翻滚，再结算伤害/回血 */
     const justRolled = !!lo.dice && !(prev.lastOp && prev.lastOp.dice);
 
@@ -832,6 +992,19 @@
     } else {
       runOutcome();
     }
+
+    /* 返回本次演出总时长，供结算弹窗等动效播完后再出现 */
+    let fxDur = 1300;
+    if (lo.success === 0) fxDur = 900;
+    else if (lo.card === AB.DRAGON) fxDur = 1500;
+    else if (lo.card === AB.FIRE) fxDur = 1700;
+    else if (lo.card === AB.SNOW) fxDur = 1750;
+    else if (lo.card === AB.LIGHTNING) fxDur = 1150;
+    else if (lo.card === AB.GHOST) fxDur = 1250;
+    else if (lo.card === AB.DREAM || lo.card === AB.POTION) fxDur = 1500;
+    if (justRolled && !AGFX.calm) fxDur += 800;
+    if (AGFX.calm) fxDur = Math.min(fxDur, 500);
+    return fxDur;
   }
 
   /* 点击法术 → 先确认。弹窗只讲这道法术的通用效果与公开计数，
@@ -958,6 +1131,7 @@
   }
   function actNext() {
     if (!AG.isHost) return;
+    if (settleRemain() > 0) { if (window.SFX) SFX.fail(); return; }
     const next = AB.nextRound(AG.S);
     if (next !== AG.S && window.SFX) SFX.settle();
     submit(next);
