@@ -48,8 +48,6 @@
   let gameBodyMode = '';
   let gameBodyEls = {};
   let lastResultHtml = '';
-  let playerStripEls = {};
-  let playerStripOrder = '';
 
   const sync = OnlineSDK.createSyncController({
     roomClient: ONLINE_NET.room,
@@ -526,12 +524,8 @@
     gameBodyMode = '';
     gameBodyEls = {};
     lastResultHtml = '';
-    playerStripEls = {};
-    playerStripOrder = '';
     var body = $('#gameBody');
     if (body) body.innerHTML = '';
-    var strip = $('#playerStrip');
-    if (strip) strip.innerHTML = '';
     var status = $('#gameStatus');
     if (status) status.innerHTML = '';
   }
@@ -727,7 +721,6 @@
     showScreen('game');
     renderGameStatus();
     renderGameBody();
-    renderPlayerStrip();
     updateLive();
   }
 
@@ -753,6 +746,7 @@
     var code = roomCode || '----';
     setRoomText('code', $('#roomCode'), code);
     setRoomText('codeBig', $('#roomCodeBig'), code);
+    setRoomText('inviteUrl', $('#inviteUrl'), roomCode ? inviteURL(roomCode) : '');
 
     var cfg = cfgOf();
     var hostSeat = Number(game && game.hostSeat != null ? game.hostSeat : 0);
@@ -930,7 +924,7 @@
     return null;
   }
 
-  function wordCardHTML() {
+  function wordCardHTML(bare) {
     var p = UCGame.playerBySeat(game, mySeat);
     if (!p) return '';
     var over = game.phase === 'roundResult' || game.phase === 'matchEnd';
@@ -963,13 +957,14 @@
     if (!over) {
       toggle = '<button type="button" class="btn-toggle-word" id="btnToggleWord">' + (hideWord ? '显示暗号' : '遮住暗号') + '</button>';
     }
-    return '' +
-      '<section class="word-card card' + (isBlank ? ' is-blank' : '') + (p.alive === false && !over ? ' is-dead' : '') + '">' +
+    var cls = 'word-card' + (isBlank ? ' is-blank' : '') + (p.alive === false && !over ? ' is-dead' : '');
+    var inner = '' +
         '<div class="word-head"><span class="word-label">' + esc(label) + '</span>' + toggle + '</div>' +
         '<div class="' + valueClass + (masked ? ' masked' : '') + '">' + esc(display) + '</div>' +
         roleLine +
-        '<div class="word-sub">' + esc(sub) + '</div>' +
-      '</section>';
+        '<div class="word-sub">' + esc(sub) + '</div>';
+    if (bare) return '<div class="table-word ' + cls + '">' + inner + '</div>';
+    return '<section class="' + cls + ' card">' + inner + '</section>';
   }
 
   function cluesTimelineHTML(clues) {
@@ -1155,8 +1150,13 @@
     var myTarget = effectiveVoteTarget();
     var pkNames = (v.candidates || []).map(function (s) { return esc(nameOf(s)); }).join('、');
     var desc;
-    if (canVote) desc = pk ? '在平票玩家中选择一个你最怀疑的人；得票最高者出局并公开身份。' : '选择一名你认为拿到不同词的玩家；得票最高者出局并公开身份。';
-    else if (pk && (v.candidates || []).indexOf(Number(mySeat)) >= 0) desc = '你处于平票 PK 中，等待其他存活玩家投票。';
+    if (canVote && myTarget != null) {
+      desc = '你已投给「' + esc(nameOf(myTarget)) + '」，本次投票不可修改。';
+    } else if (canVote) {
+      desc = pk
+        ? '点击上方平票玩家头像，选择你最怀疑的人；提交前会二次确认。'
+        : '点击上方其他玩家头像投票，提交前会二次确认。';
+    } else if (pk && (v.candidates || []).indexOf(Number(mySeat)) >= 0) desc = '你处于平票 PK 中，等待其他存活玩家投票。';
     else if (!myAlive) desc = '你已出局，等待其他玩家投票。';
     else desc = '等待其他玩家投票…';
     return {
@@ -1164,17 +1164,6 @@
       canVote: canVote, targets: targets, myTarget: myTarget,
       pkNames: pkNames, desc: desc
     };
-  }
-
-  function voteVotersInnerHTML(view) {
-    if (!view.t.eligible.length) return '';
-    return view.t.eligible.map(function (seat) {
-      var p = UCGame.playerBySeat(game, seat);
-      var name = p ? p.name : nameOf(seat);
-      var done = !!(view.v.votes && view.v.votes[seat]);
-      if (!done && Number(seat) === Number(mySeat) && view.myTarget != null) done = true;
-      return '<span class="voter-chip' + (done ? ' done' : '') + '">' + (done ? '✓ ' : '') + esc(name) + '</span>';
-    }).join('');
   }
 
   function voteHTML(view) {
@@ -1185,70 +1174,14 @@
     var pk = view.pk;
     var pkHtml = pk ? '<div class="pk-banner">平票 PK 投票：只能投给 ' + view.pkNames + '</div>' : '';
 
-    var targetHtml = '';
-    if (!view.targets.length) {
-      targetHtml = '<p class="muted">没有可投票的玩家。</p>';
-    } else {
-      targetHtml = '<div class="vote-targets">' + view.targets.map(function (seat) {
-        var p = UCGame.playerBySeat(game, seat);
-        var name = p ? p.name : nameOf(seat);
-        var classes = 'vote-target' + (pk ? ' is-pk' : '');
-        return '<button type="button" class="' + classes + '" data-target="' + Number(seat) + '"' + (view.canVote ? '' : ' disabled') + '>' +
-          '<span class="vote-avatar">' + (Number(seat) + 1) + '</span>' +
-          '<span class="vote-name">' + esc(name) + '</span>' +
-          '</button>';
-      }).join('') + '</div>';
-    }
-
-    var votersHtml = view.t.eligible.length ? '<div class="vote-voters" id="voteVoters"></div>' : '';
-
     return '' +
       '<section class="card phase-card">' +
         pkHtml +
         '<div class="phase-title">' + (pk ? 'PK 投票' : '投票淘汰') + '</div>' +
         '<div class="phase-desc">' + view.desc + '</div>' +
-        '<div class="vote-head"><span class="vote-progress">已投 <b id="voteProgressText"></b></span>' +
-          (view.canVote ? '<span class="mini-note">截止前可改票 · 票型暂不公开</span>' : '') + '</div>' +
-        targetHtml +
-        votersHtml +
         '<p class="hint">得票最高者出局并公开身份；平票者进入 PK 再描述一次，再次平票则本轮无人出局。</p>' +
         (isHost ? '<div class="host-tools"><button type="button" class="btn btn-ghost btn-sm" id="btnHostFinalize">提前结算投票</button></div>' : '') +
       '</section>';
-  }
-
-  function updateVoteCard(el) {
-    if (!el) return;
-    var view = voteView();
-    if (!view) return;
-    var progress = el.querySelector('#voteProgressText');
-    if (progress) {
-      var progressText = view.t.voted + '/' + view.t.eligible.length;
-      if (progress.textContent !== progressText) progress.textContent = progressText;
-    }
-    var buttons = el.querySelectorAll('[data-target]');
-    for (var i = 0; i < buttons.length; i++) {
-      var btn = buttons[i];
-      var seat = Number(btn.getAttribute('data-target'));
-      var selected = view.myTarget != null && Number(view.myTarget) === seat;
-      if (btn.classList.contains('selected') !== selected) btn.classList.toggle('selected', selected);
-      var check = btn.querySelector('.vote-check');
-      if (selected && !check) {
-        check = document.createElement('span');
-        check.className = 'vote-check';
-        check.textContent = '已投';
-        btn.appendChild(check);
-      } else if (!selected && check) {
-        check.parentNode.removeChild(check);
-      }
-    }
-    var votersEl = el.querySelector('#voteVoters');
-    if (votersEl) {
-      var votersHtml = voteVotersInnerHTML(view);
-      if (votersEl._ucHtml !== votersHtml) {
-        votersEl._ucHtml = votersHtml;
-        votersEl.innerHTML = votersHtml;
-      }
-    }
   }
 
   function resultHTML() {
@@ -1365,6 +1298,159 @@
     if (input) input.value = draftClue;
   }
 
+  function roundSeatOrder() {
+    var all = [];
+    (game.players || []).forEach(function (p) {
+      var s = Number(p.seat);
+      if (all.indexOf(s) < 0) all.push(s);
+    });
+    var order = [];
+    (game.turnOrder || []).forEach(function (s) {
+      s = Number(s);
+      if (all.indexOf(s) >= 0 && order.indexOf(s) < 0) order.push(s);
+    });
+    all.forEach(function (s) {
+      if (order.indexOf(s) < 0) order.push(s);
+    });
+    return order;
+  }
+
+  function latestClueBySeat() {
+    var map = {};
+    (game.clues || []).forEach(function (c) {
+      map[Number(c.seat)] = c;
+    });
+    return map;
+  }
+
+  const AVATAR_PALETTE = [
+    ['#ffe1dc', '#bf3a37'],
+    ['#fff0cc', '#8a5200'],
+    ['#ddf5f0', '#0d7c73'],
+    ['#e0f5e8', '#12784a'],
+    ['#e7e9fb', '#4450a8'],
+    ['#f3e5f7', '#7a4689'],
+    ['#ffe8d6', '#a35a12'],
+    ['#e3eefb', '#2b608f']
+  ];
+
+  function avatarStyleFor(p, seat) {
+    var name = String(p.name || '');
+    var hash = (Number(seat) || 0) * 7 + 17;
+    for (var i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+    var c = AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+    return '--av-bg:' + c[0] + ';--av-fg:' + c[1];
+  }
+
+  function roundSeatsHTML() {
+    var order = roundSeatOrder();
+    if (!order.length) return '';
+    var phase = game.phase;
+    var active = activeSeats();
+    var sp = (phase === 'describe' || phase === 'pkDescribe') ? UCGame.currentSpeaker(game) : null;
+    var pkCand = null;
+    if (phase === 'pkDescribe' && game.pk) pkCand = game.pk.candidates;
+    else if (phase === 'pkVote' && game.vote) pkCand = game.vote.candidates;
+    var latest = latestClueBySeat();
+    var voteViewData = (phase === 'vote' || phase === 'pkVote') ? voteView() : null;
+
+    function playerRow(seat, idx, side) {
+      var p = UCGame.playerBySeat(game, seat);
+      if (!p) return '';
+      var nSeat = Number(seat);
+      var isMe = nSeat === Number(mySeat);
+      var isActive = active.indexOf(nSeat) >= 0;
+      var isSpeaking = sp != null && Number(sp) === nSeat;
+      var isReady = phase === 'deal' && !!(game.ready && game.ready[seat]);
+      var isVoted = (phase === 'vote' || phase === 'pkVote') && !!(game.vote && game.vote.votes && game.vote.votes[seat]);
+      var isPk = !!(pkCand && pkCand.indexOf(nSeat) >= 0);
+      var canPick = !!(voteViewData && voteViewData.canVote && voteViewData.myTarget == null &&
+        voteViewData.targets.indexOf(nSeat) >= 0);
+      var isPicked = !!(voteViewData && voteViewData.myTarget != null && Number(voteViewData.myTarget) === nSeat);
+      var rowCls = ['tp-row', side === 'left' ? 'is-left' : 'is-right'];
+      if (isMe) rowCls.push('is-me');
+      if (!p.alive) rowCls.push('is-dead');
+      if (!isActive) rowCls.push('is-left-seat');
+      if (isSpeaking) rowCls.push('is-speaking');
+      if (isReady) rowCls.push('is-ready');
+      if (isVoted) rowCls.push('is-voted');
+      if (isPk) rowCls.push('is-pk');
+      if (canPick) rowCls.push('is-pickable');
+      if (isPicked) rowCls.push('is-picked');
+
+      var tags = '';
+      if (isReady) tags += '<span class="tp-tag is-ok">✓ 准备</span>';
+      else if (isVoted) tags += '<span class="tp-tag is-ok">✓ 已投</span>';
+      if (isPk) tags += '<span class="tp-tag is-pk">PK</span>';
+      if (!p.alive) tags += '<span class="tp-tag is-role is-' + (p.role === 'civilian' ? 'civ' : p.role === 'undercover' ? 'spy' : 'blank') + '">' + (UCGame.ROLE_NAME[p.role] || '出局') + '</span>';
+
+      var nameStr = String(p.name || '?');
+      var chars = Array.from(nameStr);
+      var avText = chars[0] || '?';
+      var personInner = '<span class="tp-avatar-wrap">' +
+          '<span class="tp-avatar" style="' + avatarStyleFor(p, seat) + '"><span class="tp-avatar-text">' + esc(avText) + '</span></span>' +
+          '<span class="tp-order">' + (idx + 1) + '</span>' +
+          (canPick ? '<span class="tp-vote-hint" aria-hidden="true">👆</span>' : '') +
+          (isMe ? '<span class="tp-you">你</span>' : '') +
+          (isPicked ? '<span class="tp-vote-pick">已投</span>' : '') +
+        '</span>' +
+        '<span class="tp-name" title="' + esc(nameStr) + '">' + esc(nameStr) + '</span>' +
+        (tags ? '<span class="tp-tags">' + tags + '</span>' : '');
+      var person = canPick
+        ? '<button type="button" class="tp-person" data-vote-seat="' + nSeat + '">' + personInner + '</button>'
+        : '<div class="tp-person">' + personInner + '</div>';
+
+      var c = latest[seat];
+      var bubbleCls = 'tp-bubble';
+      var meta = '';
+      var text;
+      if (c) {
+        if (isMe) bubbleCls += ' is-me';
+        if (c.skipped) bubbleCls += ' is-skip';
+        if ((phase === 'describe' || phase === 'pkDescribe') && Number(c.cycle) !== Number(game.cycle)) bubbleCls += ' is-past';
+        meta = '<span class="tp-bubble-meta">' + (c.pk ? 'PK' : '第 ' + esc(c.cycle) + ' 轮') + '</span>';
+        text = esc(c.text);
+      } else {
+        bubbleCls += ' is-empty';
+        if (isMe) bubbleCls += ' is-me';
+        if (!p.alive) text = '已出局';
+        else if (!isActive) text = '已离开';
+        else if (phase === 'deal') text = isReady ? '已准备' : (isMe ? '点击下方「我记住了」' : '正在看词…');
+        else if (isSpeaking) text = isMe ? '轮到你描述了' : '正在输入描述…';
+        else if (phase === 'describe' || phase === 'pkDescribe') text = '尚未描述';
+        else text = '暂无发言';
+      }
+      var bubble = '<div class="' + bubbleCls + '">' + meta + '<span class="tp-bubble-text">' + text + '</span></div>';
+      return '<div class="' + rowCls.join(' ') + '" data-seat="' + nSeat + '">' +
+        (side === 'left' ? person + bubble : bubble + person) +
+      '</div>';
+    }
+
+    var leftCount = Math.ceil(order.length / 2);
+    var leftSeats = order.slice(0, leftCount);
+    var rightSeats = order.slice(leftCount);
+    var rows = '';
+    for (var i = 0; i < leftCount; i++) {
+      rows += playerRow(leftSeats[i], i, 'left');
+      if (rightSeats[i] != null) rows += playerRow(rightSeats[i], leftCount + i, 'right');
+      else rows += '<div class="tp-empty-cell" aria-hidden="true"></div>';
+    }
+
+    var history = '';
+    if (game.clues && game.clues.length) {
+      history = '<details class="seat-history">' +
+        '<summary>查看全部发言记录（' + game.clues.length + ' 条）</summary>' +
+        '<div class="timeline">' + cluesTimelineHTML(game.clues) + '</div>' +
+      '</details>';
+    }
+
+    return '<section class="card seat-arena">' +
+      '<div class="table-top">' + wordCardHTML(true) + '</div>' +
+      '<div class="table-rows">' + rows + '</div>' +
+      history +
+    '</section>';
+  }
+
   function applyGameBodyRegions(body, regions) {
     var wanted = {};
     regions.forEach(function (r) { wanted[r.key] = 1; });
@@ -1441,8 +1527,8 @@
     }
 
     var regions = [];
-    var word = wordCardHTML();
-    if (word) regions.push({ key: 'word', html: word });
+    var seats = roundSeatsHTML();
+    if (seats) regions.push({ key: 'seats', html: seats });
     if (phase === 'deal') {
       regions.push({ key: 'deal', html: dealHTML() });
     } else if (phase === 'describe' || phase === 'pkDescribe') {
@@ -1450,20 +1536,14 @@
       if (game.lastVote && Number(game.lastVote.round) === Number(game.round)) {
         regions.push({ key: 'lastVote', html: voteResultHTML(game.lastVote) });
       }
-      if (game.clues && game.clues.length) {
-        regions.push({ key: 'timeline', html: '<section class="card timeline"><div class="timeline">' + cluesTimelineHTML(game.clues) + '</div></section>' });
-      }
       var ev = roundEventsHTML();
       if (ev) {
         regions.push({ key: 'events', html: '<section class="card"><div class="event-list">' + ev + '</div></section>' });
       }
     } else if (phase === 'vote' || phase === 'pkVote') {
-      regions.push({ key: 'vote', html: voteHTML(), update: updateVoteCard });
+      regions.push({ key: 'vote', html: voteHTML() });
       if (game.lastVote && Number(game.lastVote.round) === Number(game.round)) {
         regions.push({ key: 'lastVote', html: voteResultHTML(game.lastVote) });
-      }
-      if (game.clues && game.clues.length) {
-        regions.push({ key: 'timeline', html: '<section class="card timeline"><div class="timeline">' + cluesTimelineHTML(game.clues) + '</div></section>' });
       }
       var ev2 = roundEventsHTML();
       if (ev2) {
@@ -1471,76 +1551,6 @@
       }
     }
     applyGameBodyRegions(body, regions);
-  }
-
-  function renderPlayerStrip() {
-    var el = $('#playerStrip');
-    if (!el) return;
-    if (!game || !game.players || game.phase === 'waiting') {
-      if (el.children.length) el.innerHTML = '';
-      playerStripEls = {};
-      playerStripOrder = '';
-      return;
-    }
-    var active = activeSeats();
-    var sp = (game.phase === 'describe' || game.phase === 'pkDescribe') ? UCGame.currentSpeaker(game) : null;
-    var pkCand = null;
-    if (game.phase === 'pkDescribe' && game.pk) pkCand = game.pk.candidates;
-    else if (game.phase === 'pkVote' && game.vote) pkCand = game.vote.candidates;
-    var over = game.phase === 'roundResult' || game.phase === 'matchEnd';
-    var players = game.players.slice().sort(function (a, b) { return a.seat - b.seat; });
-    var desired = players.map(function (p) {
-      var cls = ['player-pill'];
-      var isMe = Number(p.seat) === Number(mySeat);
-      var isActive = active.indexOf(Number(p.seat)) >= 0;
-      if (isMe) cls.push('me');
-      if (!p.alive) cls.push('dead');
-      if (!isActive && !over) cls.push('left');
-      if (sp === p.seat) cls.push('speaker');
-      if (pkCand && pkCand.indexOf(p.seat) >= 0) cls.push('candidate');
-      if (game.phase === 'vote' || game.phase === 'pkVote') {
-        var v = game.vote && game.vote.votes && game.vote.votes[p.seat];
-        if (v) cls.push('voted');
-      }
-      if (game.phase === 'deal' && game.ready && game.ready[p.seat]) cls.push('ready');
-
-      var mark = '';
-      if (sp === p.seat) mark = '<span class="pp-mark">🎤</span>';
-      else if (game.phase === 'deal' && game.ready && game.ready[p.seat]) mark = '<span class="pp-mark">✓</span>';
-      else if ((game.phase === 'vote' || game.phase === 'pkVote') && game.vote && game.vote.votes && game.vote.votes[p.seat]) mark = '<span class="pp-mark">✓</span>';
-
-      var roleHtml = '';
-      if (over || !p.alive) {
-        roleHtml = '<span class="pp-role ' + (p.role === 'civilian' ? 'civ' : p.role === 'undercover' ? 'spy' : 'blank') + '">' + (UCGame.ROLE_NAME[p.role] || '') + '</span>';
-      }
-      var host = (Number(p.seat) === Number(game.hostSeat || 0)) ? '<span class="pp-mark">房</span>' : '';
-
-      var html = '<span class="' + cls.join(' ') + '" title="' + esc(p.name) + '">' +
-        '<span class="pp-no">' + (Number(p.seat) + 1) + '</span>' +
-        '<span class="pp-name">' + esc(p.name) + '</span>' +
-        (isMe ? '<span class="pp-mark">你</span>' : '') +
-        host + roleHtml + mark +
-        '<span class="pp-score">' + (p.score || 0) + '分</span>' +
-        '</span>';
-      return { seat: p.seat, html: html };
-    });
-
-    var orderKey = desired.map(function (item) { return item.seat; }).join(',');
-    if (orderKey !== playerStripOrder || el.children.length !== desired.length) {
-      el.innerHTML = '';
-      playerStripEls = {};
-      playerStripOrder = orderKey;
-    }
-    desired.forEach(function (item) {
-      var node = playerStripEls[item.seat];
-      if (node && node.parentNode === el && node._ucHtml === item.html) return;
-      var fresh = htmlToElement(item.html);
-      if (!fresh) return;
-      fresh._ucHtml = item.html;
-      if (node && node.parentNode === el) el.replaceChild(fresh, node);
-      else el.appendChild(fresh);
-      playerStripEls[item.seat] = fresh;
-    });
   }
 
   /* ---------------- 实时刷新 / 自动推进 ---------------- */
@@ -1572,14 +1582,6 @@
         if (timerEl.textContent !== timerText) timerEl.textContent = timerText;
         var isWarn = remain <= 10000;
         if (timerEl.classList.contains('warn') !== isWarn) timerEl.classList.toggle('warn', isWarn);
-      }
-    }
-    if ((game.phase === 'vote' || game.phase === 'pkVote') && game.vote && window.UCGame) {
-      var progressEl = $('#voteProgressText');
-      if (progressEl) {
-        var t = UCGame.tally(game, activeSeats());
-        var progressText = t.voted + '/' + t.eligible.length;
-        if (progressEl.textContent !== progressText) progressEl.textContent = progressText;
       }
     }
   }
@@ -1810,6 +1812,32 @@
     }
   }
 
+  async function requestVote(target) {
+    if (!game || (game.phase !== 'vote' && game.phase !== 'pkVote')) return;
+    var view = voteView();
+    if (!view || !view.canVote) return;
+    var tgt = Number(target);
+    if (view.targets.indexOf(tgt) < 0) return;
+    var name = nameOf(tgt);
+    if (view.myTarget != null) {
+      if (Number(view.myTarget) === tgt) toast('你已投给「' + name + '」');
+      else toast('投票已提交，不可修改');
+      return;
+    }
+    var yes = await confirmDialog(
+      '确认投票给「' + name + '」？',
+      { title: '确认投票', okText: '确认投票' }
+    );
+    if (!yes) return;
+    if (!game || (game.phase !== 'vote' && game.phase !== 'pkVote')) {
+      toast('投票已截止');
+      return;
+    }
+    var cur = voteView();
+    if (!cur || !cur.canVote || cur.targets.indexOf(tgt) < 0) return;
+    castVote(tgt);
+  }
+
   function castVote(target) {
     if (!game || !game.vote) return;
     var tgt = Number(target);
@@ -1981,7 +2009,17 @@
     leaving = false;
   }
 
-  /* ---------------- 复制房间号 ---------------- */
+  /* ---------------- 复制房间号 / 邀请链接 ---------------- */
+
+  function inviteURL(code) {
+    var c = String(code || roomCode || '');
+    try {
+      var u = new URL(window.location.href);
+      return u.origin + u.pathname + '?room=' + encodeURIComponent(c);
+    } catch (e) {
+      return window.location.origin + window.location.pathname + '?room=' + c;
+    }
+  }
 
   function legacyCopy(text) {
     var ok = false;
@@ -2014,9 +2052,12 @@
     return ok;
   }
 
-  function showCopyFallback(text) {
-    openModal('复制房间号',
-      '<p>浏览器拦截了自动复制，请长按选中下面的房间号手动复制：</p>' +
+  function showCopyFallback(text, opts) {
+    opts = opts || {};
+    var title = opts.title || '复制房间号';
+    var tip = opts.tip || '浏览器拦截了自动复制，请长按选中下面的房间号手动复制：';
+    openModal(title,
+      '<p>' + esc(tip) + '</p>' +
       '<div class="copy-code"><input id="copyCodeInput" value="' + esc(text) + '" readonly></div>',
       [{ label: '知道了', kind: 'btn-primary', onClick: closeModal }],
       { onDismiss: closeModal });
@@ -2028,29 +2069,72 @@
     }
   }
 
-  function copyRoom() {
-    if (!roomCode) return;
-    var text = roomCode;
+  function copyText(text, opts) {
+    opts = opts || {};
+    var value = String(text == null ? '' : text);
     var settled = false;
     function finish(ok) {
       if (settled) return;
       settled = true;
-      if (ok) toast('房间号已复制：' + text);
-      else showCopyFallback(text);
+      if (ok) toast(opts.okMsg || ('房间号已复制：' + value));
+      else showCopyFallback(value, opts);
     }
     var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (isIOS && navigator.clipboard && navigator.clipboard.writeText) {
       var p = null;
-      try { p = navigator.clipboard.writeText(text); } catch (e) { p = null; }
+      try { p = navigator.clipboard.writeText(value); } catch (e) { p = null; }
       if (p && typeof p.then === 'function') {
-        p.then(function () { finish(true); }, function () { finish(legacyCopy(text)); });
-        setTimeout(function () { if (!settled) finish(legacyCopy(text)); }, 600);
+        p.then(function () { finish(true); }, function () { finish(legacyCopy(value)); });
+        setTimeout(function () { if (!settled) finish(legacyCopy(value)); }, 600);
         return;
       }
     }
-    if (legacyCopy(text)) { finish(true); return; }
+    if (legacyCopy(value)) { finish(true); return; }
     finish(false);
+  }
+
+  function copyRoom() {
+    if (!roomCode) return;
+    copyText(roomCode, {
+      title: '复制房间号',
+      tip: '浏览器拦截了自动复制，请长按选中下面的房间号手动复制：',
+      okMsg: '房间号已复制：' + roomCode
+    });
+  }
+
+  function copyInvite() {
+    if (!roomCode) return;
+    copyText(inviteURL(roomCode), {
+      title: '复制邀请链接',
+      tip: '浏览器拦截了自动复制，请长按选中下面的邀请链接手动复制：',
+      okMsg: '邀请链接已复制，快发给朋友'
+    });
+  }
+
+  async function shareInvite() {
+    if (!roomCode) return;
+    var code = roomCode;
+    var url = inviteURL(code);
+    var text = '来「谁是卧底」和我一起玩！房间号 ' + code;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: '谁是卧底', text: text, url: url });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        showCopyFallback(url, {
+          title: '复制邀请链接',
+          tip: '浏览器拦截了自动复制，请长按选中下面的邀请链接手动复制：'
+        });
+        return;
+      }
+    }
+    copyText(url, {
+      title: '复制邀请链接',
+      tip: '浏览器拦截了自动复制，请长按选中下面的邀请链接手动复制：',
+      okMsg: '邀请链接已复制，快发给朋友'
+    });
   }
 
   /* ---------------- 弹窗 ---------------- */
@@ -2170,12 +2254,11 @@
         renderAll(true);
         return;
       }
-      var targetBtn = t.closest('[data-target]');
-      if (targetBtn) {
-        if (targetBtn.disabled) return;
-        var target = Number(targetBtn.getAttribute('data-target'));
+      var voteBtn = t.closest('[data-vote-seat]');
+      if (voteBtn) {
+        var target = Number(voteBtn.getAttribute('data-vote-seat'));
         if (!Number.isInteger(target)) return;
-        castVote(target);
+        requestVote(target);
         return;
       }
       var btn = t.closest('button');
@@ -2308,11 +2391,15 @@
     var rulesGame = $('#btnRulesGame');
     if (rulesGame) rulesGame.addEventListener('click', showRules);
 
-    var copyBtns = ['btnCopyRoom', 'btnCopyRoom2', 'btnCopyRoomGame'];
+    var copyBtns = ['btnCopyRoom', 'btnCopyRoomGame'];
     copyBtns.forEach(function (id) {
       var b = $(id);
       if (b) b.addEventListener('click', copyRoom);
     });
+    var copyInviteBtn = $('#btnCopyRoom2');
+    if (copyInviteBtn) copyInviteBtn.addEventListener('click', copyInvite);
+    var shareInviteBtn = $('#btnShareInvite');
+    if (shareInviteBtn) shareInviteBtn.addEventListener('click', shareInvite);
 
     bindGameBodyEvents();
     bindRoomConfigEvents();

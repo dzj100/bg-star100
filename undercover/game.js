@@ -11,7 +11,7 @@
   const ROUND_OPTIONS = [3, 5, 7];
   const TURN_OPTIONS = [0, 30, 45, 60, 90];
   const CLUE_MAX_LEN = 40;
-  const DEFAULT_CFG = { rounds: 5, blank: false, turnSeconds: 45, category: 'all' };
+  const DEFAULT_CFG = { rounds: 5, blank: false, turnSeconds: 0, category: 'all' };
 
   const ROLE = { CIVILIAN: 'civilian', UNDERCOVER: 'undercover', BLANK: 'blank' };
   const ROLE_NAME = { civilian: '平民', undercover: '卧底', blank: '白板' };
@@ -263,7 +263,15 @@
 
   function beginDescribe(state, now, activeSeats) {
     const alive = activeAlivePlayers(state, activeSeats);
-    state.turnOrder = alive.map(function (p) { return p.seat; });
+    const aliveSeats = alive.map(function (p) { return p.seat; });
+    const ordered = [];
+    (state.turnOrder || []).forEach(function (s) {
+      if (aliveSeats.indexOf(s) >= 0 && ordered.indexOf(s) < 0) ordered.push(s);
+    });
+    aliveSeats.forEach(function (s) {
+      if (ordered.indexOf(s) < 0) ordered.push(s);
+    });
+    state.turnOrder = ordered;
     state.turnIdx = 0;
     state.phase = 'describe';
     state.turnDeadline = null;
@@ -590,11 +598,18 @@
 
   function nextCycle(state, now, activeSeats) {
     const alive = activeAlivePlayers(state, activeSeats);
-    const seats = alive.length ? alive.map(function (p) { return p.seat; }) : state.players.filter(function (p) { return p.alive; }).map(function (p) { return p.seat; });
+    const aliveSeats = alive.length ? alive.map(function (p) { return p.seat; }) : state.players.filter(function (p) { return p.alive; }).map(function (p) { return p.seat; });
+    const base = [];
+    (state.turnOrder || []).forEach(function (s) {
+      if (aliveSeats.indexOf(s) >= 0 && base.indexOf(s) < 0) base.push(s);
+    });
+    aliveSeats.forEach(function (s) {
+      if (base.indexOf(s) < 0) base.push(s);
+    });
     state.cycle += 1;
     state.vote = null;
     state.pk = null;
-    state.turnOrder = rotate(seats, (state.cycle - 1) % Math.max(1, seats.length));
+    state.turnOrder = rotate(base, (state.cycle - 1) % Math.max(1, base.length));
     state.turnIdx = 0;
     state.turnDeadline = null;
     state.phase = 'describe';
