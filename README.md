@@ -36,8 +36,9 @@
 | 🏷️ 贴我头上 | 2~8人 联机额贴词卡推理 | `stuck-on-me/` |
 | 🎭 谁是卧底 | 4~10人 联机语言推理，平民/卧底/可选白板 | `undercover/` |
 | 🌉 驴桥 | 3~6人 联机编故事记词，新版规则（叙事+回忆，手动输入猜词） | `lvqiao/` |
+| 🎨 冒牌艺术家闯纽约 | 3~10人 联机绘画推理，房主定主题、每人每回合 1 笔、两圈后讨论投票 | `fake-artist/` |
 
-**联机对战版**（基于 Supabase Realtime，共 13 款）：
+**联机对战版**（基于 Supabase Realtime，共 14 款）：
 - 弑君者OL — `regicide/index_ol.html`（2~4人合作扑克闯关）
 - 月面探险OL — `moon-adventure/index_ol.html`（2~5人合作角色扮演）
 - 时序谜局OL — `take-time/index.html`（2~4人合作默契解谜）
@@ -51,6 +52,7 @@
 - 贴我头上OL — `stuck-on-me/index.html`（2~8人额贴词卡推理）
 - 谁是卧底OL — `undercover/index.html`（4~10人联机语言推理）
 - 驴桥OL — `lvqiao/index.html`（3~6人编故事记词，新版规则，手动输入猜词）
+- 冒牌艺术家OL — `fake-artist/index.html`（3~10人聚会绘画推理，房主定主题、每人一笔、找出伪画家）
 
 ## 共享模块
 

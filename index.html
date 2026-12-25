@@ -648,6 +648,20 @@ var ICO_LVQIAO = '<svg class="ico-svg ico-lvqiao" viewBox="0 0 120 120" aria-hid
   '<path d="M55 84h10v4.5a5 5 0 0 1-10 0z" fill="#FFFDF5" stroke="#332116" stroke-width="2.5"/>' +
 '</svg>';
 
+/* 冒牌艺术家闯纽约：与游戏首页 #logo-palette 同源（亮紫画板 + 颜料点 + 画笔），色值取游戏调色板 */
+var ICO_FA = '<svg class="ico-svg ico-fa" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<rect x="8" y="8" width="104" height="104" rx="26" fill="#4f279b"/>' +
+  '<rect x="11" y="11" width="98" height="98" rx="23" fill="none" stroke="#e5c661" stroke-opacity=".58" stroke-width="2" stroke-dasharray="5 6"/>' +
+  '<path d="M60 26c22 0 38 14 38 33 0 13-10 21-21 21h-7c-6 0-10 4-10 9 0 3 2 5 2 7 0 4-4 8-10 8-18 0-33-16-33-38 0-23 18-40 41-40z" fill="#fffaf0"/>' +
+  '<circle cx="45" cy="52" r="8" fill="#d65194"/>' +
+  '<circle cx="62" cy="41" r="8" fill="#e5c661"/>' +
+  '<circle cx="80" cy="54" r="8" fill="#2da99b"/>' +
+  '<circle cx="50" cy="72" r="8" fill="#5173d6"/>' +
+  '<path d="M79 88l22-34" stroke="#fffaf0" stroke-width="9" stroke-linecap="round"/>' +
+  '<path d="M79 88l22-34" stroke="#b07a52" stroke-width="5" stroke-linecap="round"/>' +
+  '<path d="M98 50l7-11c2-3 7-1 6 3l-4 13" fill="#d65194" stroke="#d65194" stroke-width="3" stroke-linejoin="round"/>' +
+'</svg>';
+
 /* ---------------- 数据 ---------------- */
 /* min/max 用于“按人数搜索”，players 为展示标签 */
 var GAMES = [
@@ -688,6 +702,7 @@ var GAMES = [
   { mode:'online', name:'贴我头上OL', players:'2~8人', min:2, max:8, type:'聚会猜词推理', icon:ICO_SOM, url:'stuck-on-me/index.html', released:'2026-12-18' },
   { mode:'online', name:'谁是卧底OL', players:'4~10人', min:4, max:10, type:'欢乐聚会推理', icon:'🎭', url:'undercover/index.html', released:'2026-12-18' },
   { mode:'online', name:'驴桥OL', players:'3~6人', min:3, max:6, type:'编故事记词聚会', icon:ICO_LVQIAO, url:'lvqiao/index.html', released:'2026-12-20' },
+  { mode:'online', name:'冒牌艺术家闯纽约OL', players:'3~10人', min:3, max:10, type:'聚会绘画推理', icon:ICO_FA, url:'fake-artist/index.html', released:'2026-12-25' },
 ];
 
 /* 热度 = 站点统计里各游戏目录的 opens，仅用于【最热】排序，不在界面展示 */

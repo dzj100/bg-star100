@@ -1,6 +1,6 @@
 /* 关于弹窗数据：发版时只需要改这个文件。supportQrs 填赞赏码图片路径即可展示。 */
 window.ABOUT_DATA = {
-  updated: '2026-12-20',
+  updated: '2026-12-25',
   authorUrl: 'https://xhslink.com/m/6v4n9vWAfvp',
   // 可放微信/支付宝两张，也可只放一张：{ label: '微信', src: 'support-wechat.png' }
   supportQrs: [
@@ -11,6 +11,7 @@ window.ABOUT_DATA = {
       month: '2026 年 12 月',
       items: [
         // { d: '12.10', t: '新游戏《方鸟》上线（three.js 3D 桌面）' },
+        { d: '12.25', t: '新游戏《冒牌艺术家闯纽约》上线' },
         { d: '12.20', t: '新游戏《驴桥》上线' },
         { d: '12.18', t: '新游戏《贴我头上》上线；新游戏《谁是卧底》上线' },
         { d: '12.08', t: '新游戏《女巫的毒药》上线' },

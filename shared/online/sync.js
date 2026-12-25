@@ -361,18 +361,22 @@
       }, config.repushDelayMs);
     }
 
+    function _clearRepush() {
+      if (_fixTimer) { clearTimeout(_fixTimer); _fixTimer = null; }
+    }
+
     function _applyRemote(remote, status, force) {
       if (!remote || typeof remote !== 'object') return;
 
-      // 远端被旧快照覆盖（降级路径下可能发生）：不应用，稍后补推本地
+      // 条件更新保证服务端 rev 单调递增；更小的 rev 只可能是迟到的实时事件/旧拉取，
+      // 直接忽略，避免旧回包触发反向补推与 rev 冲突风暴
       const rev = Number(remote.rev) || 0;
-      if (_lastRev && rev && rev < _lastRev) {
-        console.warn(logPrefix + ' remote rev', rev, '< local', _lastRev, '→ re-push local');
-        _scheduleRepush('remote rev regression');
-        return;
-      }
+      if (_lastRev && rev && rev < _lastRev) return;
 
       if (!force && _stale(remote)) return;
+
+      // 已收到新的远端状态，旧的补推定时的本地快照已过时；后续如需补推会重新计时
+      _clearRepush();
 
       const local = _getLocalState();
       let merged;
@@ -412,16 +416,21 @@
       _lastRoom = row;
       if (!_syncSeats(row)) return; // 内部可能已触发 close
 
+      const rowRev = row.state && Number(row.state.rev) || 0;
+      const staleRow = !!(rowRev && _lastRev && rowRev < _lastRev);
       if (row.status === 'finished') {
         const st = row.state;
         if (!st) { _close('host-left'); return; }
         if (st.closed) { _close(st.closed === 'host-left' ? 'host-left' : 'closed'); return; }
+        if (staleRow) return;
         _status = 'finished';
         _applyRemote(st, 'finished', !!force);
         return;
       }
 
       if (row.status === 'waiting') {
+        if (staleRow) return;
+        _clearRepush();
         const statusChanged = _status !== 'waiting';
         _status = 'waiting';
         if (row.state) _trackApplied(row.state, 'waiting');
@@ -430,6 +439,7 @@
       }
 
       if (row.status === 'playing') {
+        if (staleRow) return;
         _status = 'playing';
         if (row.state) _applyRemote(row.state, 'playing', !!force);
       }
@@ -710,6 +720,7 @@
           const res = await room.updateState(_room, next, wStatus, expectRev);
           last = next;
           if (res && res.ok) {
+            _clearRepush();
             _trackApplied(next, wStatus);
             _callHook('onPushApplied', next, wStatus);
             return { ok: true, state: next };
@@ -725,6 +736,7 @@
         last = merged;
 
         if (res && res.ok) {
+          _clearRepush();
           _trackApplied(next, status);
           _callHook('onPushApplied', next, status);
           return { ok: true, state: next };
@@ -768,6 +780,7 @@
         const next = stamp(base, (expectRev === null ? 0 : expectRev) + 1);
         const res = await room.updateState(_room, next, 'playing', expectRev);
         if (res && res.ok) {
+          _clearRepush();
           _trackApplied(next, 'playing');
           _callHook('onPushApplied', next, 'playing');
           _callHook('onStarted');
@@ -840,6 +853,7 @@
 
         const res = await room.updateState(_room, next, 'waiting', expectRev);
         if (res && res.ok) {
+          _clearRepush();
           const newRow = Object.assign({}, roomRow, { status: 'waiting', state: next });
           _lastRoom = newRow;
           _trackApplied(next, 'waiting');
