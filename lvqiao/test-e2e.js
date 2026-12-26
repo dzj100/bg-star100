@@ -335,13 +335,37 @@ async function scenarioB(browser) {
     let didCorrectGuess = false;
     let didPass = false;
     let didPatchCheck = false;
+    let sawStoryGap = false;
+    let sawRecapGap = false;
+    let sawRecallHands = false;
     let loops = 0;
-    while (loops < 160) {
+    while (loops < 1200) {
       loops += 1;
       const hs = await stateOf(host);
       if (!hs) throw new Error('房主状态丢失');
       if (hs.phase === 'finished') break;
       if (hs.phase !== 'playing') { await sleep(120); continue; }
+      if (hs.gap) {
+        if (!sawStoryGap && hs.gap.kind === 'nextStory') {
+          await host.page.waitForSelector('.screen.playing .story-gap-card [data-gap-countdown]', { timeout: 5000 });
+          const sec = ((await host.page.textContent('.story-gap-card [data-gap-countdown]')) || '').trim();
+          assert(/^\d+$/.test(sec), '故事停顿倒计时异常: ' + sec);
+          const gapText = await host.page.textContent('.story-gap-card');
+          assert(/秒后由房主/.test(gapText), '故事停顿提示缺少房主推进说明: ' + gapText.slice(0, 160));
+          sawStoryGap = true;
+        }
+        if (!sawRecapGap && hs.gap.kind === 'recallEnd') {
+          await host.page.waitForSelector('.screen.playing .recap-modal', { timeout: 5000 });
+          const recapText = await host.page.textContent('.screen.playing .recap-modal');
+          assert(/本轮回忆结算/.test(recapText), '结算弹窗标题异常: ' + recapText.slice(0, 120));
+          assert(/结算原因/.test(recapText), '结算弹窗缺少结算原因: ' + recapText.slice(0, 160));
+          assert(/秒后/.test(recapText), '结算弹窗缺少停顿倒计时: ' + recapText.slice(0, 160));
+          assert(/张/.test(recapText), '结算弹窗缺少本轮获得卡牌: ' + recapText.slice(0, 160));
+          sawRecapGap = true;
+        }
+        await sleep(120);
+        continue;
+      }
       const p = hs.pending;
       if (!p) { await sleep(120); continue; }
       const actor = bySeat[p.seat];
@@ -415,6 +439,15 @@ async function scenarioB(browser) {
           didInvalidGuess = true;
           const p_ = actor.page;
           await p_.waitForSelector('#guessInput');
+          if (!sawRecallHands) {
+            const handCounts = await p_.evaluate(() => {
+              const rows = Array.from(document.querySelectorAll('.recall-hands .recall-hand-row'));
+              return rows.map(r => Number((r.querySelector('.recall-hand-count b') || {}).textContent || '0'));
+            });
+            assert(handCounts.length === 3, '回忆阶段应展示 3 位玩家的手牌数量，实际 ' + JSON.stringify(handCounts));
+            assert(handCounts.every(n => n > 0), '回忆阶段各家手牌数量应大于 0: ' + JSON.stringify(handCounts));
+            sawRecallHands = true;
+          }
           const ui = await p_.evaluate(() => {
             const card = document.querySelector('.screen.playing .action-card');
             const input = document.querySelector('#guessInput');
@@ -444,6 +477,17 @@ async function scenarioB(browser) {
             assert(word, '目标词卡无中文词: ' + target);
             await actGuess(actor, word);
             didCorrectGuess = true;
+            const afterCorrect = await waitS(host, s => !!(s.recall && (s.recall.named || []).indexOf(target) >= 0),
+              'correct guess accepted by host');
+            const wb = afterCorrect.recall.wonBy && afterCorrect.recall.wonBy[target];
+            assert(wb && wb.seat === expectedSeat && wb.holder === afterCorrect.recall.holders[target],
+              '猜中未记录获得来源: ' + JSON.stringify(wb));
+            await host.page.waitForFunction(() => {
+              const named = document.querySelector('.recall-named');
+              const toast = document.getElementById('toastLayer');
+              return named && /从/.test(named.innerText) && /手中获得/.test(named.innerText)
+                && toast && /猜中/.test(toast.innerText) && /手中获得/.test(toast.innerText);
+            }, null, { timeout: 10000 });
           } else {
             throw new Error('回忆阶段状态缺失 recall');
           }
@@ -460,7 +504,10 @@ async function scenarioB(browser) {
         return s ? pendingKey(s) : '';
       }, k => k !== oldKey || /finished/.test(k), 'state advance after ' + expectedKind + ' seat' + expectedSeat, 30000);
     }
-    assert(loops < 160, '对局循环次数超限，可能卡住');
+    assert(loops < 1200, '对局循环次数超限，可能卡住');
+    assert(sawStoryGap, '未观察到故事轮间停顿界面');
+    assert(sawRecapGap, '未观察到回忆结算弹窗');
+    assert(sawRecallHands, '未观察到回忆阶段各家手牌数量');
 
     const hostFin = await waitS(host, s => s.phase === 'finished' && s.phaseName === 'done', 'host finished');
     await g1.page.waitForSelector('.screen.finished', { timeout: 30000 });
@@ -666,11 +713,22 @@ async function scenarioC(browser) {
     let loops = 0;
     let sawWaitText = false;
     let checkedEmptyLine = false;
-    while (loops < 60) {
+    let sawVoiceStoryGap = false;
+    while (loops < 400) {
       loops += 1;
       const hs = await stateOf(host);
       if (!hs) throw new Error('语音局房主状态丢失');
       if (hs.recall || hs.phase !== 'playing') break;
+      if (hs.gap) {
+        if (!sawVoiceStoryGap && hs.gap.kind === 'nextStory') {
+          await host.page.waitForSelector('.screen.playing .story-gap-card [data-gap-countdown]', { timeout: 25000 });
+          const gapText = await host.page.textContent('.story-gap-card');
+          assert(/秒后由房主/.test(gapText), '语音局故事停顿提示异常: ' + gapText.slice(0, 160));
+          sawVoiceStoryGap = true;
+        }
+        await sleep(120);
+        continue;
+      }
       const p = hs.pending;
       if (!p) { await sleep(120); continue; }
       assert(p.kind === 'playCard', '语音叙事阶段 pending 应为 playCard，实际 ' + p.kind);
@@ -706,6 +764,7 @@ async function scenarioC(browser) {
     }
     const enterRecall = await waitS(host, s => !!s.recall && s.pending && s.pending.kind === 'guess', 'voice entered recall', 30000);
     assert(checkedEmptyLine && sawWaitText, '语音叙事过程覆盖不完整');
+    assert(sawVoiceStoryGap, '线下语音局未观察到故事轮间停顿');
     assert(enterRecall.storiesModern.length === 3, '语音局应完成 3 个故事，实际 ' + enterRecall.storiesModern.length);
     enterRecall.storiesModern.forEach((st, i) => {
       assert(st.lines && st.lines.length === 9, '故事 ' + i + ' 行数应为 9');

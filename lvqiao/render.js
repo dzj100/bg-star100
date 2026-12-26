@@ -39,6 +39,9 @@
   var _lastGameNo = 0;
   var _lastPhase = '';
   var _playRegions = null;
+  var _journalGameNo = 0;
+  var _journalSeen = null;
+  var _popCardIds = {};
 
   var _draft = { key: '', story: '', cardId: '', guessText: '' };
 
@@ -462,6 +465,7 @@
   }
   function updateTimers() {
     if (!S) return;
+    updateGapCountdowns();
     var els = $all('.timer-pill[data-timer]');
     if (!els.length) return;
     var rem = remainMs();
@@ -487,6 +491,25 @@
     if (!S) return;
     updateTimers();
     updateHostLate();
+  }
+
+  function gapRemainMs() {
+    if (!S || !S.gap) return null;
+    var until = Number(S.gap.until);
+    if (!isFinite(until)) return null;
+    return until - (Date.now() + _timerOffset);
+  }
+  function gapSeconds() {
+    var rem = gapRemainMs();
+    return rem == null ? 0 : Math.max(0, Math.ceil(rem / 1000));
+  }
+  function updateGapCountdowns() {
+    var els = $all('[data-gap-countdown]');
+    if (!els.length) return;
+    var secs = gapSeconds();
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].textContent !== String(secs)) els[i].textContent = String(secs);
+    }
   }
 
   /* ---------------- 网络状态 UI ---------------- */
@@ -549,6 +572,7 @@
     _lastGameNo = 0;
     _lastPhase = '';
     _playRegions = null;
+    resetJournalAlerts();
     closeLayer(true);
     if (appEl) {
       appEl.dataset.screen = 'landing';
@@ -905,6 +929,7 @@
     _view = view;
     S = null;
     _draft = { key: '', story: '', cardId: '', guessText: '' };
+    resetJournalAlerts();
     if (typeof view.seat === 'number') _mySeatCache = view.seat;
     if (view.code) _roomCodeCache = String(view.code);
     var sig = waitSignature(view);
@@ -1055,8 +1080,50 @@
       '<span class="timer-ico">⏱</span><b class="timer-num">' + secs + '</b><span>s</span></span>';
   }
 
+  function resetJournalAlerts() {
+    _journalGameNo = 0;
+    _journalSeen = null;
+    _popCardIds = {};
+  }
+
+  function journalEventKey(e) {
+    if (!e) return '';
+    var cards = Array.isArray(e.cards) ? e.cards.join(',') : '';
+    return [e.t, e.kind, e.round, e.storyRound, e.seat, e.cardId || '', e.card || '', e.word || '', cards].join('|');
+  }
+
+  function syncJournalAlerts() {
+    if (!S) return;
+    var gno = Number(S.gameNo) || 1;
+    var list = Array.isArray(S.journal) ? S.journal : [];
+    if (!_journalSeen || _journalGameNo !== gno) {
+      _journalGameNo = gno;
+      _journalSeen = {};
+      for (var i = 0; i < list.length; i++) _journalSeen[journalEventKey(list[i])] = true;
+      return;
+    }
+    for (var j = 0; j < list.length; j++) {
+      var e = list[j];
+      var key = journalEventKey(e);
+      if (!key || _journalSeen[key]) continue;
+      _journalSeen[key] = true;
+      if (e.kind === 'guessOk' && e.cardId) {
+        _popCardIds[e.cardId] = true;
+        toast(nameOf(S, e.seat) + ' 猜中「' + (e.card || cardZh(e.cardId)) + '」，从 ' +
+          nameOf(S, e.holder) + ' 手中获得！', 'ok');
+      } else if (e.kind === 'autoAward' && Array.isArray(e.cards) && e.cards.length) {
+        for (var k = 0; k < e.cards.length; k++) _popCardIds[e.cards[k]] = true;
+        toast(nameOf(S, e.seat) + ' 收下剩余 ' + e.cards.length + ' 张牌', 'ok');
+      }
+    }
+  }
+
   function wordChip(id) {
     return '<span class="word-chip">' + esc(cardZh(id)) + '</span>';
+  }
+
+  function popClass(id) {
+    return _popCardIds && _popCardIds[id] ? ' is-pop' : '';
   }
 
   function ownHeldCards(recall, seat) {
@@ -1070,11 +1137,56 @@
     return out;
   }
 
+  function recallRemainingBySeat(recall) {
+    var counts = {};
+    var named = recall.named || [];
+    var outArr = recall.out || [];
+    (recall.order || []).forEach(function (s) { counts[s] = 0; });
+    (recall.cards || []).forEach(function (id) {
+      if (named.indexOf(id) >= 0 || outArr.indexOf(id) >= 0) return;
+      var h = recall.holders ? recall.holders[id] : null;
+      if (h != null) counts[h] = (counts[h] || 0) + 1;
+    });
+    return counts;
+  }
+
+  function recallWinnerOf(recall, id) {
+    var wb = recall.wonBy && recall.wonBy[id];
+    if (wb && wb.seat != null) return Number(wb.seat);
+    var tw = recall.tempWon || {};
+    var keys = Object.keys(tw);
+    for (var i = 0; i < keys.length; i++) {
+      var ids = tw[keys[i]] || [];
+      if (ids.indexOf(id) >= 0) return Number(keys[i]);
+    }
+    return null;
+  }
+
+  function namedChipHTML(id, recall) {
+    var wb = (recall.wonBy && recall.wonBy[id]) || null;
+    var holder = wb && wb.holder != null
+      ? Number(wb.holder)
+      : (recall.holders && recall.holders[id] != null ? Number(recall.holders[id]) : null);
+    var winner = recallWinnerOf(recall, id);
+    var src = '';
+    if (wb && wb.kind === 'auto') {
+      src = (winner != null ? esc(nameOf(S, winner)) + ' ' : '') + '自动收下';
+    } else if (holder != null) {
+      src = winner != null
+        ? esc(nameOf(S, winner)) + ' 从 ' + esc(nameOf(S, holder)) + ' 手中获得'
+        : '来自 ' + esc(nameOf(S, holder)) + ' 手中';
+    }
+    return '<span class="word-chip ok has-source' + popClass(id) + '">' +
+      '<b>' + esc(cardZh(id)) + '</b>' +
+      (src ? '<small class="chip-from">' + src + '</small>' : '') +
+      '</span>';
+  }
+
   function journalText(e) {
     if (!e) return '';
     var nm = function (s) { return nameOf(S, s); };
     switch (e.kind) {
-      case 'guessOk': return nm(e.seat) + ' 猜中了「' + (e.card || '') + '」';
+      case 'guessOk': return nm(e.seat) + ' 猜中「' + (e.card || '') + '」（从 ' + nm(e.holder) + ' 手中获得）';
       case 'guessWrong': return nm(e.seat) + ' 猜错' + (e.word ? '「' + e.word + '」' : '');
       case 'timeout': return nm(e.seat) + ' 行动超时';
       case 'storyStartModern': return '第 ' + (e.round || '') + ' 轮叙事开始';
@@ -1112,8 +1224,23 @@
     var total = cards.length;
     var title = '第 ' + recall.round + ' / ' + S.rounds + ' 轮 · 回忆故事 ' + (recall.storyRound || recall.round);
     var namedChips = named.length
-      ? named.map(function (id) { return '<span class="word-chip ok">' + esc(cardZh(id)) + '</span>'; }).join('')
+      ? named.map(function (id) { return namedChipHTML(id, recall); }).join('')
       : '<span class="hint">还没有人猜出词卡</span>';
+    var counts = recallRemainingBySeat(recall);
+    var handRows = (recall.order || []).map(function (seat) {
+      var isMe = seat === my;
+      var isTurn = recall.turnSeat === seat;
+      return '<div class="recall-hand-row' + (isTurn ? ' is-turn' : '') + (isMe ? ' is-me' : '') +
+        '" style="--seat:' + seatColor(seat) + '">' +
+        '<span class="seat-avatar sm">' + esc(firstChar(nameOf(S, seat))) + '</span>' +
+        '<span class="recall-hand-name">' + esc(nameOf(S, seat)) + (isMe ? '<em>你</em>' : '') + '</span>' +
+        '<span class="recall-hand-count"><b>' + (counts[seat] || 0) + '</b> 张</span>' +
+        '</div>';
+    }).join('');
+    var handsHTML = handRows
+      ? '<div class="recall-hands"><span class="recall-hands-label">各家手牌（未猜出）</span>' +
+          '<div class="recall-hand-list">' + handRows + '</div></div>'
+      : '';
     var own = ownHeldCards(recall, my);
     var ownHTML = own.length
       ? '<div class="own-hold"><span class="own-label">你手里的牌（不能猜）</span>' +
@@ -1126,6 +1253,7 @@
         '<span class="chip chip-soft">已猜出 ' + named.length + ' / ' + total + '</span>' +
         '<span class="chip chip-soft">轮到：' + esc(recall.turnSeat != null ? nameOf(S, recall.turnSeat) : '—') + '</span>' +
       '</div>' +
+      handsHTML +
       '<div class="recall-named">' + namedChips + '</div>' +
       ownHTML +
       '</section>';
@@ -1229,6 +1357,17 @@
       '</section>';
   }
 
+  function narrLinesHTML(lines) {
+    if (!lines || !lines.length) return '';
+    return '<div class="narr-lines">' + lines.map(function (l) {
+      return '<div class="narr-line" style="--seat:' + seatColor(l.seat) + '">' +
+        '<div class="narr-head"><span class="narr-who">' + esc(l.name || nameOf(S, l.seat)) + '</span>' +
+        '<span class="narr-word">' + esc(cardZh(l.cardId)) + '</span></div>' +
+        '<span class="narr-text">' + esc(storyLineText(l)) + '</span>' +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
   function narrPanelHTML() {
     var narr = S.narr;
     if (!narr) return '';
@@ -1239,13 +1378,7 @@
         ? '故事还没开始，等待首位玩家选牌并口头描述故事。'
         : '故事还没开始，等待首位玩家打出第一张词卡。') + '</p>';
     } else {
-      body = '<div class="narr-lines">' + lines.map(function (l) {
-        return '<div class="narr-line" style="--seat:' + seatColor(l.seat) + '">' +
-          '<div class="narr-head"><span class="narr-who">' + esc(l.name || nameOf(S, l.seat)) + '</span>' +
-          '<span class="narr-word">' + esc(cardZh(l.cardId)) + '</span></div>' +
-          '<span class="narr-text">' + esc(storyLineText(l)) + '</span>' +
-          '</div>';
-      }).join('') + '</div>';
+      body = narrLinesHTML(lines);
     }
     return '<section class="card narr-card">' +
       '<div class="section-title">第 ' + esc(narr.round || S.round) + ' / ' + esc(S.rounds || 0) + ' 轮叙事' +
@@ -1254,20 +1387,127 @@
       '</section>';
   }
 
+  function recapReasonInfo(reason) {
+    if (reason === 'failCircle') {
+      return {
+        icon: 'clock', title: '一整圈无人猜中',
+        copy: '连续一整圈没有人猜中，本轮回忆结束，当前获得的卡牌照常计入。'
+      };
+    }
+    if (reason === 'autoAward') {
+      return {
+        icon: 'arrow', title: '剩余词卡自动收下',
+        copy: '剩下的词卡都在同一位玩家手里，自动归该玩家所有，本轮回忆结束。'
+      };
+    }
+    return {
+      icon: 'check', title: '故事词卡全部猜出',
+      copy: '本轮故事里的词卡已经被全部猜出，本轮回忆完成。'
+    };
+  }
+
+  function storyGapPanelHTML(gap) {
+    var story = (S.storiesModern && S.storiesModern.length)
+      ? S.storiesModern[S.storiesModern.length - 1] : null;
+    var summary = '';
+    if (story) {
+      if (isVoiceNarrate()) {
+        summary = '<div class="gap-words">' + (story.cards || []).map(function (id) {
+          return '<span class="word-chip">' + esc(cardZh(id)) + '</span>';
+        }).join('') + '</div>';
+      } else {
+        summary = narrLinesHTML(story.lines || []);
+      }
+    }
+    var isRecallNext = gap.next === 'recall';
+    var roundNo = gap.afterRound || (story && story.round) || S.round;
+    var nextText = isRecallNext
+      ? '进入回忆阶段'
+      : '开始第 ' + esc(gap.nextRound != null ? gap.nextRound : '') + ' 轮故事';
+    return '<section class="card gap-card story-gap-card">' +
+      '<div class="gap-kicker">' + ico('check') + '第 ' + esc(roundNo) + ' 轮故事完成</div>' +
+      '<h2 class="gap-title">先回味一下这个故事</h2>' +
+      '<p class="gap-note">' + (isRecallNext
+        ? '所有故事都已讲完，稍作停顿后进入回忆阶段。'
+        : '大家稍作停顿，再由房主开启下一轮故事。') + '</p>' +
+      summary +
+      '<div class="gap-countdown" role="timer">' +
+        '<b data-gap-countdown>' + gapSeconds() + '</b>' +
+        '<span>秒后由房主' + nextText + '</span>' +
+      '</div>' +
+      '</section>';
+  }
+
+  function recallRecapPanelHTML(gap) {
+    var info = recapReasonInfo(gap.reason);
+    var my = mySeat();
+    var awards = Array.isArray(gap.awards) ? gap.awards : [];
+    var rows = awards.map(function (row) {
+      var seat = Number(row && row.seat);
+      var cards = (row && Array.isArray(row.cards)) ? row.cards : [];
+      var isMe = seat === my;
+      return '<div class="recap-row' + (cards.length ? ' has-cards' : '') + (isMe ? ' is-me' : '') +
+        '" style="--seat:' + seatColor(seat) + '">' +
+        '<div class="recap-who">' +
+          '<span class="seat-avatar sm">' + esc(firstChar(nameOf(S, seat))) + '</span>' +
+          '<b>' + esc(nameOf(S, seat)) + (isMe ? '<em>你</em>' : '') + '</b>' +
+          '<span class="recap-amt">' + cards.length + ' 张</span>' +
+        '</div>' +
+        '<div class="recap-cards">' + (cards.length
+          ? cards.map(function (id) {
+              return '<span class="word-chip won">' + esc(cardZh(id)) + '</span>';
+            }).join('')
+          : '<span class="hint">本轮未获得卡牌</span>') + '</div>' +
+        '</div>';
+    }).join('');
+    return '<div class="recap-overlay" role="dialog" aria-modal="true" aria-labelledby="recapTitle">' +
+      '<div class="recap-scrim" aria-hidden="true"></div>' +
+      '<section class="recap-modal">' +
+        '<div class="recap-head">' +
+          '<span class="recap-kicker">第 ' + esc(gap.round || S.round) + ' / ' + esc(S.rounds || 0) + ' 轮回忆结算</span>' +
+          '<h2 class="recap-title" id="recapTitle">本轮回忆结算</h2>' +
+          '<div class="recap-reason">' +
+            '<span class="recap-reason-tag">结算原因</span>' +
+            '<span class="recap-reason-ico">' + ico(info.icon) + '</span>' +
+            '<div><b>' + esc(info.title) + '</b><p>' + esc(info.copy) + '</p></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="recap-list">' + (rows || '<p class="hint">本轮没有玩家获得卡牌</p>') + '</div>' +
+        '<div class="recap-foot">' +
+          '<span class="recap-count"><b data-gap-countdown>' + gapSeconds() + '</b> 秒后</span>' +
+          '<span>' + (gap.finished ? '自动进入最终结算' : '由房主进入下一轮回忆') + '</span>' +
+        '</div>' +
+      '</section>' +
+      '</div>';
+  }
+
+  function gapPanelHTML(gap) {
+    if (!gap) return '';
+    if (gap.kind === 'recallEnd') return recallRecapPanelHTML(gap);
+    return storyGapPanelHTML(gap);
+  }
+
   function hudHeadChipsHTML() {
     var meta = rulesetMeta('modern');
+    var phaseLabel = S.phaseName === 'recollect' ? '回忆阶段' : '叙事阶段';
+    if (S.gap) {
+      phaseLabel = S.gap.kind === 'recallEnd'
+        ? '回忆结算'
+        : (S.gap.next === 'recall' ? '叙事结束' : '故事停顿');
+    }
     return '<span class="chip">' + esc(S.rulesetName || meta.name) + '</span>' +
-      '<span class="chip chip-soft">' + (S.phaseName === 'recollect' ? '回忆阶段' : '叙事阶段') +
+      '<span class="chip chip-soft">' + phaseLabel +
         ' · 第 ' + (S.round || 1) + '/' + (S.rounds || 0) + ' 轮</span>' +
       '<span class="chip chip-soft">叙事：' + esc(narrateModeLabel(S.settings)) + '</span>';
   }
 
   function playRegionsHTML() {
+    var hasGap = !!S.gap;
     return {
       playHeadChips: hudHeadChipsHTML(),
-      playFocus: S.phaseName === 'narrate' ? narrPanelHTML() : recallPanelHTML(),
-      playAction: actionHTML(),
-      playMiddle: S.phaseName === 'narrate' ? modernHandHTML() : '',
+      playFocus: hasGap ? gapPanelHTML(S.gap) : (S.phaseName === 'narrate' ? narrPanelHTML() : recallPanelHTML()),
+      playAction: hasGap ? '' : actionHTML(),
+      playMiddle: hasGap ? '' : (S.phaseName === 'narrate' ? modernHandHTML() : ''),
       playJournal: journalHTML()
     };
   }
@@ -1317,9 +1557,9 @@
         '</div>' +
         '<div class="host-late" id="hostLate" hidden>' + ico('clock') + '房主可能掉线了，正在等待同步…</div>' +
       '</header>' +
-      '<div id="playFocus" class="patch-slot">' + (S.phaseName === 'narrate' ? narrPanelHTML() : recallPanelHTML()) + '</div>' +
-      '<div id="playAction" class="patch-slot">' + actionHTML() + '</div>' +
-      '<div id="playMiddle" class="patch-slot">' + (S.phaseName === 'narrate' ? modernHandHTML() : '') + '</div>' +
+      '<div id="playFocus" class="patch-slot">' + (S.gap ? gapPanelHTML(S.gap) : (S.phaseName === 'narrate' ? narrPanelHTML() : recallPanelHTML())) + '</div>' +
+      '<div id="playAction" class="patch-slot">' + (S.gap ? '' : actionHTML()) + '</div>' +
+      '<div id="playMiddle" class="patch-slot">' + (S.gap ? '' : (S.phaseName === 'narrate' ? modernHandHTML() : '')) + '</div>' +
       '<div id="playJournal" class="patch-slot">' + journalHTML() + '</div>' +
       '<p class="net-note">' + esc(rulesetMeta('modern').desc) + '</p>' +
       '</div>';
@@ -1430,6 +1670,7 @@
     }
     var screen = S.phase === 'finished' ? 'finished' : (S.phase === 'playing' ? 'playing' : '');
     if (!screen) { SWR.renderLanding(); return; }
+    if (screen === 'playing') syncJournalAlerts();
     var gameNo = Number(S.gameNo) || 1;
     syncDraft(false);
     if (appEl) {
@@ -1437,6 +1678,7 @@
         appEl.dataset.screen === 'playing' && _lastGameNo === gameNo;
       if (onPlaying) {
         patchPlaying();
+        _popCardIds = {};
         _lastScreen = screen;
         _lastGameNo = gameNo;
         _lastPhase = S.phase || '';
@@ -1448,11 +1690,13 @@
       var changedScreen = appEl.dataset.screen !== screen;
       appEl.dataset.screen = screen;
       appEl.innerHTML = screen === 'finished' ? finishedHTML() : playingHTML();
+      _popCardIds = {};
       if (screen === 'playing') primePlayCache(); else _playRegions = null;
       if (changedScreen || _lastGameNo !== gameNo) {
         try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
       }
     }
+    _popCardIds = {};
     _lastScreen = screen;
     _lastGameNo = gameNo;
     _lastPhase = S.phase || '';

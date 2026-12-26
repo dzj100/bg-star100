@@ -8,6 +8,7 @@
   var SEAT_COLORS = ['#E15B4B', '#5C9FBA', '#74A45E', '#E1A334', '#9372AC', '#DE8750'];
 
   var LIMITS = { NAME: 12, STORY: 240, GUESS: 40, SEATS_MIN: 3, SEATS_MAX: 6, HAND: 6 };
+  var GAP_MS = 5000;
   var TURN_OPTIONS = [0, 15, 30, 60];
   var DEFAULT_SETTINGS = { ruleset: 'modern', turnSeconds: 0, narrateMode: 'voice' };
 
@@ -30,7 +31,7 @@
   var HOST_FIELDS = ['schema', 'ruleset', 'rulesetName', 'settings', 'seatNames', 'departed',
     'gameNo', 'phase', 'result', 'round', 'rounds', 'phaseName', 'storiesModern', 'hands',
     'bag', 'piles', 'recall', 'narr', 'pending', 'deadline', 'hostNow', 'seq', 'journal',
-    'winners', 'rankings', 'scores', 'recollectIdx'];
+    'winners', 'rankings', 'scores', 'recollectIdx', 'gap'];
 
   /* ---------- 基础工具 ---------- */
 
@@ -441,6 +442,15 @@
     return modernNarrNextPending(S, t, rng);
   }
 
+  function scheduleGap(S, gap, t) {
+    gap.until = t + GAP_MS;
+    S.gap = gap;
+    S.pending = null;
+    S.deadline = null;
+    S.hostNow = t;
+    S.acts = {};
+  }
+
   function completeModernStory(S, t, rng) {
     var narr = S.narr;
     if (!narr) return false;
@@ -463,13 +473,40 @@
     });
     refillModernHands(S, rng);
     var totalRounds = Number(S.rounds) || activeSeats(S).length;
-    if (S.storiesModern.length >= totalRounds) {
-      S.phaseName = 'recollect';
+    var isLast = S.storiesModern.length >= totalRounds;
+    if (isLast) {
       S.hands = {};
       S.recollectIdx = 0;
-      return startModernRecall(S, 0, t, rng);
     }
-    return startModernStory(S, S.storiesModern.length + 1, t, rng);
+    S.phaseName = isLast ? 'recollect' : 'narrate';
+    scheduleGap(S, {
+      kind: 'nextStory', afterRound: story.round,
+      next: isLast ? 'recall' : 'narrate',
+      nextRound: isLast ? null : S.storiesModern.length + 1
+    }, t);
+    return true;
+  }
+
+  function advanceGap(S, t, rng) {
+    var gap = S.gap;
+    if (!gap) return false;
+    S.gap = null;
+    if (gap.kind === 'nextStory') {
+      if (gap.next === 'recall') {
+        S.phaseName = 'recollect';
+        S.hands = {};
+        S.recollectIdx = 0;
+        return startModernRecall(S, 0, t, rng);
+      }
+      return startModernStory(S, Number(gap.nextRound) || (S.storiesModern.length + 1), t, rng);
+    }
+    if (gap.kind === 'recallEnd') {
+      var nextIdx = Number(gap.nextIdx);
+      var total = Number(S.rounds) || S.storiesModern.length;
+      if (gap.finished || nextIdx >= total || nextIdx >= S.storiesModern.length) return finishGame(S, t, 'done');
+      return startModernRecall(S, nextIdx, t, rng);
+    }
+    return false;
   }
 
   function startModernRecall(S, idx, t, rng) {
@@ -498,7 +535,7 @@
       starter: story.starter,
       text: story.text || '', lines: story.lines.slice(),
       cards: shuffled, holders: holders, dealt: dealt, named: [], out: [],
-      tempWon: {}, order: order, turnIdx: 0, turnSeat: null,
+      tempWon: {}, wonBy: {}, order: order, turnIdx: 0, turnSeat: null,
       failStreak: 0, startedAt: t
     };
     S.recall = recall;
@@ -513,9 +550,9 @@
     var recall = S.recall;
     if (!recall) return false;
     var order = recall.order || [];
-    if (!order.length) return endModernRecall(S, t, rng);
+    if (!order.length) return endModernRecall(S, t, rng, 'allNamed');
     var unnamed = unnamedCards(recall);
-    if (!unnamed.length) return endModernRecall(S, t, rng);
+    if (!unnamed.length) return endModernRecall(S, t, rng, 'allNamed');
 
     var seat = -1;
     var realIdx = -1;
@@ -523,19 +560,23 @@
       var j = (idx + i) % order.length;
       if (isActive(S, order[j])) { seat = order[j]; realIdx = j; break; }
     }
-    if (seat < 0) return endModernRecall(S, t, rng);
+    if (seat < 0) return endModernRecall(S, t, rng, 'allNamed');
 
     var allMine = unnamed.every(function (id) { return recall.holders[id] === seat; });
     if (allMine) {
       var won = [];
+      if (!recall.wonBy) recall.wonBy = {};
       for (var k = 0; k < unnamed.length; k++) {
         recall.named.push(unnamed[k]);
         if (!Array.isArray(recall.tempWon[seat])) recall.tempWon[seat] = [];
         recall.tempWon[seat].push(unnamed[k]);
+        recall.wonBy[unnamed[k]] = {
+          seat: seat, holder: recall.holders[unnamed[k]], kind: 'auto', at: t
+        };
         won.push(unnamed[k]);
       }
       pushJournal(S, { t: t, round: S.round, kind: 'autoAward', seat: seat, cards: won });
-      return endModernRecall(S, t, rng);
+      return endModernRecall(S, t, rng, 'autoAward');
     }
     recall.turnIdx = realIdx;
     recall.turnSeat = seat;
@@ -562,6 +603,10 @@
       recall.named.push(cardId);
       if (!Array.isArray(recall.tempWon[actor])) recall.tempWon[actor] = [];
       recall.tempWon[actor].push(cardId);
+      if (!recall.wonBy) recall.wonBy = {};
+      recall.wonBy[cardId] = {
+        seat: actor, holder: recall.holders[cardId], kind: 'guess', at: t
+      };
       recall.failStreak = 0;
       pushJournal(S, {
         t: t, round: S.round, kind: 'guessOk', seat: actor,
@@ -576,16 +621,26 @@
     }
     S.pending = null;
     S.deadline = null;
-    if (!correct && recall.failStreak >= recall.order.length) return endModernRecall(S, t, rng);
+    if (!correct && recall.failStreak >= recall.order.length) return endModernRecall(S, t, rng, 'failCircle');
     var nextIdx = recall.order.length ? (idx + 1) % recall.order.length : 0;
     return modernRecallSetTurn(S, nextIdx, t, rng);
   }
 
-  function endModernRecall(S, t, rng) {
+  function endModernRecall(S, t, rng, reason) {
     var recall = S.recall;
     if (!recall) return false;
     var story = S.storiesModern[recall.storyRound - 1];
     var tempWon = recall.tempWon || {};
+    var awards = [];
+    var seenSeat = {};
+    (recall.order || []).forEach(function (s) {
+      seenSeat[s] = true;
+      awards.push({ seat: s, cards: (tempWon[s] || []).slice() });
+    });
+    Object.keys(tempWon).forEach(function (k) {
+      var s = seatNum(k);
+      if (s >= 0 && !seenSeat[s]) awards.push({ seat: s, cards: (tempWon[k] || []).slice() });
+    });
     Object.keys(tempWon).forEach(function (k) {
       var s = seatNum(k);
       if (s < 0) return;
@@ -597,18 +652,24 @@
       story.resolved = true;
       story.result = { named: recall.named.slice(), failed: [] };
     }
+    var endReason = reason || 'allNamed';
     pushJournal(S, {
       t: t, round: S.round, kind: 'modernRecallEnd', storyRound: recall.storyRound,
-      named: recall.named.slice()
+      named: recall.named.slice(), reason: endReason
     });
     var nextIdx = (Number(S.recollectIdx) || 0) + 1;
+    var total = Number(S.rounds) || S.storiesModern.length;
+    var finished = nextIdx >= total || nextIdx >= S.storiesModern.length;
     S.recall = null;
     S.pending = null;
     S.deadline = null;
     S.narr = null;
-    var total = Number(S.rounds) || S.storiesModern.length;
-    if (nextIdx >= total || nextIdx >= S.storiesModern.length) return finishGame(S, t, 'done');
-    return startModernRecall(S, nextIdx, t, rng);
+    S.phaseName = 'recollect';
+    scheduleGap(S, {
+      kind: 'recallEnd', round: recall.round, storyRound: recall.storyRound,
+      reason: endReason, awards: awards, nextIdx: nextIdx, finished: finished
+    }, t);
+    return true;
   }
 
   /* ---------- 结束 / 重开 ---------- */
@@ -621,6 +682,7 @@
     S.deadline = null;
     S.narr = null;
     S.recall = null;
+    S.gap = null;
     S.phaseName = 'done';
     S.acts = {};
     S.hostNow = t;
@@ -706,6 +768,11 @@
     var t = nowMs(now);
     var seats = activeSeats(S);
     if (seats.length < 2) return finishGame(S, t, 'giveup');
+    if (S.gap) {
+      var until = Number(S.gap.until);
+      if (isFinite(until) && t < until) return false;
+      return advanceGap(S, t, rng);
+    }
     if (!S.pending) return false;
 
     var p = S.pending;
@@ -826,6 +893,7 @@
       narr: null,
       pending: null,
       deadline: null,
+      gap: null,
       hostNow: t,
       seq: 0,
       acts: {},
@@ -914,6 +982,7 @@
   var LQG = {
     SEAT_COLORS: SEAT_COLORS,
     LIMITS: LIMITS,
+    GAP_MS: GAP_MS,
     TURN_OPTIONS: TURN_OPTIONS,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     RULESETS: RULESETS,

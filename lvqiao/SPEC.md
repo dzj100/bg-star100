@@ -35,6 +35,7 @@
   - 每个故事每人出牌数：在座 ≤3 人时每人 3 张；4~5 人时每人 2 张；6 人时每人 1 张。
   - 一轮故事的出牌顺序从本轮首位玩家开始顺时针循环（例如 3 人时：0→1→2→0→1→2→0→1→2）。
   - 故事完成后，本轮首位玩家将故事牌收起（进入回忆队列），所有在座玩家补满 6 张手牌（不会抽到当前手牌和未完成故事中已有的牌），首位玩家顺时针移交。
+  - 每轮故事完成后（包括线下语音模式最后一人出牌后）进入至少 5 秒的故事停顿，展示本轮故事摘要与倒计时，停顿结束后由房主开始下一轮故事；最后一个故事完成后停顿 5 秒再进入回忆阶段。
   - 完成与人数相同的若干个故事后进入回忆阶段（手牌清空）。
 - **回忆阶段**：
   - 按完成顺序逐个回忆故事。每个故事先把该故事的词卡洗混，从该故事首位玩家开始顺时针一人一张发完（3 人各 3 张 / 4~5 人各 2 张 / 6 人各 1 张）。
@@ -42,6 +43,7 @@
   - 猜中：拿走该词卡计 1 分，轮到下一位；猜错 / 跳过：不扣牌，只算一次失手，轮到下一位。
   - 若剩余未命名词卡全部都在当前玩家手里：这些牌直接归当前玩家，本轮故事回忆结束。
   - 连续一整圈（失手计数达到当前轮转人数）无人猜中：该故事结束，剩余未命名词卡弃掉。
+  - 回忆阶段每轮结算时弹出「本轮回忆结算」弹窗，列出本轮各玩家获得的卡牌与触发结算的原因（故事词卡全部猜出 / 一整圈无人猜中 / 剩余词卡自动收下），停顿至少 5 秒后由房主进入下一轮回忆；若已是最后一轮，停顿后进入最终结算。
   - 所有故事回忆完后结算：得分最多者获胜，同分共同获胜。
 - **离席**：离席者的叙事回合直接跳过，不代打出牌；在座不足 2 人时提前结束（`result:'giveup'`）；开局要求至少 3 个在座玩家。
 
@@ -55,6 +57,8 @@
 - 等候室：房主可设置叙事模式（线上文字 / 线下语音）与行动时限（0/15/30/60 秒），设置实时同步给成员；规则固定为「新版 · 手动输入」；3~6 人在座可开局。
 - 新版完整对局流程、终局排名、同分共同获胜、房主「再来一局」。
 - 线下语音叙事分支：叙事行动区隐藏故事输入框，只选牌打出；故事行文本保持为空并在展示时以「（线下语音描述）」占位；回忆阶段仍要求手动输入猜词。
+- 叙事停顿与回忆结算停顿：`S.gap` 由房主时钟控制，分别持续至少 5 秒（`LQG.GAP_MS = 5000`），期间展示故事摘要或回忆结算弹窗与倒计时。
+- 回忆阶段信息展示：展示每位玩家当前剩余未猜出的手牌数量；已猜出的词卡标记获得来源（从谁手中获得 / 自动收下），新猜中时带弹跳动效与吐司提示。
 - 手动输入猜词：输入词名后经 `LQG.validateGuess` 校验，再由 `LQG.findCardIdByWord` 映射到词卡并提交 `LQG.guess`。
 - 行动时限：房主时钟计算 `deadline`，到点由房主 `hostTick` 自动推进：
   - 出牌超时：自动打出第一张可用手牌并续写「（超时自动出牌）」；
@@ -141,12 +145,13 @@ net.js?v=20261221a → online.js?v=20261221a`。
 | `gameNo` | 对局序号（重开 +1） |
 | `phase` / `result` | `playing` / `finished`；`done` / `giveup` |
 | `round` / `rounds` | 当前故事序号与总故事数（= 开局在座人数） |
-| `phaseName` | `narrate` / `recollect` / `done` |
+| `phaseName` | `narrate` / `recollect` / `done`（`gap` 期间按停顿去向显示 `recollect` 或 `narrate`） |
 | `storiesModern` | 故事记录 `{round,starter,cards,lines,text,resolved,result}` |
 | `hands` / `bag` | 玩家手牌与牌袋 |
 | `piles` | 各座位得分堆：`{type:'card',cardId}` 数组（仅新版样式，无 base/stop） |
-| `recall` | 回忆上下文 `{round, cards, holders, dealt, named, out, tempWon, order, turnIdx, turnSeat, failStreak}` |
+| `recall` | 回忆上下文 `{round, cards, holders, dealt, named, out, tempWon, wonBy, order, turnIdx, turnSeat, failStreak}`；`wonBy[cardId] = {seat, holder, kind:'guess'|'auto', at}` 记录获得者、来源座位与方式 |
 | `narr` | 叙事上下文 `{round, starter, perPlayer, order, pos, cards, lines}` |
+| `gap` | 停顿上下文：`null` 或 `{kind:'nextStory'|'recallEnd', until, ...}`；`nextStory` 带 `afterRound/next/nextRound`，`recallEnd` 带 `round/storyRound/reason/awards/nextIdx/finished`，`awards` 为 `{seat, cards:[cardId]}` 列表 |
 | `pending` | 当前待行动：`{nonce,seat,kind,...}`，`kind` 为 `playCard` / `guess` |
 | `deadline` / `hostNow` | 房主时钟截止时间与同步时间 |
 | `seq` / `acts` | 行动序号；`acts[seat] = {nonce,type,...,at}` 由客户端写入 |
@@ -157,7 +162,7 @@ net.js?v=20261221a → online.js?v=20261221a`。
 
 ### 4.1 引擎 API（`window.LQG`）
 
-- 常量：`SEAT_COLORS`（6 色）、`LIMITS`（昵称 12 / 故事 240 / 猜词 40 / 座位 3~6 / 手牌 6）、`TURN_OPTIONS`、`DEFAULT_SETTINGS`、`RULESETS`（仅 `modern`）、`RULESET_ORDER`（`['modern']`）、`HOST_FIELDS`。
+- 常量：`SEAT_COLORS`（6 色）、`LIMITS`（昵称 12 / 故事 240 / 猜词 40 / 座位 3~6 / 手牌 6）、`TURN_OPTIONS`、`DEFAULT_SETTINGS`、`RULESETS`（仅 `modern`）、`RULESET_ORDER`（`['modern']`）、`HOST_FIELDS`、`GAP_MS`（5000）。
 - 校验/设置：`validateName`、`validateStory`、`validateGuess`、`normalizeSettings`（强制归一为 `{ruleset:'modern', turnSeconds, narrateMode}`）、`isVoiceNarrate`、`validateNarrateStory`（语音模式允许空故事文本）、`rulesetMeta`。
 - 词卡：`allCards`、`allCardIds`、`cardById`、`cardZh`、`findCardIdByWord`、`resolveCardId`、`resetCardMaps`。
 - 查询：`seatCount`、`activeSeats`、`isActive`、`isDeparted`、`nameOf`、`activeClockwiseFrom`、`pileScore`。
@@ -171,6 +176,7 @@ net.js?v=20261221a → online.js?v=20261221a`。
 - 客户端只调用 `playCard / guess / passGuess` 写入 `S.acts[seat]`（带 `pending.nonce` 与 `at`）；手动输入的词名在 UI 层解析为 `cardId` 后传给 `guess`。
 - 叙事文本校验按模式分支：线上文字模式必须填写 1~240 字；线下语音模式允许空文本，故事行 `text` 保持为空，展示/汇总时以「（线下语音描述）」兜底。
 - 房主每 600ms 调用 `hostTick(S, now, rng)`：校验 `acts`、推进状态机、处理超时与离席跳过、产生新 `pending` 并清空 `acts`。
+- 故事结束与回忆结算不立即进入下一阶段，而是由 `scheduleGap` 写入 `S.gap.until = now + GAP_MS`；`hostTick` 在 `until` 之前直接返回，到点后由 `advanceGap` 开始下一轮故事/回忆或最终结算；停顿期间清空 `pending` / `deadline` / `acts`，客户端不可行动。
 - `hostTick` 保证确定性：同状态同 `acts` 推进到相同下一状态；所有随机发牌/洗牌在房主端完成。
 - `mergeState` 合并规则：房主字段以房主为准（成员以远端为准），`acts` 按座位和 `at` 保留较新动作；`gameNo` 变化时丢弃旧局 `acts`。
 
@@ -195,10 +201,10 @@ net.js?v=20261221a → online.js?v=20261221a`。
   - `init({sessionKey:'lvqiao-online', title:'驴桥', maxPlayers:6, getState, onWaiting, onState, onClosed, onPlayerLeft, onNet})`。
   - `getState` / `mergeState`（委托 `LQG.mergeState`，房主字段以房主为准，成员以远端为准，`acts` 按座位与 `at` 保留较新动作） / `mergeWaiting`。
   - `beforeWaitingPush`：房主本地尚无 `phase` 而远端已开局时拒绝等待态覆盖，避免把对局推回等候室。
-  - `checkHostDrift`：按驴桥房主字段（`phase/round/rounds/phaseName/gameNo/pending/recall/narr/storiesModern/piles/hands/scores/winners/result/deadline/departed/settings`）做键顺序无关深度比较，被旧快照覆盖时由 sync 自动补推。
+  - `checkHostDrift`：按驴桥房主字段（`phase/round/rounds/phaseName/gameNo/pending/recall/narr/storiesModern/piles/hands/scores/winners/result/deadline/departed/settings/gap`）做键顺序无关深度比较，被旧快照覆盖时由 sync 自动补推。
   - `checkOwnMismatch`：成员比较本地 `acts[seat]` 的 `at`，自己动作被远端旧快照抹掉时补推。
   - `onSeatLeft`：房主在非等候室调用 `LQG.markDeparted` 并 `sync.pushState`；成员仅提示；等待室只刷新座位。
-  - `onPushApplied`：房主首次进入新对局时记录 `lvqiao-track` 并调用 `BG.onlineStart(players)`；`onBeforeLeave` 在房主对局中离开时 `BG.onlineEnd('left')`。
+  - `onPushApplied`：房主首次进入新对局时记录 `lvqiao-track` 并调用 `BG.onlineStart(players)`；正常结算（`phase === 'finished'`）时调用 `BG.onlineEnd(state.result)`；`onBeforeLeave` 在房主对局中离开时兜底 `BG.onlineEnd('left')`。
   - 会话恢复 `localStorage['lvqiao-online']`（`tryRestore`）；等待室设置 `PENDING_KEYS = ['turnSeconds', 'narrateMode']`，`getPending` / `normalizePending` / `makeWaitingState` 仅输出 `{ruleset:'modern', turnSeconds, narrateMode}`（旧房间缺省补 `narrateMode:'voice'`），兼容读取旧 `state.pending` / `state.settings`；`_viewSig` 包含 `narrateMode`，确保切换实时渲染到成员端。
   - `getRoomView` 输出 `{code, seat, isHost, status, hostName, seats, pending, canStart}`；`canStart` 要求房主、等待室、在座 3~6 人。
   - 房主离开由共享 `sync.leave()` 写 `finished` + `state.closed='host-left'`，失败自动退回移除 seat0 的兜底路径；成员走 `leaveRoom`；均清理本地会话/埋点并触发 `onClosed('left')`。
@@ -215,8 +221,11 @@ net.js?v=20261221a → online.js?v=20261221a`。
 - **对局中**：
   - HUD：新版 / 阶段与轮次、叙事模式标签、网络状态、倒计时胶囊、规则与离开按钮；房主超过 6 秒未同步时显示等待同步提示。
   - 叙事阶段：当前故事叙事列表以自动换行的小卡片展示每条叙事（玩家名称 + 打出词卡 + 续写文字；线下语音模式显示「（线下语音描述）」占位）、你的手牌（轮到自己时变为可点选卡片；线下语音模式隐藏故事输入框并提示口头描述）、等待状态。
-  - 回忆阶段：不展示故事原文（`.recall-story` 移除）、只展示已猜出词、轮到提示、自己手里的牌与猜词行动区（手动输入框 + 确认按钮 + 「跳过这次猜测」）。
-  - 最近动态：只展示公开安全的事件文案。
+  - 故事停顿（`gap.kind === 'nextStory'`）：展示本轮故事摘要（语音模式词卡 / 文字模式叙事行）、倒计时与「N 秒后由房主开始第 X 轮故事 / 进入回忆阶段」，期间隐藏行动区与手牌。
+  - 回忆阶段：不展示故事原文（`.recall-story` 移除）、展示各家剩余未猜出的手牌数量（`.recall-hands`）、已猜出词卡及其获得来源（「X 从 Y 手中获得」/「自动收下」）、轮到提示、自己手里的牌与猜词行动区（手动输入框 + 确认按钮 + 「跳过这次猜测」）。
+  - 回忆结算弹窗（`gap.kind === 'recallEnd'`）：居中弹窗展示轮次、结算原因（全部猜出 / 一整圈无人猜中 / 剩余词卡自动收下）与说明、每位玩家本轮获得的卡牌列表、倒计时及「N 秒后由房主进入下一轮回忆 / 自动进入最终结算」；`.recap-overlay` 阻止误触背景。
+  - 动效与吐司：新猜中或自动收下的词卡带 `is-pop` 弹跳动画；最近动态同步新增事件时弹出吐司（猜中者、词名、来源玩家）。
+  - 最近动态：只展示公开安全的事件文案（猜中事件附带「从 X 手中获得」）。
 - **终局**：获胜标题（单人/多人共同/提前结束）、最终排名、房主「再来一局」（沿用座位/时限/离席）、离开房间。
 - **状态页**：`not-found` / `host-left` / `closed` 提示与回首页/看规则入口。
 - **规则弹窗**：新版规则摘要与数字版操作说明（3~6 人、手动输入、猜错不扣牌）。
@@ -227,7 +236,8 @@ net.js?v=20261221a → online.js?v=20261221a`。
 - 回忆提交：输入词名后校验非空并调用 `LQG.findCardIdByWord` 映射到词卡，再调用 `LQG.guess`；放弃走二次确认后调用 `LQG.passGuess`。
 - 出牌续写：线上文字模式渲染 `#storyInput` 并实时计数 240 字上限；线下语音模式不渲染输入框，点选牌后直接提交空文本；提交后显示等待房主结算。
 - 所有远端状态更新通过 `applyRemote`；新 pending/新局自动清空草稿；弹层在状态切换时自动关闭。
-- 计时器基于房主时钟校准（`timerOffset`），显示剩余秒数并在 ≤5 秒高亮。
+- 计时器基于房主时钟校准（`timerOffset`），显示剩余秒数并在 ≤5 秒高亮；`data-gap-countdown` 停顿倒计时复用同一时钟校准，不依赖 `.timer-pill` 是否存在。
+- 叙事/回忆停顿期间状态由 `gap` 驱动，所有客户端从同一份同步状态渲染摘要/结算弹窗与倒计时。
 
 ---
 
@@ -246,33 +256,37 @@ node --check lvqiao/online.js
 node lvqiao/test-e2e.js
 ```
 
-`test-core.js` 覆盖 14 项：
+`test-core.js` 覆盖 17 项：
 
-1. 词库 158 张、id/中文名唯一；
-2. 昵称/故事/猜测/设置校验（仅新版、无候选词设置、`narrateMode` 归一）；
+1. 卡牌库 158 张且 id/中文名唯一；
+2. 昵称 / 故事 / 猜测 / 设置校验（仅新版、无候选词设置、`narrateMode` 归一）；
 3. 3 人新版开局（6 手牌、9 步叙事、无经典残留字段）；
 4. 4~6 人人数与每人出牌数；2 人 / 7 人 / 在座不足 3 人拒绝；
 5. 3 人整局跑通（手动输入中文词解析、补牌轮转、回忆、终局与赢家）；
-6. 叙事完成后补满手牌、首位顺时针移交、下一故事顺序正确；
-7. 猜错 / 跳过不扣牌，连续一整圈失手结束故事并弃余牌；
-8. 剩余未命名词卡全在轮到者手里时自动归其所有；
-9. 行动时限超时自动出牌与超时跳过猜测直到终局；
-10. 离席跳过叙事回合、在座不足 2 人提前结束；
-11. `mergeState` 房主字段/acts/跨局合并；
-12. 线下语音叙事：空故事文本可出牌推进并进入回忆，故事文本兜底，猜词仍手动输入；
-13. 重开保留座位、时限与叙事模式设置、`gameNo+1`、状态重置；
-14. 非法输入（非当前玩家/错误阶段/空内容/重复词）被拒绝。
+6. 叙事完成后停顿至少 5 秒、补满 6 张手牌、首位顺时针移交、下一故事顺序正确；
+7. 线下语音叙事最后一个故事打完后也需停顿至少 5 秒才进入回忆；
+8. 猜错 / 跳过不扣牌，连续一整圈失手结束故事并弃余牌，触发回忆结算停顿与原因记录；
+9. 剩余未命名词卡全在轮到者手里时自动归其所有，记录自动收下来源并在停顿后继续；
+10. 回忆结算停顿：展示本轮各玩家获得的卡牌与原因，5 秒后房主才进下一轮或终局；
+11. 行动时限超时自动出牌与超时跳过猜测直到终局；
+12. 离席跳过叙事回合、在座不足 2 人提前结束；
+13. `mergeState` 房主字段 / acts / 跨局合并；
+14. 线下语音叙事：空故事文本可出牌推进并进入回忆，故事文本兜底，猜词仍手动输入；
+15. 回忆阶段按在座人数均分当前故事词卡，轮转顺序无重复（并校验 `wonBy` 来源）；
+16. 重开保留座位、时限与叙事模式设置、`gameNo+1`、状态重置；
+17. 输入校验：非当前玩家 / 错误阶段 / 空内容 / 重复词被拒绝。
 
 `test-e2e.js`（Playwright Chromium 移动视口 + 真实 Supabase 房间）：
 
 - 着陆页 / 规则弹层（新版、手动输入、猜错、叙事模式说明）与 320 / 390 / 480 无横向溢出；
 - 创建房间、2 人时不可开局、房主改行动时限同步到成员、3 人开局；
-- 3 人线上文字整局：完整叙事出牌 → 回忆阶段手动输入（无候选词按钮、无效词拦截不推进状态、猜中取牌、跳过确认）→ 终局排名；
+- 3 人线上文字整局：完整叙事出牌 → 故事停顿摘要与倒计时 → 回忆阶段手动输入（无候选词按钮、无效词拦截不推进状态、猜中取牌、跳过确认）→ 回忆结算弹窗（原因与各玩家获牌）→ 停顿后继续 → 终局排名；
+- 回忆阶段展示各家剩余手牌数量（3 行且计数 > 0）；首次猜中后校验房主状态 `recall.wonBy` 的 seat/holder、已猜出词卡来源文案与吐司提示；
 - 对局中成员刷新恢复座位与状态、房主再来一局、成员离席标记 `departed`、房主离开解散（成员状态页）；
 - 等待室成员加入 / 退出仅局部更新座位区与人数/按钮状态，不整页替换 DOM（保留页面节点与滚动位置）；
 - 等待室房主切换线上文字 / 线下语音并同步成员（摘要条、只读设置、底部说明、按钮选中态）；
 - 对局中打出词卡后的两次更新（本地「词卡已打出」等待态、房主同步下一行动）仅局部更新变化区域，保留对局页与各区块容器节点；
-- 线下语音局：无 `#storyInput`、选牌即打并推进状态、叙事线空文本与「（线下语音描述）」兜底、进入回忆后仍为手动输入猜词并命中；
+- 线下语音局：无 `#storyInput`、选牌即打并推进状态、最后一个故事打完后出现故事停顿卡片与倒计时、叙事线空文本与「（线下语音描述）」兜底、进入回忆后仍为手动输入猜词并命中；
 - 验收要求 `pageerror=0`、`console.error=0`、无 HTTP >= 400。
 
 ### 7.2 验收标准
@@ -281,6 +295,9 @@ node lvqiao/test-e2e.js
 - 等候室可切换叙事模式（线上文字 / 线下语音）与行动时限，成员实时看到；规则固定显示新版与手动输入，无规则版本切换和候选池开关。
 - 叙事阶段可依次出牌、补牌、轮转首位；每名玩家手牌 6 张且同轮故事内不重复出牌；线下语音模式无需故事文本即可出牌。
 - 回忆阶段在两种叙事模式下都可手动输入有效词命中取牌；无效词或非故事词按猜错处理且不扣牌；输入为空时提交被拒。
+- 每轮故事最后一人出牌后（含线下语音模式）停顿至少 5 秒，再由房主开始下一轮故事或进入回忆。
+- 回忆阶段展示各家剩余手牌数量；猜中词卡标明获得来源并触发动效与吐司提示。
+- 每轮回忆结算弹出获牌与原因弹窗，停顿至少 5 秒后由房主进入下一轮回忆或最终结算。
 - 连续一圈失手会结束故事且不扣牌；剩余牌全在轮到者手中时自动归属并结束该故事。
 - 计时器到点后房主自动出牌/记失手；断线重连可恢复房间与当前状态。
 - 房主离开时成员进入提示页；普通玩家离开后其回合自动跳过。

@@ -65,9 +65,15 @@ function playNarrStep(S, now, rng) {
 
 function runNarrationToRecall(S, now, rng, totalStories) {
   S.rounds = totalStories;
+  let t = now;
   let guard = 0;
-  while (!S.recall && S.phase === 'playing' && guard++ < 500) playNarrStep(S, now, rng);
+  while (!S.recall && S.phase === 'playing' && guard++ < 500) {
+    if (S.gap) { t = Math.max(t, Number(S.gap.until) + 1); step(S, t, rng); continue; }
+    if (!S.pending) { t += 10; step(S, t, rng); continue; }
+    playNarrStep(S, t, rng);
+  }
   assert(S.recall, 'entered recall phase');
+  return t;
 }
 
 test('卡牌库 158 张且 id/中文名唯一', () => {
@@ -176,7 +182,8 @@ test('新版 3 人整局跑通：叙事→补牌轮转→回忆→终局与赢�
   let guard = 0;
   let guesses = 0;
   while (S.phase === 'playing' && guard++ < 5000) {
-    if (!S.pending) { step(S, now, rng); continue; }
+    if (S.gap) { now = Math.max(now, Number(S.gap.until) + 1); step(S, now, rng); continue; }
+    if (!S.pending) { now += 10; step(S, now, rng); continue; }
     const p = S.pending;
     if (p.kind === 'playCard') {
       playNarrStep(S, now, rng);
@@ -210,7 +217,7 @@ test('新版 3 人整局跑通：叙事→补牌轮转→回忆→终局与赢�
   S.winners.forEach(w => assert.strictEqual(S.scores[w], max));
 });
 
-test('叙事完成：手牌补满 6 张、首位顺时针移交、下一故事顺序正确', () => {
+test('叙事完成：停顿至少 5 秒、补满 6 张手牌、首位顺时针移交、下一故事顺序正确', () => {
   const { S, rng } = mk({ seed: 35 });
   const now = 1000000;
   let guard = 0;
@@ -218,6 +225,17 @@ test('叙事完成：手牌补满 6 张、首位顺时针移交、下一故事�
   assert.strictEqual(S.storiesModern.length, 1);
   assert.strictEqual(S.storiesModern[0].cards.length, 9);
   assert.strictEqual(S.storiesModern[0].starter, 0);
+  assert(S.gap, 'story completion gap scheduled');
+  assert.strictEqual(S.gap.kind, 'nextStory');
+  assert.strictEqual(S.gap.next, 'narrate');
+  assert.strictEqual(S.gap.nextRound, 2);
+  assert.strictEqual(S.gap.until, now + G.GAP_MS);
+  assert.strictEqual(S.narr, null, 'next story should wait for the host gap');
+  assert.strictEqual(S.pending, null, 'no pending during story gap');
+  assert.strictEqual(step(S, S.gap.until - 1, rng), false, 'host must not advance before 5s');
+  assert.strictEqual(S.narr, null);
+  assert.strictEqual(step(S, S.gap.until, rng), true, 'host advances after 5s');
+  assert.strictEqual(S.gap, null);
   assert(S.narr, 'second story narration started');
   assert.strictEqual(S.narr.starter, 1);
   assert.strictEqual(S.pending.seat, 1);
@@ -227,10 +245,38 @@ test('叙事完成：手牌补满 6 张、首位顺时针移交、下一故事�
   assert.strictEqual(new Set(all).size, 18);
 });
 
+test('线下语音叙事：最后一个故事打完后也需停顿至少 5 秒才进入回忆', () => {
+  const { S, rng } = mk({ settings: { turnSeconds: 0, narrateMode: 'voice' }, seed: 36 });
+  S.rounds = 1;
+  let now = 1000000;
+  let lastAt = now;
+  let guard = 0;
+  while (S.storiesModern.length < 1 && guard++ < 50) {
+    const p = S.pending;
+    assert(p && p.kind === 'playCard');
+    const hand = S.hands[p.seat] || [];
+    const pick = hand.find(id => S.narr.cards.indexOf(id) < 0) || hand[0];
+    lastAt = now;
+    actAndTick(S, now, rng, () => G.playCard(S, p.seat, pick, '', now));
+    now += 10;
+  }
+  assert.strictEqual(S.storiesModern.length, 1);
+  assert.strictEqual(S.gap.kind, 'nextStory');
+  assert.strictEqual(S.gap.next, 'recall');
+  assert.strictEqual(S.gap.until, lastAt + G.GAP_MS);
+  assert.strictEqual(S.recall, null);
+  assert.strictEqual(step(S, S.gap.until - 1, rng), false);
+  assert.strictEqual(S.recall, null);
+  assert.strictEqual(step(S, S.gap.until, rng), true);
+  assert(S.recall, 'recall starts only after the 5s pause');
+  assert.strictEqual(S.gap, null);
+  assert.strictEqual(S.pending.kind, 'guess');
+});
+
 test('新版猜错 / 跳过不扣牌，连续一整圈失手结束故事并弃掉余牌', () => {
   const { S, rng } = mk({ seed: 41 });
-  const now = 1000000;
-  runNarrationToRecall(S, now, rng, 1);
+  let now = 1000000;
+  now = runNarrationToRecall(S, now, rng, 1);
   const p0 = S.pending;
   assert.strictEqual(p0.kind, 'guess');
   assert.strictEqual(p0.seat, 0);
@@ -254,19 +300,29 @@ test('新版猜错 / 跳过不扣牌，连续一整圈失手结束故事并弃�
   assert.strictEqual(S.recall.failStreak, 2);
   assert.strictEqual(S.pending.seat, 2);
   actAndTick(S, now + 30, rng, () => G.passGuess(S, 2, now + 30));
-  assert.strictEqual(S.phase, 'finished');
+  assert.strictEqual(S.phase, 'playing', 'recap pause keeps game in playing phase');
   assert.strictEqual(S.recall, null);
-  assert.strictEqual(S.result, 'done');
+  assert(S.gap, 'recall recap gap scheduled');
+  assert.strictEqual(S.gap.kind, 'recallEnd');
+  assert.strictEqual(S.gap.reason, 'failCircle');
+  assert.strictEqual(S.gap.finished, true);
+  assert(S.gap.awards.every(x => x.cards.length === 0), 'no cards awarded on fail circle');
   assert.strictEqual(S.storiesModern[0].resolved, true);
   assert.strictEqual(S.storiesModern[0].result.named.length, 0);
+  assert.strictEqual(step(S, S.gap.until - 1, rng), false, 'finish waits for 5s');
+  assert.strictEqual(S.phase, 'playing');
+  assert.strictEqual(step(S, S.gap.until, rng), true);
+  assert.strictEqual(S.phase, 'finished');
+  assert.strictEqual(S.gap, null);
+  assert.strictEqual(S.result, 'done');
   assert.strictEqual(S.rankings.every(x => x.score === 0), true);
   assert.strictEqual(S.winners.length, 3, '0 分并列共同获胜');
 });
 
 test('新版：剩余未命名词卡全在轮到者手里时自动归他', () => {
   const { S, rng } = mk({ seed: 45 });
-  const now = 1000000;
-  runNarrationToRecall(S, now, rng, 1);
+  let now = 1000000;
+  now = runNarrationToRecall(S, now, rng, 1);
   const order = S.recall.order.slice();
   const holder = order[1];
   const r = S.recall;
@@ -280,17 +336,79 @@ test('新版：剩余未命名词卡全在轮到者手里时自动归他', () =>
   r.turnSeat = order[0];
   assert.strictEqual(S.pending.seat, order[0]);
   actAndTick(S, now + 10, rng, () => G.passGuess(S, order[0], now + 10));
-  assert.strictEqual(S.phase, 'finished');
+  assert.strictEqual(S.phase, 'playing', 'recap pause before final settlement');
   assert.strictEqual(S.recall, null);
+  assert(S.gap && S.gap.kind === 'recallEnd');
+  assert.strictEqual(S.gap.reason, 'autoAward');
+  assert.strictEqual(S.gap.finished, true);
+  const row = S.gap.awards.find(x => x.seat === holder);
+  assert(row && row.cards.length === 2, 'recap awards include auto-awarded cards');
   assert.strictEqual(G.pileScore(S, holder), 2);
-  assert.strictEqual(S.scores[holder], 2);
-  assert.deepStrictEqual(S.winners, [holder]);
   const award = S.journal.find(e => e.kind === 'autoAward');
   assert(award, 'autoAward journal recorded');
   assert.strictEqual(award.seat, holder);
   assert.strictEqual(award.cards.length, 2);
   assert.strictEqual(S.storiesModern[0].resolved, true);
   assert.strictEqual(S.storiesModern[0].result.named.length, 2);
+  assert.strictEqual(step(S, S.gap.until - 1, rng), false);
+  assert.strictEqual(step(S, S.gap.until, rng), true);
+  assert.strictEqual(S.phase, 'finished');
+  assert.strictEqual(S.gap, null);
+  assert.strictEqual(S.scores[holder], 2);
+  assert.deepStrictEqual(S.winners, [holder]);
+});
+
+test('回忆结算停顿：展示本轮各玩家获得的卡牌与原因，5 秒后房主才进下一轮或终局', () => {
+  const { S, rng } = mk({ seed: 46 });
+  let now = 1000000;
+  now = runNarrationToRecall(S, now, rng, 2);
+  const actor = S.pending.seat;
+  const r = S.recall;
+  const holder = r.order.find(s => s !== actor);
+  r.cards = ['t001'];
+  r.holders = { t001: holder };
+  r.named = [];
+  r.out = [];
+  r.tempWon = {};
+  r.wonBy = {};
+  r.failStreak = 0;
+  r.turnIdx = 0;
+  r.turnSeat = actor;
+  assert.strictEqual(S.pending.seat, actor);
+  actAndTick(S, now + 10, rng, () => G.guess(S, actor, G.cardZh('t001'), now + 10));
+  assert(S.gap && S.gap.kind === 'recallEnd');
+  assert.strictEqual(S.gap.reason, 'allNamed');
+  assert.strictEqual(S.gap.finished, false);
+  assert.strictEqual(S.gap.round, 1);
+  const row = S.gap.awards.find(x => x.seat === actor);
+  assert(row && row.cards.length === 1 && row.cards[0] === 't001', 'recap shows cards won this round');
+  assert.strictEqual(G.pileScore(S, actor), 1);
+  assert.strictEqual(S.gap.until, now + 10 + G.GAP_MS);
+  assert.strictEqual(step(S, S.gap.until - 1, rng), false);
+  assert.strictEqual(S.recall, null);
+  assert.strictEqual(step(S, S.gap.until, rng), true);
+  assert.strictEqual(S.gap, null);
+  assert(S.recall && S.recall.round === 2, 'second recall starts after pause');
+  assert.strictEqual(S.recollectIdx, 1);
+  // 第二轮回忆连续一整圈失手 → 结算弹窗停顿后终局
+  now = S.gap ? S.gap.until : now + 10 + G.GAP_MS;
+  let t = now;
+  const order = S.recall.order.slice();
+  for (let i = 0; i < order.length; i++) {
+    const p = S.pending;
+    assert(p && p.kind === 'guess');
+    t += 10;
+    actAndTick(S, t, rng, () => G.passGuess(S, p.seat, t));
+  }
+  assert(S.gap && S.gap.kind === 'recallEnd');
+  assert.strictEqual(S.gap.reason, 'failCircle');
+  assert.strictEqual(S.gap.finished, true);
+  assert.strictEqual(S.phase, 'playing');
+  assert.strictEqual(step(S, S.gap.until - 1, rng), false);
+  assert.strictEqual(step(S, S.gap.until, rng), true);
+  assert.strictEqual(S.phase, 'finished');
+  assert.strictEqual(S.gap, null);
+  assert.strictEqual(S.result, 'done');
 });
 
 test('行动时限：超时自动出牌与超时跳过猜测直到终局', () => {
@@ -354,6 +472,8 @@ test('线下语音叙事：空故事文本可出牌推进并进入回忆，猜�
   let now = 1000000;
   let guard = 0;
   while (!S.recall && S.phase === 'playing' && guard++ < 1000) {
+    if (S.gap) { now = Math.max(now, Number(S.gap.until) + 1); step(S, now, rng); continue; }
+    if (!S.pending) { now += 10; step(S, now, rng); continue; }
     const p = S.pending;
     assert(p && p.kind === 'playCard', 'expected playCard pending');
     const hand = S.hands[p.seat] || [];
@@ -374,8 +494,14 @@ test('线下语音叙事：空故事文本可出牌推进并进入回忆，猜�
   const seat = S.pending.seat;
   const target = S.recall.cards.find(id => S.recall.holders[id] !== seat);
   assert(target, 'has guessable target');
+  const holder = S.recall.holders[target];
   actAndTick(S, now, rng, () => G.guess(S, seat, G.cardZh(target), now));
   assert(S.recall.named.indexOf(target) >= 0, 'manual guess works in voice mode');
+  const wb = S.recall.wonBy && S.recall.wonBy[target];
+  assert(wb, 'guess records who/where the card came from');
+  assert.strictEqual(wb.seat, seat);
+  assert.strictEqual(wb.holder, holder);
+  assert.strictEqual(wb.kind, 'guess');
 });
 
 test('回忆阶段按在座人数均分当前故事词卡，轮转顺序无重复', () => {

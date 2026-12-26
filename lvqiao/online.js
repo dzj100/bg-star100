@@ -35,6 +35,7 @@
   let _waitingSig = '';
   let _name = '';
   let _trackGameNo = 0;
+  let _trackEnded = false;
 
   /* ============================================================
      小工具
@@ -177,6 +178,7 @@
     const no = Number(state.gameNo) || 1;
     if (no <= _trackGameNo) return; // 刷新恢复时沿用本地已上报的 gameNo，避免重复记开局
     _trackGameNo = no;
+    _trackEnded = false;
     _writeTrackRound(no);
     const names = Array.isArray(state.seatNames) ? state.seatNames : [];
     const ghosts = Array.isArray(state.departed) ? state.departed : [];
@@ -185,8 +187,10 @@
   }
 
   function _noteGameEnd(result) {
+    if (!sync.isHost() || _trackEnded) return;
+    _trackEnded = true;
     _trackGameNo = 0;
-    try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd(result || 'left'); } catch (e) {}
+    try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd(result || 'done'); } catch (e) {}
   }
 
   /* ============================================================
@@ -223,7 +227,7 @@
     if (!local || !local.phase || !remote || !remote.phase) return false;
     const keys = ['phase', 'round', 'rounds', 'phaseName', 'gameNo', 'pending', 'recall', 'narr',
       'storiesModern', 'piles', 'hands', 'scores', 'winners', 'result', 'deadline', 'departed',
-      'settings'];
+      'settings', 'gap'];
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (!_sameValue(local[k], remote[k])) return true;
@@ -274,6 +278,7 @@
         _waitingSig = '';
         _name = info.name || '';
         _trackGameNo = 0;
+        _trackEnded = false;
         const tr = _readTrackRound();
         if (tr && tr.room === info.code) _trackGameNo = Number(tr.gameNo) || 0;
       },
@@ -314,12 +319,16 @@
       },
       onPushApplied: function (state) {
         _noteGameStart(state);
+        if (state && state.phase === 'finished') _noteGameEnd(state.result || 'done');
       },
       onStarted: function () {
         _waitingSig = '';
       },
       onBeforeLeave: function (ctx) {
-        if (ctx.wasHost && ctx.status === 'playing') _noteGameEnd('left');
+        if (!ctx.wasHost) return;
+        const st = _getLocalState();
+        if (st && st.phase === 'finished') _noteGameEnd(st.result || 'done');
+        else if (ctx.status === 'playing') _noteGameEnd('left');
       },
       makeClosedFallbackState: function () {
         return { schema: 1, pending: _defaultPending() };
@@ -329,6 +338,7 @@
         _waitingSig = '';
         _name = '';
         _trackGameNo = 0;
+        _trackEnded = false;
       },
       getPending: function (state) {
         return _pendingFrom(state);
