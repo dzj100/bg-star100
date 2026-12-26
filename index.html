@@ -91,6 +91,8 @@ button { font-family:inherit; }
 .card-icon { height:40px; display:flex; align-items:center; justify-content:center; font-size:33px; line-height:1; }
 .card-icon .ico-svg { height:36px; width:auto; }
 .card-icon .ico-svg.ico-same { height:40px; }
+.card-icon .ico-svg.ico-fa { height:40px; }
+.card-icon .ico-svg.ico-cq { height:40px; }
 .card-icon .ico-svg.ico-abraca { height:42px; }
 .card-icon .ico-svg.ico-som { height:42px; }
 .card-icon .ico-svg.ico-lvqiao { height:42px; }
@@ -662,6 +664,39 @@ var ICO_FA = '<svg class="ico-svg ico-fa" viewBox="0 0 120 120" aria-hidden="tru
   '<path d="M98 50l7-11c2-3 7-1 6 3l-4 13" fill="#d65194" stroke="#d65194" stroke-width="3" stroke-linejoin="round"/>' +
 '</svg>';
 
+/* 传情画意：与游戏首页 #logo-notebook 同源（深蓝封皮 + 奶油纸页 + 红章金笔），色值取游戏调色板 */
+var ICO_CQ = '<svg class="ico-svg ico-cq" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<rect x="8" y="8" width="104" height="104" rx="26" fill="#232f44"/>' +
+  '<rect x="11.5" y="11.5" width="97" height="97" rx="23" fill="none" stroke="#ffc840" stroke-opacity=".5" stroke-width="2" stroke-dasharray="5 6"/>' +
+  '<g transform="rotate(-5 58 60)">' +
+    '<rect x="31" y="24" width="60" height="76" rx="8" fill="#141c2b" opacity=".55"/>' +
+    '<rect x="27" y="20" width="60" height="76" rx="8" fill="#fbf4e4"/>' +
+    '<path d="M45 30v58" stroke="#e0524c" stroke-opacity=".55" stroke-width="2"/>' +
+    '<path d="M51 36h28M51 46h28M51 56h28M51 66h22" stroke="#232f44" stroke-opacity=".3" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M52 77c4-5 8 3 12-1s7-5 11 0" fill="none" stroke="#232f44" stroke-opacity=".55" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<g fill="#ffc840" stroke="#232f44" stroke-width="2">' +
+      '<rect x="20" y="29" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="43" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="57" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="71" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="85" width="15" height="6" rx="3"/>' +
+    '</g>' +
+  '</g>' +
+  '<g transform="rotate(40 88 35)">' +
+    '<rect x="63" y="29.5" width="9" height="10" rx="2.5" fill="#e0524c" stroke="#232f44" stroke-width="2.4"/>' +
+    '<rect x="71" y="29.5" width="30" height="10" fill="#ffc840" stroke="#232f44" stroke-width="2.4"/>' +
+    '<path d="M81 29.5v10" stroke="#232f44" stroke-opacity=".35" stroke-width="2.4"/>' +
+    '<path d="M101 29.5L110 34.5L101 39.5z" fill="#fbf4e4" stroke="#232f44" stroke-width="2.4" stroke-linejoin="round"/>' +
+    '<path d="M107.4 32.7l3.4 1.8-3.4 1.8z" fill="#232f44"/>' +
+  '</g>' +
+  '<g transform="rotate(-12 85 83)">' +
+    '<circle cx="85" cy="83" r="20" fill="#fbf4e4"/>' +
+    '<circle cx="85" cy="83" r="20" fill="none" stroke="#e0524c" stroke-width="4"/>' +
+    '<circle cx="85" cy="83" r="14" fill="none" stroke="#e0524c" stroke-width="1.8" stroke-dasharray="3 3.2"/>' +
+    '<path d="M76.5 83.5l6 6 11-12.5" fill="none" stroke="#e0524c" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '</g>' +
+'</svg>';
+
 /* ---------------- 数据 ---------------- */
 /* min/max 用于“按人数搜索”，players 为展示标签 */
 var GAMES = [
@@ -703,6 +738,7 @@ var GAMES = [
   { mode:'online', name:'谁是卧底OL', players:'4~10人', min:4, max:10, type:'欢乐聚会推理', icon:'🎭', url:'undercover/index.html', released:'2026-12-18' },
   { mode:'online', name:'驴桥OL', players:'3~6人', min:3, max:6, type:'聚会故事记忆', icon:ICO_LVQIAO, url:'lvqiao/index.html', released:'2026-12-20' },
   { mode:'online', name:'冒牌艺术家闯纽约OL', players:'3~10人', min:3, max:10, type:'聚会绘画推理', icon:ICO_FA, url:'fake-artist/index.html', released:'2026-12-25' },
+  { mode:'online', name:'传情画意OL', players:'3~10人', min:3, max:10, type:'聚会绘画猜词', icon:ICO_CQ, url:'telestrations/index.html', released:'2026-12-26' },
 ];
 
 /* 热度 = 站点统计里各游戏目录的 opens，仅用于【最热】排序，不在界面展示 */

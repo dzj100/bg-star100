@@ -253,6 +253,38 @@ var ICO_LVQIAO = '<svg viewBox="0 0 120 120" aria-hidden="true">' +
   '</g>' +
 '</svg>';
 
+var ICO_CQ = '<svg class="ico-svg ico-cq" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<rect x="8" y="8" width="104" height="104" rx="26" fill="#232f44"/>' +
+  '<rect x="11.5" y="11.5" width="97" height="97" rx="23" fill="none" stroke="#ffc840" stroke-opacity=".5" stroke-width="2" stroke-dasharray="5 6"/>' +
+  '<g transform="rotate(-5 58 60)">' +
+    '<rect x="31" y="24" width="60" height="76" rx="8" fill="#141c2b" opacity=".55"/>' +
+    '<rect x="27" y="20" width="60" height="76" rx="8" fill="#fbf4e4"/>' +
+    '<path d="M45 30v58" stroke="#e0524c" stroke-opacity=".55" stroke-width="2"/>' +
+    '<path d="M51 36h28M51 46h28M51 56h28M51 66h22" stroke="#232f44" stroke-opacity=".3" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M52 77c4-5 8 3 12-1s7-5 11 0" fill="none" stroke="#232f44" stroke-opacity=".55" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<g fill="#ffc840" stroke="#232f44" stroke-width="2">' +
+      '<rect x="20" y="29" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="43" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="57" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="71" width="15" height="6" rx="3"/>' +
+      '<rect x="20" y="85" width="15" height="6" rx="3"/>' +
+    '</g>' +
+  '</g>' +
+  '<g transform="rotate(40 88 35)">' +
+    '<rect x="63" y="29.5" width="9" height="10" rx="2.5" fill="#e0524c" stroke="#232f44" stroke-width="2.4"/>' +
+    '<rect x="71" y="29.5" width="30" height="10" fill="#ffc840" stroke="#232f44" stroke-width="2.4"/>' +
+    '<path d="M81 29.5v10" stroke="#232f44" stroke-opacity=".35" stroke-width="2.4"/>' +
+    '<path d="M101 29.5L110 34.5L101 39.5z" fill="#fbf4e4" stroke="#232f44" stroke-width="2.4" stroke-linejoin="round"/>' +
+    '<path d="M107.4 32.7l3.4 1.8-3.4 1.8z" fill="#232f44"/>' +
+  '</g>' +
+  '<g transform="rotate(-12 85 83)">' +
+    '<circle cx="85" cy="83" r="20" fill="#fbf4e4"/>' +
+    '<circle cx="85" cy="83" r="20" fill="none" stroke="#e0524c" stroke-width="4"/>' +
+    '<circle cx="85" cy="83" r="14" fill="none" stroke="#e0524c" stroke-width="1.8" stroke-dasharray="3 3.2"/>' +
+    '<path d="M76.5 83.5l6 6 11-12.5" fill="none" stroke="#e0524c" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '</g>' +
+'</svg>';
+
 var GAMES = [
   { key:'sjz-',      name:'弑君者OL',   short:'弑君者',   icon:'⚔️', max:4, url:'regicide/index_ol.html' },
   { key:'ymtx-',     name:'月面探险OL', short:'月面探险', icon:'🌕', max:5, url:'moon-adventure/index_ol.html' },
@@ -267,7 +299,8 @@ var GAMES = [
   { key:'stuckonme-', name:'贴我头上OL', short:'贴我头上', icon:ICO_SOM, max:8, url:'stuck-on-me/index.html' },
   { key:'undercover-', name:'谁是卧底OL', short:'谁是卧底', icon:'🎭', max:10, url:'undercover/index.html' },
   { key:'lvqiao-', name:'驴桥OL', short:'驴桥', icon:ICO_LVQIAO, max:6, url:'lvqiao/index.html' },
-  { key:'fa-', name:'冒牌艺术家闯纽约OL', short:'冒牌艺术家', icon:'🎨', max:10, url:'fake-artist/index.html' }
+  { key:'fa-', name:'冒牌艺术家闯纽约OL', short:'冒牌艺术家', icon:'🎨', max:10, url:'fake-artist/index.html' },
+  { key:'cqhy-', name:'传情画意OL', short:'传情画意', icon:ICO_CQ, max:10, url:'telestrations/index.html' }
 ];
 
 var roomList = document.getElementById('roomList');

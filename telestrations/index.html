@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#232f44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="传情画意OL（Telestrations）——3~10 人在线传话本接龙：写一句、画出来、猜回去，看看传到最后一棒还剩几分像。">
+<title>传情画意OL · 画猜接龙</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23232f44'/%3E%3Crect x='19' y='10' width='30' height='42' rx='5' fill='%23fbf4e4'/%3E%3Cpath d='M27 10v42' stroke='%23e0524c' stroke-opacity='.55' stroke-width='2'/%3E%3Cpath d='M31 19h13M31 26h13M31 33h13M31 40h8' stroke='%23232f44' stroke-opacity='.4' stroke-width='2.4' stroke-linecap='round'/%3E%3Cg fill='%23ffc840' stroke='%23232f44' stroke-width='1.6'%3E%3Crect x='14' y='15' width='9' height='4' rx='2'/%3E%3Crect x='14' y='25' width='9' height='4' rx='2'/%3E%3Crect x='14' y='35' width='9' height='4' rx='2'/%3E%3Crect x='14' y='45' width='9' height='4' rx='2'/%3E%3C/g%3E%3Cg transform='rotate(-12 45 45)'%3E%3Ccircle cx='45' cy='45' r='11' fill='%23fbf4e4'/%3E%3Ccircle cx='45' cy='45' r='11' fill='none' stroke='%23e0524c' stroke-width='2.6'/%3E%3Cpath d='M40 45.5l3.5 3.5 6-7' fill='none' stroke='%23e0524c' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=20261226d">
+</head>
+<body class="page-cq">
+
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <symbol id="logo-notebook" viewBox="0 0 120 120">
+    <rect x="8" y="8" width="104" height="104" rx="26" fill="#232f44"/>
+    <rect x="11.5" y="11.5" width="97" height="97" rx="23" fill="none" stroke="#ffc840" stroke-opacity=".5" stroke-width="2" stroke-dasharray="5 6"/>
+    <g transform="rotate(-5 58 60)">
+      <rect x="31" y="24" width="60" height="76" rx="8" fill="#141c2b" opacity=".55"/>
+      <rect x="27" y="20" width="60" height="76" rx="8" fill="#fbf4e4"/>
+      <path d="M45 30v58" stroke="#e0524c" stroke-opacity=".55" stroke-width="2"/>
+      <path d="M51 36h28M51 46h28M51 56h28M51 66h22" stroke="#232f44" stroke-opacity=".3" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M52 77c4-5 8 3 12-1s7-5 11 0" fill="none" stroke="#232f44" stroke-opacity=".55" stroke-width="2.6" stroke-linecap="round"/>
+      <g fill="#ffc840" stroke="#232f44" stroke-width="2">
+        <rect x="20" y="29" width="15" height="6" rx="3"/>
+        <rect x="20" y="43" width="15" height="6" rx="3"/>
+        <rect x="20" y="57" width="15" height="6" rx="3"/>
+        <rect x="20" y="71" width="15" height="6" rx="3"/>
+        <rect x="20" y="85" width="15" height="6" rx="3"/>
+      </g>
+    </g>
+    <g transform="rotate(40 88 35)">
+      <rect x="63" y="29.5" width="9" height="10" rx="2.5" fill="#e0524c" stroke="#232f44" stroke-width="2.4"/>
+      <rect x="71" y="29.5" width="30" height="10" fill="#ffc840" stroke="#232f44" stroke-width="2.4"/>
+      <path d="M81 29.5v10" stroke="#232f44" stroke-opacity=".35" stroke-width="2.4"/>
+      <path d="M101 29.5L110 34.5L101 39.5z" fill="#fbf4e4" stroke="#232f44" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M107.4 32.7l3.4 1.8-3.4 1.8z" fill="#232f44"/>
+    </g>
+    <g transform="rotate(-12 85 83)">
+      <circle cx="85" cy="83" r="20" fill="#fbf4e4"/>
+      <circle cx="85" cy="83" r="20" fill="none" stroke="#e0524c" stroke-width="4"/>
+      <circle cx="85" cy="83" r="14" fill="none" stroke="#e0524c" stroke-width="1.8" stroke-dasharray="3 3.2"/>
+      <path d="M76.5 83.5l6 6 11-12.5" fill="none" stroke="#e0524c" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </symbol>
+  <symbol id="ico-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 1 1 4.5 2.2c-.8.7-1.4 1.2-1.4 2.3"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="ico-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+    <path d="M6 6l12 12M18 6L6 18"/>
+  </symbol>
+  <symbol id="ico-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5"/>
+  </symbol>
+  <symbol id="ico-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5"/><path d="M5 13v4.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V13"/>
+  </symbol>
+  <symbol id="ico-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 4.5H7A2.5 2.5 0 0 0 4.5 7v10A2.5 2.5 0 0 0 7 19.5h3"/><path d="M14 8l4 4-4 4M18 12H9"/>
+  </symbol>
+  <symbol id="ico-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.3 2.3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>
+  </symbol>
+  <symbol id="ico-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="8" r="3.2"/><path d="M3.4 19.5c.5-3.4 2.6-5.3 5.6-5.3s5.1 1.9 5.6 5.3"/><path d="M15.6 5.4a3.1 3.1 0 0 1 0 5.3M17.4 14.4c1.9.7 3 2.3 3.3 4.7"/>
+  </symbol>
+  <symbol id="ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12h13m0 0l-5-5m5 5l-5 5"/>
+  </symbol>
+  <symbol id="ico-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19 12H6m0 0l5-5m-5 5l5 5"/>
+  </symbol>
+  <symbol id="ico-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12.5l4.5 4.5L19 7.5"/>
+  </symbol>
+  <symbol id="ico-crown" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M4 8.2l4.2 3.3L12 5l3.8 6.5L20 8.2l-1.5 10.3h-13L4 8.2zm3.3 8.6h9.4v1.5H7.3v-1.5z"/>
+  </symbol>
+  <symbol id="ico-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19.5 8.5A8 8 0 0 0 4.8 7M4.5 15.5A8 8 0 0 0 19.2 17"/><path d="M19.5 4.5v4.2h-4.2M4.5 19.5v-4.2h4.2"/>
+  </symbol>
+  <symbol id="ico-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.5 12S7 5.8 12 5.8 20.5 12 20.5 12 17 18.2 12 18.2 3.5 12 3.5 12z"/><circle cx="12" cy="12" r="3"/>
+  </symbol>
+  <symbol id="ico-brush" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19.8 4.2l-8.6 8.6"/><path d="M11.2 12.8c-1.6-1.5-4-1-4.9.5-.7 1.2-1.5 1.9-2.5 2.3 1 1.6 2.8 2.7 4.8 2.5 2-.2 3.5-1.4 3.7-3.1.1-.9-.4-1.7-1.1-2.2z"/>
+  </symbol>
+  <symbol id="ico-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.5 19.5l1-4.2L16.2 4.6a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.7 18.5l-4.2 1z"/><path d="M14.5 6.5l3 3M5.5 15.3l3.2 3.2"/>
+  </symbol>
+  <symbol id="ico-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 20.5l-4.2-4.2a1 1 0 0 1 0-1.4l9.9-9.9a1 1 0 0 1 1.4 0l5.5 5.5a1 1 0 0 1 0 1.4l-8.6 8.6H7z"/><path d="M5.7 12.3l6 6M7.2 20.5h13.3"/>
+  </symbol>
+  <symbol id="ico-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8.5 5.5l-4 4 4 4"/><path d="M4.8 9.5h9.4a5.2 5.2 0 0 1 0 10.4H10"/>
+  </symbol>
+  <symbol id="ico-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M15.5 5.5l4 4-4 4"/><path d="M19.2 9.5H9.8a5.2 5.2 0 0 0 0 10.4H14"/>
+  </symbol>
+  <symbol id="ico-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.5 7h15M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7"/><path d="M6.5 7l.9 11.4c.1.9.8 1.6 1.7 1.6h6.8c.9 0 1.6-.7 1.7-1.6L18.5 7"/><path d="M10 11v5.5M14 11v5.5"/>
+  </symbol>
+  <symbol id="ico-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M5 17v1.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V17"/>
+  </symbol>
+  <symbol id="ico-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 6.5C10.6 5.3 8.6 4.8 6 4.8c-.9 0-1.8.1-2.5.4v13c.7-.3 1.6-.4 2.5-.4 2.6 0 4.6.5 6 1.7 1.4-1.2 3.4-1.7 6-1.7.9 0 1.8.1 2.5.4v-13c-.7-.3-1.6-.4-2.5-.4-2.6 0-4.6.5-6 1.7z"/><path d="M12 6.5v13M7 9.8h2.4M7 13.2h2.4M14.6 9.8H17M14.6 13.2H17"/>
+  </symbol>
+  <symbol id="ico-stamp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9.4 4.5h5.2c.8 0 1.4.6 1.4 1.4v2.3c0 1.9.8 3.2 1.9 4.5.9 1 .8 2.3-.3 3H6.4c-1.1-.7-1.2-2-.3-3 1.1-1.3 1.9-2.6 1.9-4.5V5.9c0-.8.6-1.4 1.4-1.4z"/><path d="M5.5 19.5h13"/>
+  </symbol>
+  <symbol id="ico-timer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 3.5h6M12 3.5V6"/><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.8v3.9l2.6 1.8M18.2 7.2L19.6 5.8"/>
+  </symbol>
+  <symbol id="ico-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.5 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8 1.8-5z"/><path d="M18.3 15.2l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" fill="currentColor"/>
+  </symbol>
+</svg>
+
+<div class="page-bg" aria-hidden="true">
+  <span class="bg-lines"></span>
+  <span class="bg-margin"></span>
+  <i class="bg-dab dab-1"></i>
+  <i class="bg-dab dab-2"></i>
+  <i class="bg-dab dab-3"></i>
+  <i class="bg-dab dab-4"></i>
+  <i class="bg-dab dab-5"></i>
+  <i class="bg-dab dab-6"></i>
+  <span class="bg-seal"></span>
+</div>
+
+<div id="app" role="main"></div>
+
+<div id="toastLayer" class="toast-layer" aria-live="polite" aria-atomic="true"></div>
+
+<div id="sheetLayer" class="layer sheet-layer" hidden>
+  <div class="layer-scrim" data-act="sheet-close"></div>
+  <section id="sheetPanel" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"></section>
+</div>
+
+<div id="modalLayer" class="layer modal-layer" hidden>
+  <div class="layer-scrim" data-act="modal-close"></div>
+  <section id="modalPanel" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1"></section>
+</div>
+
+<div id="offlineBanner" class="offline-banner" hidden>
+  <span class="offline-dot"></span>
+  <span>网络好像断开了，正在重连…</span>
+</div>
+
+<div id="bootLoading" class="boot-loading">
+  <div class="boot-card">
+    <svg class="boot-badge" aria-hidden="true"><use href="#logo-notebook"/></svg>
+    <span class="boot-ring" aria-hidden="true"></span>
+    <p class="boot-copy">正在翻开传话本…</p>
+  </div>
+</div>
+
+<noscript>
+  <div class="noscript">请开启 JavaScript 后再来翻开传话本哦。</div>
+</noscript>
+
+<script src="words.js?v=20261226a"></script>
+<script src="game.js?v=20261226d"></script>
+<script src="canvas.js?v=20261226a"></script>
+<script src="render.js?v=20261226h"></script>
+<script src="supabase.min.js"></script>
+<script src="../shared/online/transport.js?v=20261226a"></script>
+<script src="../shared/online/room.js?v=20261226a"></script>
+<script src="../shared/online/sync.js?v=20261226a"></script>
+<script src="net.js?v=20261226a"></script>
+<script src="online.js?v=20261226b"></script>
+<script>
+(function () {
+  if (window.CQR && typeof CQR.init === 'function') CQR.init();
+  var fallback = function () { if (window.CQR && typeof CQR.renderLanding === 'function') CQR.renderLanding(); };
+  if (window.CQN && typeof CQN.init === 'function') {
+    CQN.init({
+      sessionKey: 'cqhy-online',
+      prefsKey: 'cqhy-prefs',
+      title: '传情画意',
+      maxPlayers: 10,
+      getState: function () { return window.CQR ? CQR.getState() : null; },
+      onWaiting: function (view) { if (window.CQR) CQR.renderWaiting(view); },
+      onState: function (state, meta) { if (window.CQR) CQR.applyRemote(state, meta); },
+      onClosed: function (reason) { if (window.CQR) CQR.onRoomClosed(reason); },
+      onPlayerLeft: function (info) { if (window.CQR) CQR.onPlayerLeft(info); },
+      onNet: function (online, silent) { if (window.CQR) CQR.setNet(online, silent); }
+    });
+    try {
+      if (typeof CQN.tryRestore === 'function') {
+        CQN.tryRestore().then(function (ok) { if (!ok) fallback(); }).catch(fallback);
+      } else {
+        fallback();
+      }
+    } catch (e) {
+      fallback();
+    }
+  } else {
+    fallback();
+  }
+})();
+</script>
+<script src="../track.js?v=20261226" data-mode="online"></script>
+</body>
+</html>
