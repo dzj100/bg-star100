@@ -9,7 +9,7 @@
   var MIN_PLAYERS = 3;
   var MAX_PLAYERS = 10;
   var VIEW_W = 1024;
-  var VIEW_H = 512;
+  var VIEW_H = 1024;
   var COLORS = ['#242333', '#ed5368', '#e6a52d', '#25a78c', '#4576dc', '#a658c7', '#ce6f30', '#45a9bf', '#d6408f', '#6f9a2a'];
   var WIDTHS = [4, 8, 16, 28];
   var DEFAULT_WIDTH = 8;

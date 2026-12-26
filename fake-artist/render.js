@@ -887,7 +887,7 @@
       '</div>' +
       '<div class="secret-card" id="secretCard" role="button" tabindex="0" data-act="toggle-secret" aria-pressed="false" aria-disabled="false">' +
         '<div class="secret-side"><span class="secret-label" id="secretLabel">本局题目</span><span class="secret-theme" id="secretTheme"></span></div>' +
-        '<div class="secret-body"><span class="secret-main" id="secretMain">?</span><span class="secret-hint" id="secretHint">点此秘密查看</span></div>' +
+        '<div class="secret-body"><span class="secret-main" id="secretMain">?</span><span class="secret-hint" id="secretHint">点此秘密查看</span><span class="secret-note" id="secretNote" hidden></span></div>' +
       '</div>' +
       '<div class="canvas-card">' +
         '<div class="canvas-wrap" id="canvasWrap">' +
@@ -1012,6 +1012,8 @@
     var themeEl = document.getElementById('secretTheme');
     var main = document.getElementById('secretMain');
     var hint = document.getElementById('secretHint');
+    var note = document.getElementById('secretNote');
+    if (note) { note.textContent = ''; note.hidden = true; }
     if (label) label.textContent = '本局题目';
     if (themeEl) themeEl.textContent = '主题：' + categoryName(S.category);
     var role = (G && G.myRole) ? G.myRole(S, my) : (S.fakeSeat === my ? 'fake' : 'artist');
@@ -1027,6 +1029,7 @@
     if (role === 'fake') {
       if (main) main.textContent = '?';
       if (hint) hint.textContent = '你是伪画家';
+      if (note) { note.textContent = '看不到本轮绘画主题'; note.hidden = false; }
       card.className = 'secret-card is-fake is-locked';
       card.setAttribute('aria-pressed', 'false');
       card.setAttribute('aria-disabled', 'true');

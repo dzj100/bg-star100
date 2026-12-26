@@ -937,10 +937,12 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, .sheet
   overflow-wrap: anywhere;
 }
 .secret-hint { font-size: 11px; color: var(--ink-mute); line-height: 1.35; }
+.secret-note { font-size: 11px; color: var(--ink-mute); line-height: 1.35; }
 .secret-card.is-revealed { background: #f8eac0; border-color: var(--gold-d); }
 .secret-card.is-fake { background: #efeaf8; border-color: #8a76b2; cursor: default; }
 .secret-card.is-fake .secret-main { color: #59427c; }
 .secret-card.is-fake .secret-hint { color: #715a94; font-weight: 700; }
+.secret-card.is-fake .secret-note { color: #715a94; }
 .secret-card.is-locked { cursor: default; }
 
 /* ---------------- 画布 ---------------- */
@@ -949,7 +951,7 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, .sheet
 .canvas-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 2 / 1;
+  aspect-ratio: 1 / 1;
   border-radius: 12px;
   overflow: hidden;
   border: 1.5px solid rgba(40, 22, 70, .18);
@@ -1491,6 +1493,7 @@ body.is-ready .boot-loading { opacity: 0; visibility: hidden; pointer-events: no
 
 @media (min-width: 620px) {
   .screen.game { padding-top: 18px; }
+  .canvas-wrap { max-width: 560px; margin-left: auto; margin-right: auto; }
   .game-layout { display: flex; flex-direction: column; gap: 11px; }
   .seat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .theme-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

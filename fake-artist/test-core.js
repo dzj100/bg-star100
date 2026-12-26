@@ -214,9 +214,9 @@ section('5. 笔画校验');
   eq(good.stroke.id, 's1-0', '规范化 id');
   eq(good.stroke.points, base.points, '点列保持');
   // createStroke 规范化： clamp + 取整 + 去连续重复
-  const cs = G.createStroke({ seat: 0, turn: 0, color: G.COLORS[0], width: 8, points: [[-10, 999], [-10, 999], [1024, 512], [1024, 512], [0, 0]] });
+  const cs = G.createStroke({ seat: 0, turn: 0, color: G.COLORS[0], width: 8, points: [[-10, 9999], [-10, 9999], [1024, 1024], [1024, 1024], [0, 0]] });
   ok(cs.ok, 'createStroke 合法');
-  eq(cs.stroke.points, [[0, 512], [1024, 512], [0, 0]], '坐标 clamp + 去连续重复');
+  eq(cs.stroke.points, [[0, 1024], [1024, 1024], [0, 0]], '坐标 clamp + 去连续重复');
   const bads = [
     ['座位非法', Object.assign({}, base, { seat: 9 })],
     ['颜色非法', Object.assign({}, base, { color: '#ffffff' })],

@@ -554,6 +554,7 @@ async function scenarioB(browser) {
     // 题牌：伪画家只看 ?；真画家可秘密查看/隐藏
     assert((await fakeClient1.page.textContent('#secretMain')).trim() === '?', '伪画家题牌应显示 ?');
     assert(/你是伪画家/.test(await fakeClient1.page.textContent('#secretHint')), '伪画家题牌提示异常');
+    assert(/看不到本轮绘画主题/.test(await fakeClient1.page.textContent('#secretNote')), '伪画家题牌应提示看不到本轮绘画主题');
     await fakeClient1.page.click('#secretCard', { force: true });
     await sleep(150);
     assert((await fakeClient1.page.textContent('#secretMain')).trim() === '?', '伪画家点题牌不应显示题目');
@@ -678,6 +679,7 @@ async function scenarioB(browser) {
     }
     assert((await fakeClient1.page.textContent('#secretMain')).trim() === '?', '伪画家观察阶段题牌仍应为 ?');
     assert(/你是伪画家/.test(await fakeClient1.page.textContent('#secretHint')), '伪画家观察阶段题牌提示异常');
+    assert(/看不到本轮绘画主题/.test(await fakeClient1.page.textContent('#secretNote')), '伪画家观察阶段应提示看不到本轮绘画主题');
     assert((await fakeClient1.page.locator('[data-act="begin-guess"]').count()) === 1, '伪画家观察阶段应有开始猜题');
     assert((await artists1[0].page.locator('[data-act="begin-guess"]').count()) === 0, '真画家观察阶段不应有开始猜题');
     assert((await artists1[0].page.textContent('#actionCard')).includes('等待伪画家开始猜题'), '真画家应等待猜题');
