@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1e4cb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="迷你剧本杀OL——3~6 人在线短本合集，读本、本地翻线索、讨论、投票与复盘，一本 30~90 分钟。">
+<title>迷你剧本杀OL · 3~6 人在线短本</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2311141c'/%3E%3Cpath d='M16 18c6-3 11-3 16 0 5-3 10-3 16 0v28c-6-3-11-3-16 0-5-3-10-3-16 0V18z' fill='%23f6efe2'/%3E%3Cpath d='M32 18v28' stroke='%23e7b45f' stroke-width='2'/%3E%3Cpath d='M21 27h6M21 34h6M37 27h6M37 34h6' stroke='%2311141c' stroke-opacity='.45' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=20261227c">
+</head>
+<body>
+
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <clipPath id="mjLogoClip"><circle cx="60" cy="62" r="45"/></clipPath>
+  </defs>
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 6.5C10.6 5.3 8.6 4.8 6 4.8c-.9 0-1.8.1-2.5.4v13c.7-.3 1.6-.4 2.5-.4 2.6 0 4.6.5 6 1.7 1.4-1.2 3.4-1.7 6-1.7.9 0 1.8.1 2.5.4v-13c-.7-.3-1.6-.4-2.5-.4-2.6 0-4.6.5-6 1.7z"/>
+    <path d="M12 6.5v13M7 9.8h2.4M7 13.2h2.4M14.6 9.8H17M14.6 13.2H17"/>
+  </symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+    <path d="M4 7h16M4 12h16M4 17h16"/>
+  </symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+    <path d="M6 6l12 12M18 6L6 18"/>
+  </symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5"/>
+  </symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 4.5H7A2.5 2.5 0 0 0 4.5 7v10A2.5 2.5 0 0 0 7 19.5h3"/><path d="M14 8l4 4-4 4M18 12H9"/>
+  </symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M4 8.2l4.2 3.3L12 5l3.8 6.5L20 8.2l-1.5 10.3h-13L4 8.2zm3.3 8.6h9.4v1.5H7.3v-1.5z"/>
+  </symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12.5l4.5 4.5L19 7.5"/>
+  </symbol>
+  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="8" r="3.2"/><path d="M3.4 19.5c.5-3.4 2.6-5.3 5.6-5.3s5.1 1.9 5.6 5.3"/><path d="M15.6 5.4a3.1 3.1 0 0 1 0 5.3M17.4 14.4c1.9.7 3 2.3 3.3 4.7"/>
+  </symbol>
+  <symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 1 1 4.5 2.2c-.8.7-1.4 1.2-1.4 2.3"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 12h15M13 6l6 6-6 6"/>
+  </symbol>
+
+  <!-- 案卷徽章：月夜、钟楼、摊开的卷宗与放大镜 -->
+  <symbol id="mj-logo" viewBox="0 0 120 120">
+    <circle cx="60" cy="62" r="55" fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="3.2"/>
+    <circle cx="60" cy="62" r="48" fill="none" stroke="var(--lb-ink)" stroke-width="1.5" stroke-dasharray="4 5" opacity=".38"/>
+    <g clip-path="url(#mjLogoClip)">
+      <rect x="14" y="16" width="92" height="96" fill="#2d3d52"/>
+      <circle cx="42" cy="40" r="12" fill="var(--lb-gold)"/>
+      <circle cx="47" cy="36" r="10" fill="#2d3d52"/>
+      <g fill="var(--lb-paper)" opacity=".8">
+        <circle cx="78" cy="30" r="1.6"/><circle cx="88" cy="44" r="1.2"/>
+        <circle cx="70" cy="48" r="1.1"/><circle cx="96" cy="28" r="1"/>
+      </g>
+      <path d="M10 88V70h12v-12h10v8h9V48h11v22h9V62h12v10h9V56h10v14h10v18Z" fill="#3d5367"/>
+      <g fill="var(--lb-gold)" opacity=".9">
+        <rect x="16" y="73" width="3" height="4"/><rect x="36" y="64" width="3" height="4"/>
+        <rect x="57" y="55" width="3" height="4"/><rect x="61" y="64" width="3" height="4"/>
+        <rect x="84" y="65" width="3" height="4"/>
+      </g>
+      <path d="M18 78c14-6 28-6 42 0 14-6 28-6 42 0v24c-14-6-28-6-42 0-14-6-28-6-42 0Z" fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M60 78v24" stroke="var(--lb-ink)" stroke-width="1.8" opacity=".5"/>
+      <g stroke="var(--lb-ink)" stroke-width="1.8" stroke-linecap="round" opacity=".45">
+        <path d="M27 85c6-1.5 13-1.5 19 0M27 91c6-1.5 13-1.5 19 0"/>
+        <path d="M74 85c6-1.5 13-1.5 19 0M74 91c6-1.5 13-1.5 19 0"/>
+      </g>
+      <circle cx="82" cy="80" r="16" fill="var(--lb-gold)" opacity=".32"/>
+      <circle cx="82" cy="80" r="16" fill="none" stroke="var(--lb-ink)" stroke-width="6.5"/>
+      <circle cx="82" cy="80" r="16" fill="none" stroke="var(--lb-gold)" stroke-width="3.2"/>
+      <path d="M93 92l13 13" stroke="var(--lb-ink)" stroke-width="6.5" stroke-linecap="round"/>
+      <path d="M93 92l13 13" stroke="var(--lb-gold-d)" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M74 74c2-5 7-8 12-8" fill="none" stroke="var(--lb-paper)" stroke-width="2" stroke-linecap="round" opacity=".85"/>
+    </g>
+    <circle cx="60" cy="62" r="55" fill="none" stroke="var(--lb-ink)" stroke-width="3.2"/>
+  </symbol>
+
+  <!-- 背景插画：月夜老城、钟楼、路灯与足迹 -->
+  <symbol id="mj-scene" viewBox="0 0 480 300">
+    <circle cx="384" cy="62" r="48" fill="var(--lb-gold)" opacity=".18"/>
+    <circle cx="384" cy="62" r="32" fill="var(--lb-gold)" stroke="var(--lb-ink)" stroke-width="2.2"/>
+    <circle cx="374" cy="52" r="6" fill="var(--lb-gold-d)" opacity=".35"/>
+    <circle cx="394" cy="70" r="4" fill="var(--lb-gold-d)" opacity=".3"/>
+    <g fill="var(--lb-paper)" opacity=".8">
+      <circle cx="330" cy="34" r="2"/><circle cx="440" cy="42" r="1.7"/>
+      <circle cx="300" cy="66" r="1.4"/><circle cx="448" cy="96" r="1.4"/>
+    </g>
+    <g fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="1.8" opacity=".85">
+      <path d="M56 74c-8 0-12-6-8-12 2-4 7-6 11-4 2-8 12-11 18-6 6-4 14-1 15 5 9-2 16 5 13 12-2 4-6 5-10 5Z"/>
+      <path d="M190 48c-6 0-9-5-6-9 2-3 5-4 8-3 1-6 9-8 13-4 4-3 10-1 11 4 6-1 11 3 9 8-1 3-5 4-8 4Z" opacity=".75"/>
+    </g>
+    <path d="M-10 212 42 166 82 196 122 158 170 200 214 170 258 204 304 160 350 204 398 176 440 204 490 184V312H-10Z" fill="#b6a98f" opacity=".38"/>
+    <rect x="226" y="128" width="34" height="112" fill="#cbb996" stroke="var(--lb-ink)" stroke-width="2.2"/>
+    <path d="M220 132 243 104 266 132Z" fill="#8f7f66" stroke="var(--lb-ink)" stroke-width="2.2" stroke-linejoin="round"/>
+    <circle cx="243" cy="154" r="12" fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="2"/>
+    <path d="M243 146v8l6 4" fill="none" stroke="var(--lb-ink)" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M240 132v-5h6v5" fill="none" stroke="var(--lb-ink)" stroke-width="1.8"/>
+    <g fill="var(--lb-gold)" stroke="var(--lb-ink)" stroke-width="1.2">
+      <rect x="237" y="178" width="8" height="13" rx="1.5"/><rect x="237" y="202" width="8" height="13" rx="1.5"/>
+    </g>
+    <path d="M-10 252 46 218 92 246 140 214 188 248 234 224 282 252 330 220 378 250 430 224 490 250V312H-10Z" fill="#40584f"/>
+    <path d="M64 246V214l24-12 26 12v32Z" fill="#334840" stroke="var(--lb-ink)" stroke-width="2"/>
+    <path d="M54 216 88 196 122 216Z" fill="#8f7f66" stroke="var(--lb-ink)" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="80" y="228" width="12" height="15" fill="var(--lb-gold)" opacity=".85" stroke="var(--lb-ink)" stroke-width="1.4"/>
+    <g fill="var(--lb-gold)" opacity=".7">
+      <rect x="150" y="236" width="7" height="9"/><rect x="166" y="240" width="7" height="9"/>
+      <rect x="340" y="236" width="7" height="9"/><rect x="404" y="244" width="7" height="9"/>
+    </g>
+    <circle cx="118" cy="184" r="30" fill="var(--lb-gold)" opacity=".2"/>
+    <path d="M118 256V198c0-12 6-22 18-26" fill="none" stroke="var(--lb-ink)" stroke-width="4.5" stroke-linecap="round"/>
+    <path d="M108 256h20l-3-9h-14Z" fill="#334840" stroke="var(--lb-ink)" stroke-width="2"/>
+    <path d="M128 164h20l5 18h-30Z" fill="var(--lb-gold)" stroke="var(--lb-ink)" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M131 160h14l2 6h-18Z" fill="#334840" stroke="var(--lb-ink)" stroke-width="1.8"/>
+    <ellipse cx="302" cy="286" rx="62" ry="10" fill="var(--lb-paper)" opacity=".4"/>
+    <path d="M232 300c22-20 44-26 70-22 18 3 32 10 46 22" fill="none" stroke="var(--lb-gold)" stroke-width="4.5" stroke-dasharray="1 12" stroke-linecap="round" opacity=".75"/>
+    <g fill="var(--lb-paper)" opacity=".7">
+      <ellipse cx="268" cy="284" rx="5" ry="8" transform="rotate(-16 268 284)"/>
+      <ellipse cx="285" cy="276" rx="5" ry="8" transform="rotate(-16 285 276)"/>
+      <ellipse cx="306" cy="274" rx="5" ry="8" transform="rotate(-12 306 274)"/>
+    </g>
+  </symbol>
+
+  <!-- 地图/等高线纹理 -->
+  <symbol id="mj-map-lines" viewBox="0 0 400 260">
+    <g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+      <path d="M-20 204c44-26 78-22 114-4s82 20 124 0 86-28 128-8 62 18 96 4"/>
+      <path d="M-20 172c46-30 80-24 114-4s80 20 122-2 86-26 126-6 62 16 96 2" opacity=".8"/>
+      <path d="M-20 140c48-32 82-24 114 0s78 20 120-4 84-24 124-4 62 14 96 0" opacity=".62"/>
+      <path d="M60 114c-22-26 6-54 38-44 10-24 48-22 56 2 26-6 44 18 32 38-8 14-30 16-44 10-16 12-38 12-48 0-16 6-28 2-34-6Z" opacity=".5"/>
+      <path d="M78 103c-14-18 4-36 26-30 8-16 32-14 38 2 18-4 30 12 22 26-6 10-22 10-32 6-12 8-28 8-36 0-8 4-14 2-18-4Z" opacity=".36"/>
+      <path d="M252 92c-16-20 4-42 30-36 8-18 36-16 44 2 20-4 34 14 24 30-8 12-26 12-36 8-12 8-30 8-40 0-8 4-16 2-22-4Z" opacity=".42"/>
+      <path d="M-20 76c50-30 90-18 120 2s76 20 116 0 84-22 118-4 66 16 96 2" opacity=".3"/>
+      <path d="M296 150l18 10M314 150l-18 10M132 196l14 8M146 196l-14 8" opacity=".5"/>
+    </g>
+  </symbol>
+
+  <!-- 摊开的卷宗 -->
+  <symbol id="mj-book" viewBox="0 0 100 80">
+    <ellipse cx="50" cy="72" rx="40" ry="5" fill="var(--lb-forest)" opacity=".18"/>
+    <path d="M12 18c13-6 25-6 38 0 13-6 25-6 38 0v44c-13-6-25-6-38 0-13-6-25-6-38 0Z" fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M50 18v44" stroke="var(--lb-ink)" stroke-width="1.9" opacity=".5"/>
+    <g stroke="var(--lb-ink)" stroke-width="1.7" stroke-linecap="round" opacity=".4">
+      <path d="M20 28c8-2 16-2 23 0M20 36c8-2 16-2 23 0M20 44c8-2 16-2 23 0"/>
+      <path d="M57 28c7-2 15-2 23 0M57 36c7-2 15-2 23 0M57 44c7-2 15-2 23 0"/>
+    </g>
+    <path d="M68 18v26l-5-4-5 4V18Z" fill="var(--lb-clay)" stroke="var(--lb-ink)" stroke-width="1.6" stroke-linejoin="round"/>
+  </symbol>
+
+  <!-- 路灯 -->
+  <symbol id="mj-lamp" viewBox="0 0 80 110">
+    <ellipse cx="38" cy="103" rx="25" ry="5" fill="var(--lb-forest)" opacity=".2"/>
+    <path d="M28 100h23l-4-10H32Z" fill="#4b4034" stroke="var(--lb-ink)" stroke-width="2.4" stroke-linejoin="round"/>
+    <rect x="36" y="38" width="6" height="54" rx="2" fill="#5d5040" stroke="var(--lb-ink)" stroke-width="2.2"/>
+    <path d="M39 42c0-12 10-18 20-14" fill="none" stroke="var(--lb-ink)" stroke-width="3.6" stroke-linecap="round"/>
+    <circle cx="60" cy="40" r="21" fill="var(--lb-gold)" opacity=".28"/>
+    <path d="M53 34h14l4 17H49Z" fill="var(--lb-gold)" stroke="var(--lb-ink)" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M56 30h8l2 6H54Z" fill="#4b4034" stroke="var(--lb-ink)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M55 42c2 4 8 4 10 0" fill="none" stroke="var(--lb-paper)" stroke-width="1.8" stroke-linecap="round" opacity=".85"/>
+    <path d="M48 52 36 92h30l-8-40Z" fill="var(--lb-gold)" opacity=".16"/>
+  </symbol>
+
+  <!-- 封信/邀请函 -->
+  <symbol id="mj-envelope" viewBox="0 0 100 80">
+    <ellipse cx="50" cy="72" rx="38" ry="5" fill="var(--lb-forest)" opacity=".18"/>
+    <rect x="10" y="18" width="80" height="50" rx="5" fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="2.6"/>
+    <path d="M12 22l38 26 38-26" fill="none" stroke="var(--lb-ink)" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M12 66l26-20M88 66 62 46" stroke="var(--lb-ink)" stroke-width="1.7" opacity=".45"/>
+    <circle cx="50" cy="46" r="10.5" fill="var(--lb-clay)" stroke="var(--lb-ink)" stroke-width="2"/>
+    <circle cx="50" cy="46" r="5" fill="none" stroke="var(--lb-paper)" stroke-width="1.6" opacity=".85"/>
+  </symbol>
+
+  <!-- 放大镜 -->
+  <symbol id="mj-magnifier" viewBox="0 0 80 80">
+    <circle cx="34" cy="34" r="22" fill="var(--lb-gold)" opacity=".3"/>
+    <circle cx="34" cy="34" r="22" fill="none" stroke="var(--lb-ink)" stroke-width="7.2"/>
+    <circle cx="34" cy="34" r="22" fill="none" stroke="var(--lb-gold)" stroke-width="3.4"/>
+    <path d="M50 50l19 19" stroke="var(--lb-ink)" stroke-width="8" stroke-linecap="round"/>
+    <path d="M50 50l19 19" stroke="var(--lb-gold-d)" stroke-width="3" stroke-linecap="round"/>
+    <path d="M24 27c2-6 7-11 14-12" fill="none" stroke="var(--lb-paper)" stroke-width="2.2" stroke-linecap="round" opacity=".9"/>
+  </symbol>
+
+  <!-- 足迹 -->
+  <symbol id="mj-footprints" viewBox="0 0 100 50">
+    <path d="M4 42c24-12 48-14 80-8" fill="none" stroke="var(--lb-gold-d)" stroke-width="2.6" stroke-dasharray="2 9" stroke-linecap="round" opacity=".7"/>
+    <g fill="var(--lb-ink)" opacity=".62">
+      <ellipse cx="14" cy="32" rx="4.6" ry="7.5" transform="rotate(-18 14 32)"/>
+      <ellipse cx="25" cy="20" rx="4.6" ry="7.5" transform="rotate(-18 25 20)"/>
+      <ellipse cx="44" cy="32" rx="4.6" ry="7.5" transform="rotate(-12 44 32)"/>
+      <ellipse cx="56" cy="19" rx="4.6" ry="7.5" transform="rotate(-12 56 19)"/>
+      <ellipse cx="76" cy="28" rx="4.2" ry="7" transform="rotate(-8 76 28)"/>
+    </g>
+    <g fill="var(--lb-gold)">
+      <circle cx="10" cy="40" r="2"/><circle cx="40" cy="40" r="2"/><circle cx="72" cy="37" r="2"/>
+    </g>
+  </symbol>
+
+  <!-- 席位号码票 -->
+  <symbol id="mj-ticket" viewBox="0 0 84 104">
+    <path d="M14 10h56a8 8 0 0 1 8 8v68a8 8 0 0 1-8 8H14a8 8 0 0 1-8-8V18a8 8 0 0 1 8-8Z" fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="2.8"/>
+    <path d="M15 21h54v60H15Z" fill="none" stroke="var(--lb-ink)" stroke-width="1.3" stroke-dasharray="4 3" opacity=".42"/>
+    <circle cx="14" cy="15" r="3.2" fill="var(--lb-gold)" stroke="var(--lb-ink)" stroke-width="1.6"/>
+    <path d="M62 78h6M62 83h6" stroke="var(--lb-ink)" stroke-width="1.6" stroke-linecap="round" opacity=".35"/>
+  </symbol>
+
+  <!-- 案卷待启印章 -->
+  <symbol id="mj-stamp" viewBox="0 0 140 140">
+    <g transform="rotate(-8 70 70)">
+      <circle cx="70" cy="70" r="56" fill="none" stroke="var(--lb-clay)" stroke-width="4.5" stroke-dasharray="84 8 34 7 52 6"/>
+      <circle cx="70" cy="70" r="45" fill="none" stroke="var(--lb-clay)" stroke-width="2"/>
+      <path d="M70 22l3 7 7 3-7 3-3 7-3-7-7-3 7-3Z" fill="var(--lb-clay)"/>
+      <text x="70" y="68" text-anchor="middle" font-size="25" font-weight="800" letter-spacing="2" fill="var(--lb-clay)">案卷</text>
+      <text x="70" y="90" text-anchor="middle" font-size="25" font-weight="800" letter-spacing="2" fill="var(--lb-clay)">待启</text>
+      <text x="70" y="107" text-anchor="middle" font-size="8.5" font-weight="700" letter-spacing="2.5" fill="var(--lb-clay)">CASE OPEN</text>
+    </g>
+  </symbol>
+
+  <!-- 猫头鹰侦探 -->
+  <symbol id="mj-owl" viewBox="0 0 120 120">
+    <ellipse cx="60" cy="108" rx="36" ry="6" fill="var(--lb-forest)" opacity=".22"/>
+    <path d="M60 34c19 0 33 15 33 36 0 21-12 34-33 34S27 91 27 70c0-21 14-36 33-36Z" fill="var(--lb-paper)" stroke="var(--lb-ink)" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M31 60c-10 8-11 24-3 34 5-4 7-12 7-20Z" fill="#d8bd8a" stroke="var(--lb-ink)" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M89 60c10 8 11 24 3 34-5-4-7-12-7-20Z" fill="#d8bd8a" stroke="var(--lb-ink)" stroke-width="2.2" stroke-linejoin="round"/>
+    <ellipse cx="60" cy="82" rx="17" ry="16" fill="#f0e2c4" stroke="var(--lb-ink)" stroke-width="1.4" opacity=".9"/>
+    <path d="M48 79c4 3 8 3 12 0M60 79c4 3 8 3 12 0" fill="none" stroke="var(--lb-ink)" stroke-width="1.3" opacity=".35"/>
+    <g>
+      <circle cx="46" cy="61" r="13" fill="#fffdf6" stroke="var(--lb-gold-d)" stroke-width="2.2"/>
+      <circle cx="74" cy="61" r="13" fill="#fffdf6" stroke="var(--lb-gold-d)" stroke-width="2.2"/>
+      <path d="M59 59h2" stroke="var(--lb-gold-d)" stroke-width="2.2"/>
+      <circle cx="47" cy="62" r="4.3" fill="var(--lb-ink)"/>
+      <circle cx="75" cy="62" r="4.3" fill="var(--lb-ink)"/>
+      <circle cx="45.5" cy="60.5" r="1.5" fill="#fff"/>
+      <circle cx="73.5" cy="60.5" r="1.5" fill="#fff"/>
+    </g>
+    <path d="M60 68l-5 6 5 4 5-4Z" fill="var(--lb-gold)" stroke="var(--lb-ink)" stroke-width="1.8" stroke-linejoin="round"/>
+    <circle cx="38" cy="77" r="3" fill="var(--lb-clay)" opacity=".28"/>
+    <circle cx="82" cy="77" r="3" fill="var(--lb-clay)" opacity=".28"/>
+    <g>
+      <path d="M38 41c0-12 10-20 22-20s22 8 22 20c0 3-2 5-5 5H43c-3 0-5-2-5-5Z" fill="#6b5740" stroke="var(--lb-ink)" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M42 39h36" stroke="var(--lb-gold)" stroke-width="4" stroke-linecap="round"/>
+      <path d="M31 44c11 4 47 4 58 0" fill="none" stroke="var(--lb-ink)" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M50 27l-4 12M64 25l2 14M74 29l-2 10" stroke="var(--lb-paper)" stroke-width="1.5" opacity=".35" stroke-linecap="round"/>
+    </g>
+    <g>
+      <circle cx="88" cy="78" r="11" fill="var(--lb-gold)" opacity=".35"/>
+      <circle cx="88" cy="78" r="11" fill="none" stroke="var(--lb-ink)" stroke-width="4.4"/>
+      <circle cx="88" cy="78" r="11" fill="none" stroke="var(--lb-gold)" stroke-width="2"/>
+      <path d="M96 87l10 10" stroke="var(--lb-ink)" stroke-width="5" stroke-linecap="round"/>
+      <path d="M96 87l10 10" stroke="var(--lb-gold-d)" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+    <path d="M49 102v6M45 108h8M70 102v6M66 108h8" stroke="var(--lb-gold-d)" stroke-width="2.2" stroke-linecap="round"/>
+    <g fill="var(--lb-gold)">
+      <path d="M20 26l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z"/>
+      <circle cx="103" cy="30" r="2.4"/><circle cx="108" cy="44" r="1.6"/>
+    </g>
+  </symbol>
+</svg>
+
+<!-- ========== 大厅背景 ========== -->
+<div class="page-bg lobby-bg" aria-hidden="true">
+  <div class="bg-glow"></div>
+  <div class="bg-map"><svg viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice"><use href="#mj-map-lines"/></svg></div>
+  <div class="bg-ridge bg-ridge-far"></div>
+  <div class="bg-ridge bg-ridge-near"></div>
+  <div class="bg-scene"><svg viewBox="0 0 480 300" preserveAspectRatio="xMidYMax slice"><use href="#mj-scene"/></svg></div>
+</div>
+
+<div id="app" role="main"></div>
+
+<div id="toastLayer" class="toast-layer" aria-live="polite" aria-atomic="true"></div>
+
+<div id="sheetLayer" class="layer sheet-layer" hidden>
+  <div class="layer-scrim" data-act="sheet-close"></div>
+  <section id="sheetPanel" class="sheet" role="dialog" aria-modal="true" tabindex="-1"></section>
+</div>
+
+<div id="modalLayer" class="layer modal-layer" hidden>
+  <div class="layer-scrim" data-act="modal-close"></div>
+  <section id="modalPanel" class="modal-card" role="dialog" aria-modal="true" tabindex="-1"></section>
+</div>
+
+<div id="offlineBanner" class="offline-banner" hidden>
+  <span class="offline-dot"></span>
+  <span>网络好像断开了，正在重连…</span>
+</div>
+
+<div id="bootLoading" class="boot-loading">
+  <div class="boot-card">
+    <svg class="boot-badge" viewBox="0 0 120 120" aria-hidden="true"><use href="#mj-logo"/></svg>
+    <span class="boot-ring" aria-hidden="true"></span>
+    <p class="boot-copy">正在整理案卷…</p>
+  </div>
+</div>
+
+<noscript>
+  <div class="noscript">请开启 JavaScript 后再进入迷你剧本杀。</div>
+</noscript>
+
+<script src="scripts-data.js?v=20261227b"></script>
+<script src="game.js?v=20261227b"></script>
+<script src="render.js?v=20261227c"></script>
+<script src="supabase.min.js"></script>
+<script src="../shared/online/transport.js?v=20261226a"></script>
+<script src="../shared/online/room.js?v=20261226a"></script>
+<script src="../shared/online/sync.js?v=20261226a"></script>
+<script src="net.js?v=20261227a"></script>
+<script src="online.js?v=20261227a"></script>
+<script>
+(function () {
+  if (window.MMR && typeof MMR.init === 'function') MMR.init();
+  var fallback = function () { if (window.MMR && typeof MMR.renderLanding === 'function') MMR.renderLanding(); };
+  if (window.MMN && typeof MMN.init === 'function') {
+    MMN.init({
+      sessionKey: 'mini-jubensha-online',
+      prefsKey: 'mini-jubensha-prefs',
+      title: '迷你剧本杀',
+      maxPlayers: 6,
+      getState: function () { return window.MMR ? MMR.getState() : null; },
+      onWaiting: function (view) { if (window.MMR) MMR.renderWaiting(view); },
+      onState: function (state, meta) { if (window.MMR) MMR.applyRemote(state, meta); },
+      onPushApplied: function (state, status) { if (window.MMR) MMR.applyLocalApplied(state, status); },
+      onClosed: function (reason) { if (window.MMR) MMR.onRoomClosed(reason); },
+      onPlayerLeft: function (info) { if (window.MMR) MMR.onPlayerLeft(info); },
+      onNet: function (online, silent) { if (window.MMR) MMR.setNet(online, silent); }
+    });
+    try {
+      if (typeof MMN.tryRestore === 'function') {
+        MMN.tryRestore().then(function (ok) { if (!ok) fallback(); }).catch(fallback);
+      } else {
+        fallback();
+      }
+    } catch (e) {
+      fallback();
+    }
+  } else {
+    fallback();
+  }
+})();
+</script>
+<script src="../track.js?v=20261227" data-mode="online"></script>
+</body>
+</html>

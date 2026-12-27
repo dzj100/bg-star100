@@ -38,8 +38,9 @@
 | 🌉 驴桥 | 3~6人 联机编故事记词，新版规则（叙事+回忆，手动输入猜词） | `lvqiao/` |
 | 🎨 冒牌艺术家闯纽约 | 3~10人 联机绘画推理，房主定主题、每人每回合 1 笔、两圈后讨论投票 | `fake-artist/` |
 | 📓 传情画意 | 3~10人 联机绘画猜词，写一句→画出来→猜一猜，自动计分结算、本子独立翻看可存长图 | `telestrations/` |
+| 📜 迷你剧本杀 | 3~6人 联机短本推理，读本/本地翻牌搜证/讨论/投票/复盘，含 4 人情感还原本，收录 22 本 | `mini-jubensha/` |
 
-**联机对战版**（基于 Supabase Realtime，共 15 款）：
+**联机对战版**（基于 Supabase Realtime，共 16 款）：
 - 弑君者OL — `regicide/index_ol.html`（2~4人合作扑克闯关）
 - 月面探险OL — `moon-adventure/index_ol.html`（2~5人合作角色扮演）
 - 时序谜局OL — `take-time/index.html`（2~4人合作默契解谜）
@@ -55,6 +56,7 @@
 - 驴桥OL — `lvqiao/index.html`（3~6人编故事记词，新版规则，手动输入猜词）
 - 冒牌艺术家OL — `fake-artist/index.html`（3~10人聚会绘画推理，房主定主题、每人一笔、找出伪画家）
 - 传情画意OL — `telestrations/index.html`（3~10人画猜接龙，自动计分结算、传话本独立翻看可存长图）
+- 迷你剧本杀OL — `mini-jubensha/index.html`（3~6人 1 小时左右短本，搜证本地翻牌、讨论自动公开线索、投票复盘）
 
 ## 共享模块
 

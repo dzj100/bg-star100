@@ -285,6 +285,23 @@ var ICO_CQ = '<svg class="ico-svg ico-cq" viewBox="0 0 120 120" aria-hidden="tru
   '</g>' +
 '</svg>';
 
+var ICO_JBS = '<svg class="ico-svg" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<rect x="8" y="8" width="104" height="104" rx="26" fill="#11141c"/>' +
+  '<rect x="11.5" y="11.5" width="97" height="97" rx="23" fill="none" stroke="#e7b45f" stroke-opacity=".45" stroke-width="2" stroke-dasharray="5 6"/>' +
+  '<g transform="rotate(-4 58 60)">' +
+    '<rect x="30" y="23" width="58" height="74" rx="8" fill="#0b0e14" opacity=".55"/>' +
+    '<rect x="26" y="19" width="58" height="74" rx="8" fill="#f6efe2"/>' +
+    '<path d="M44 29v54" stroke="#e0645c" stroke-opacity=".5" stroke-width="2"/>' +
+    '<path d="M50 35h25M50 45h25M50 55h25M50 65h18" stroke="#11141c" stroke-opacity=".32" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M50 77c4-5 8 3 12-1s7-5 11 0" fill="none" stroke="#11141c" stroke-opacity=".5" stroke-width="2.6" stroke-linecap="round"/>' +
+  '</g>' +
+  '<g transform="translate(70 68)">' +
+    '<circle cx="14" cy="14" r="15" fill="#11141c" fill-opacity=".85" stroke="#e7b45f" stroke-width="4.5"/>' +
+    '<circle cx="14" cy="14" r="8.5" fill="none" stroke="#f6efe2" stroke-opacity=".8" stroke-width="2" stroke-dasharray="3 3"/>' +
+    '<path d="M25 25l10 10" stroke="#e7b45f" stroke-width="6" stroke-linecap="round"/>' +
+  '</g>' +
+'</svg>';
+
 var GAMES = [
   { key:'sjz-',      name:'弑君者OL',   short:'弑君者',   icon:'⚔️', max:4, url:'regicide/index_ol.html' },
   { key:'ymtx-',     name:'月面探险OL', short:'月面探险', icon:'🌕', max:5, url:'moon-adventure/index_ol.html' },
@@ -300,7 +317,8 @@ var GAMES = [
   { key:'undercover-', name:'谁是卧底OL', short:'谁是卧底', icon:'🎭', max:10, url:'undercover/index.html' },
   { key:'lvqiao-', name:'驴桥OL', short:'驴桥', icon:ICO_LVQIAO, max:6, url:'lvqiao/index.html' },
   { key:'fa-', name:'冒牌艺术家闯纽约OL', short:'冒牌艺术家', icon:'🎨', max:10, url:'fake-artist/index.html' },
-  { key:'cqhy-', name:'传情画意OL', short:'传情画意', icon:ICO_CQ, max:10, url:'telestrations/index.html' }
+  { key:'cqhy-', name:'传情画意OL', short:'传情画意', icon:ICO_CQ, max:10, url:'telestrations/index.html' },
+  { key:'jbs-', name:'迷你剧本杀OL', short:'迷你剧本杀', icon:ICO_JBS, max:6, url:'mini-jubensha/index.html' }
 ];
 
 var roomList = document.getElementById('roomList');
