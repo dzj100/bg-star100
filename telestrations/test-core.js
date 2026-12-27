@@ -2,6 +2,7 @@
 'use strict';
 
 const G = require('./game.js');
+const CV = require('./canvas.js');
 const W = require('./words.js');
 
 let passed = 0;
@@ -279,14 +280,54 @@ section('5. 画作编码与校验');
   for (let i = 0; i < 128; i++) many.push([i * 8, (i * 13) % 1024]);
   const enc = G.encodePoints(many);
   eq(G.decodePoints(enc), many, 'encode/decode 128 points');
-  eq(enc.length, Math.ceil(128 * 20 / 6), 'base64url length for 128 pts');
-  ok(!/[=+/]/.test(enc), 'base64url no padding or +/');
+  ok(enc.charAt(0) === '~', '128 smooth points use compact encoding');
+  ok(enc.length < Math.ceil(128 * 20 / 6), 'compact encoding shorter than legacy 20bit');
+  ok(!/[=+/]/.test(enc), 'encoded points no padding or +/');
+  // 旧版 p 兼容：固定 20bit 位流仍可解码且校验通过
+  eq(G.decodePoints('CihAAQU'), [[10, 10], [20, 20]], 'legacy p decodes (G)');
+  eq(CV.decodePoints('CihAAQU'), [[10, 10], [20, 20]], 'legacy p decodes (CV)');
+  eq(G.decodePoints('AAAQQAD__w8'), [[0, 0], [1, 1], [1023, 1023]], 'legacy 3-point p decodes');
+  ok(CV.encodePoints([[10, 10], [20, 20]]) === 'CihAAQU', 'short 2-point stroke keeps legacy format');
+  ok(G.validateDrawing({ v: 1, strokes: [{ c: 0, w: 1, p: 'CihAAQU' }] }).ok, 'legacy drawing passes validateDrawing');
   function throws(fn) { try { fn(); return false; } catch (e) { return true; } }
   ok(throws(() => G.decodePoints('!!!')), 'invalid base64url chars rejected');
   ok(throws(() => G.decodePoints('A')), 'truncated base64url length rejected');
   ok(throws(() => G.decodePoints('AB')), 'invalid padding bits rejected');
   ok(throws(() => G.decodePoints('AAA')), 'non-canonical length rejected');
   ok(throws(() => G.decodePoints('AAAAA')), 'extra zero bytes rejected');
+  ok(throws(() => G.decodePoints('~')), 'empty compact payload rejected');
+  ok(throws(() => G.decodePoints('~AAA')), 'truncated compact payload rejected');
+  ok(throws(() => G.decodePoints('~Aw')), 'reserved compact mode rejected');
+  ok(throws(() => CV.decodePoints('~Aw')), 'reserved compact mode rejected (CV)');
+  ok(throws(() => G.decodePoints('~!!!')), 'invalid compact base64url rejected');
+  // 无损往返 + 双模块编码一致性（随机点、平滑点、闭环点）
+  let fuzzSeed = 987654321;
+  function frand() { fuzzSeed = (Math.imul(fuzzSeed, 1664525) + 1013904223) >>> 0; return fuzzSeed / 4294967296; }
+  for (let t = 0; t < 240; t++) {
+    const n = 1 + Math.floor(frand() * 128);
+    const mode = t % 3;
+    const pts = [];
+    let fx = Math.floor(frand() * 1024), fy = Math.floor(frand() * 1024);
+    for (let j = 0; j < n; j++) {
+      if (mode === 0) {
+        fx = Math.floor(frand() * 1024);
+        fy = Math.floor(frand() * 1024);
+      } else if (mode === 1) {
+        fx = Math.max(0, Math.min(1023, fx + Math.floor(frand() * 41) - 20));
+        fy = Math.max(0, Math.min(1023, fy + Math.floor(frand() * 41) - 20));
+      } else {
+        const a = frand() * Math.PI * 2;
+        fx = Math.max(0, Math.min(1023, Math.round(512 + 400 * Math.cos(a))));
+        fy = Math.max(0, Math.min(1023, Math.round(512 + 400 * Math.sin(a))));
+      }
+      pts.push([fx, fy]);
+    }
+    const genc = G.encodePoints(pts);
+    const cenc = CV.encodePoints(pts);
+    ok(genc === cenc, 'G/CV encode identical #' + t);
+    eq(G.decodePoints(genc), pts, 'G compact roundtrip #' + t);
+    eq(CV.decodePoints(genc), pts, 'CV compact roundtrip #' + t);
+  }
   const valid = G.validateDrawing(TINY_DRAWING);
   ok(valid.ok, 'valid drawing accepted');
   eq(valid.drawing, TINY_DRAWING, 'valid drawing normalized');
@@ -306,9 +347,9 @@ section('5. 画作编码与校验');
   const pts129 = [];
   for (let i = 0; i < 129; i++) pts129.push([i * 7, i * 5]);
   ok(!G.validateDrawing({ v: 1, strokes: [{ c: 0, w: 1, p: G.encodePoints(pts129) }] }).ok, '>128 points stroke rejected');
-  const strokes81 = [];
-  for (let i = 0; i < 81; i++) strokes81.push({ c: 0, w: 1, p: G.encodePoints([[i, 0], [i + 1, 1]]) });
-  ok(!G.validateDrawing({ v: 1, strokes: strokes81 }).ok, '>80 strokes rejected');
+  const strokes161 = [];
+  for (let i = 0; i < 161; i++) strokes161.push({ c: 0, w: 1, p: G.encodePoints([[i, 0], [i + 1, 1]]) });
+  ok(!G.validateDrawing({ v: 1, strokes: strokes161 }).ok, '>160 strokes rejected');
   const strokesOver = [];
   for (let i = 0; i < 9; i++) {
     const ps = [];
@@ -316,6 +357,35 @@ section('5. 画作编码与校验');
     strokesOver.push({ c: 0, w: 1, p: G.encodePoints(ps) });
   }
   ok(!G.validateDrawing({ v: 1, strokes: strokesOver }).ok, '>1000 total points rejected');
+  // exportDrawing：复杂画作超 1000 点时公平分配预算，不整笔丢弃早期笔画
+  const dense = [];
+  for (let si = 0; si < 30; si++) {
+    const ps = [];
+    for (let j = 0; j < 100; j++) ps.push([(si * 33 + j * 9) % 1024, Math.round(512 + 60 * Math.sin(j * 0.7 + si))]);
+    dense.push({ c: si % 12, w: si % 4, points: ps });
+  }
+  const exported = CV.exportDrawing(dense);
+  ok(!!exported, 'exportDrawing complex drawing returns drawing');
+  const exportedV = G.validateDrawing(exported);
+  ok(exportedV.ok, 'exported complex drawing passes validateDrawing');
+  eq(exported.strokes.length, 30, 'exportDrawing keeps all strokes under 1000-point budget');
+  let exportedTotal = 0;
+  let minStroke = Infinity;
+  for (let si = 0; si < exported.strokes.length; si++) {
+    const sp = G.decodePoints(exported.strokes[si].p);
+    exportedTotal += sp.length;
+    if (sp.length < minStroke) minStroke = sp.length;
+    ok(exported.strokes[si].c === dense[si].c && exported.strokes[si].w === dense[si].w, 'exportDrawing preserves stroke style ' + si);
+  }
+  ok(exportedTotal <= 1000, 'exportDrawing total points <= 1000');
+  ok(minStroke >= 2, 'exportDrawing every stroke keeps at least 2 points');
+  ok(exported.strokes.some(s => s.p.charAt(0) === '~'), 'exportDrawing uses compact encoding for dense strokes');
+  // 超过 80 笔但总点数未超限时也应全部保留
+  const manyStrokes = [];
+  for (let si = 0; si < 100; si++) manyStrokes.push({ c: 0, w: 1, points: [[si * 10, 0], [si * 10 + 5, 5]] });
+  const exportedMany = CV.exportDrawing(manyStrokes);
+  ok(!!exportedMany && exportedMany.strokes.length === 100, 'exportDrawing keeps 100 short strokes');
+  ok(G.validateDrawing(exportedMany).ok, 'exported 100 strokes passes validateDrawing');
   // 引擎提交校验
   const S = newGame(3, { timed: false, wordMode: 'free' });
   const bad = doAct(S, 0, 'submit', { kind: 'prompt', text: '   ' });
@@ -499,6 +569,18 @@ section('7. PROMPT / TASK 流程');
   eq(S.albums[pf1.albumIndex].pages[1], { author: 1, missing: true, drawing: null }, 'missing draw page shape');
   // 猜词步没有 deadline，即使 timed=true 也不会超时
   eq(S.deadline, null, 'guess step deadline null');
+  // 超时边界与多个待处理 acts 同时到达：先应用全部当前阶段 acts，再统一补缺失页推进
+  const RX = newGame(3, { timed: true, wordMode: 'cards', now: 0 });
+  G.submitAct(RX, 0, 'submit', { kind: 'prompt', text: '甲' }, 10);
+  G.submitAct(RX, 1, 'submit', { kind: 'prompt', text: '乙' }, 11);
+  G.hostTick(RX, { bank: W, rng: makeRng(4), now: RX.deadline + G.GRACE_MS });
+  eq(RX.phase, 'TASK', 'timeout tick applies queued acts and advances');
+  const rxP0 = G.pageFor(RX, 0, 0);
+  const rxP1 = G.pageFor(RX, 1, 0);
+  const rxP2 = G.pageFor(RX, 2, 0);
+  eq(RX.albums[rxP0.albumIndex].pages[0].text, '甲', 'queued seat0 act preserved on timeout tick');
+  eq(RX.albums[rxP1.albumIndex].pages[0].text, '乙', 'queued seat1 act preserved on timeout tick');
+  eq(RX.albums[rxP2.albumIndex].pages[0], { author: 2, missing: true, text: null }, 'unsubmitted seat gets missing page on timeout tick');
   doAct(S, 0, 'submit', { kind: 'guess', text: 'x' }, tDraw + 100);
   G.hostAdvance(S, { now: 999999999999 });
   eq(S.step, 2, 'guess timeout never fires');

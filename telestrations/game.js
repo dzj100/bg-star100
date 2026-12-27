@@ -21,7 +21,7 @@
     maxText: 40,
     wordOffers: 3,
     wordRerolls: 2,
-    maxStrokes: 80,
+    maxStrokes: 160,
     maxStrokePoints: 128,
     minStrokePoints: 2,
     maxTotalPoints: 1000
@@ -68,6 +68,12 @@
   };
 
   var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  var COMPRESS_PREFIX = '~';
+  var POW2 = (function () {
+    var a = [1];
+    for (var i = 1; i <= 21; i++) a[i] = a[i - 1] * 2;
+    return a;
+  })();
   var _actSeq = 0;
 
   function clone(v) {
@@ -184,18 +190,135 @@
     return bytes;
   }
 
-  function encodePoints(points) {
-    if (!Array.isArray(points) || !points.length) return '';
+  function BitWriter() {
+    this.bytes = [];
+    this.acc = 0;
+    this.bits = 0;
+  }
+  BitWriter.prototype.write = function (value, n) {
+    var v = value >>> 0;
+    while (n > 0) {
+      var take = n > 16 ? 16 : n;
+      var mask = POW2[take] - 1;
+      this.acc |= (v & mask) << this.bits;
+      this.bits += take;
+      v = v >>> take;
+      n -= take;
+      while (this.bits >= 8) {
+        this.bytes.push(this.acc & 255);
+        this.acc >>>= 8;
+        this.bits -= 8;
+      }
+    }
+  };
+  BitWriter.prototype.writeRice = function (u, k) {
+    var q = Math.floor(u / POW2[k]);
+    for (var i = 0; i < q; i++) this.write(0, 1);
+    this.write(1, 1);
+    if (k > 0) this.write(u % POW2[k], k);
+  };
+  BitWriter.prototype.finish = function () {
+    if (this.bits > 0) {
+      this.bytes.push(this.acc & 255);
+      this.acc = 0;
+      this.bits = 0;
+    }
+    return this.bytes;
+  };
+
+  function BitReader(bytes) {
+    this.bytes = bytes || [];
+    this.pos = 0;
+  }
+  BitReader.prototype.read = function (n) {
+    if (n <= 0) return 0;
+    if (this.pos + n > this.bytes.length * 8) throw new Error('truncated point data');
+    var val = 0;
+    var shift = 0;
+    var rem = n;
+    var pos = this.pos;
+    while (rem > 0) {
+      var bi = pos >> 3;
+      var off = pos & 7;
+      var take = 8 - off;
+      if (take > rem) take = rem;
+      var chunk = (this.bytes[bi] >> off) & ((1 << take) - 1);
+      val += chunk * POW2[shift];
+      shift += take;
+      pos += take;
+      rem -= take;
+    }
+    this.pos = pos;
+    return val;
+  };
+  BitReader.prototype.readRice = function (k) {
+    var q = 0;
+    while (true) {
+      if (this.read(1) === 1) break;
+      q++;
+      if (q > 4096) throw new Error('invalid rice code');
+    }
+    var u = q * POW2[k];
+    if (u > 4094) throw new Error('invalid rice code');
+    if (k > 0) u += this.read(k);
+    if (u > 4094) throw new Error('invalid rice code');
+    return u;
+  };
+  BitReader.prototype.finish = function () {
+    var rem = this.bytes.length * 8 - this.pos;
+    if (rem >= 8) throw new Error('non-canonical point data');
+    if (rem > 0 && this.read(rem) !== 0) throw new Error('invalid point padding');
+  };
+
+  function zigzagEncode(d) { return d >= 0 ? d * 2 : -d * 2 - 1; }
+  function zigzagDecode(u) { return (u % 2 === 0) ? (u / 2) : (-((u + 1) / 2)); }
+  function bitLengthForSpan(span) {
+    var bits = 0;
+    var maxVal = span - 1;
+    while (maxVal > 0) { bits++; maxVal = Math.floor(maxVal / 2); }
+    return bits;
+  }
+  function base64CharsForBits(bits) {
+    var bytes = Math.ceil(bits / 8);
+    return bytes === 0 ? 0 : Math.ceil(bytes * 8 / 6);
+  }
+  function findBestRice(vals) {
+    var bestK = 0;
+    var bestBits = Infinity;
+    for (var k = 0; k <= 12; k++) {
+      var p2 = POW2[k];
+      var bits = 0;
+      for (var i = 0; i < vals.length; i++) bits += Math.floor(vals[i] / p2) + 1 + k;
+      if (bits < bestBits) { bestBits = bits; bestK = k; }
+    }
+    return { k: bestK, bits: bestBits };
+  }
+  function buildRiceResiduals(pts, order) {
+    var xs = [];
+    var ys = [];
+    var px = pts[0][0], py = pts[0][1];
+    var ppx = px, ppy = py;
+    for (var i = 1; i < pts.length; i++) {
+      var x = pts[i][0], y = pts[i][1];
+      var predx = px, predy = py;
+      if (order === 2 && i >= 2) {
+        predx = 2 * px - ppx;
+        predy = 2 * py - ppy;
+      }
+      xs.push(zigzagEncode(x - predx));
+      ys.push(zigzagEncode(y - predy));
+      ppx = px; ppy = py;
+      px = x; py = y;
+    }
+    return { xs: xs, ys: ys };
+  }
+
+  function encodeLegacyCoords(pts) {
+    if (!pts.length) return '';
     var bytes = [];
     var acc = 0, nbits = 0;
-    for (var i = 0; i < points.length; i++) {
-      var p = points[i];
-      if (!Array.isArray(p) || p.length < 2) throw new Error('invalid point');
-      var x = Number(p[0]), y = Number(p[1]);
-      if (!isFinite(x) || !isFinite(y)) throw new Error('invalid point');
-      x = clamp(Math.round(x), 0, 1023);
-      y = clamp(Math.round(y), 0, 1023);
-      var v = x | (y << 10);
+    for (var i = 0; i < pts.length; i++) {
+      var v = pts[i][0] | (pts[i][1] << 10);
       acc |= v << nbits;
       nbits += 20;
       while (nbits >= 8) {
@@ -208,7 +331,87 @@
     return bytesToB64url(bytes);
   }
 
-  function decodePoints(str) {
+  function encodeCompactCoords(pts) {
+    var n = pts.length;
+    var legacyChars = base64CharsForBits(20 * n);
+    if (n < 2 || n > LIMITS.maxStrokePoints) return encodeLegacyCoords(pts);
+
+    var i;
+    var minx = 1023, maxx = 0;
+    var miny = 1023, maxy = 0;
+    for (i = 0; i < n; i++) {
+      var px = pts[i][0], py = pts[i][1];
+      if (px < minx) minx = px;
+      if (px > maxx) maxx = px;
+      if (py < miny) miny = py;
+      if (py > maxy) maxy = py;
+    }
+    var wx = bitLengthForSpan(maxx - minx + 1);
+    var wy = bitLengthForSpan(maxy - miny + 1);
+    var r1 = buildRiceResiduals(pts, 1);
+    var r2 = buildRiceResiduals(pts, 2);
+    var rb1x = findBestRice(r1.xs);
+    var rb1y = findBestRice(r1.ys);
+    var rb2x = findBestRice(r2.xs);
+    var rb2y = findBestRice(r2.ys);
+
+    var candidates = [
+      { mode: 0, payloadBits: 20 + 4 + 4 + n * (wx + wy), wx: wx, wy: wy },
+      { mode: 1, payloadBits: 20 + 4 + 4 + rb1x.bits + rb1y.bits, kx: rb1x.k, ky: rb1y.k, xs: r1.xs, ys: r1.ys },
+      { mode: 2, payloadBits: 20 + 4 + 4 + rb2x.bits + rb2y.bits, kx: rb2x.k, ky: rb2y.k, xs: r2.xs, ys: r2.ys }
+    ];
+    var best = null;
+    var bestChars = legacyChars;
+    for (i = 0; i < candidates.length; i++) {
+      var cand = candidates[i];
+      var chars = 1 + base64CharsForBits(9 + cand.payloadBits);
+      if (chars < bestChars) {
+        bestChars = chars;
+        best = cand;
+      }
+    }
+    if (!best) return encodeLegacyCoords(pts);
+
+    var bw = new BitWriter();
+    bw.write(best.mode, 2);
+    bw.write(n - 1, 7);
+    if (best.mode === 0) {
+      bw.write(minx, 10);
+      bw.write(miny, 10);
+      bw.write(best.wx, 4);
+      bw.write(best.wy, 4);
+      for (i = 0; i < n; i++) {
+        bw.write(pts[i][0] - minx, best.wx);
+        bw.write(pts[i][1] - miny, best.wy);
+      }
+    } else {
+      bw.write(best.kx, 4);
+      bw.write(best.ky, 4);
+      bw.write(pts[0][0], 10);
+      bw.write(pts[0][1], 10);
+      for (i = 0; i < best.xs.length; i++) {
+        bw.writeRice(best.xs[i], best.kx);
+        bw.writeRice(best.ys[i], best.ky);
+      }
+    }
+    return COMPRESS_PREFIX + bytesToB64url(bw.finish());
+  }
+
+  function encodePoints(points) {
+    if (!Array.isArray(points) || !points.length) return '';
+    var pts = [];
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (!Array.isArray(p) || p.length < 2) throw new Error('invalid point');
+      var x = Number(p[0]), y = Number(p[1]);
+      if (!isFinite(x) || !isFinite(y)) throw new Error('invalid point');
+      pts.push([clamp(Math.round(x), 0, 1023), clamp(Math.round(y), 0, 1023)]);
+    }
+    if (!pts.length) return '';
+    return encodeCompactCoords(pts);
+  }
+
+  function decodeLegacyPoints(str) {
     var bytes = b64urlToBytes(str);
     if (!bytes.length) return [];
     var pts = [];
@@ -226,6 +429,64 @@
     if (nbits > 0 && (acc & ((1 << nbits) - 1)) !== 0) throw new Error('invalid point padding');
     if (bytes.length !== Math.ceil(pts.length * 20 / 8)) throw new Error('non-canonical point data');
     return pts;
+  }
+
+  function decodeCompactPoints(payload) {
+    var bytes = b64urlToBytes(payload);
+    if (!bytes.length) throw new Error('empty compressed data');
+    var br = new BitReader(bytes);
+    var mode = br.read(2);
+    if (mode === 3) throw new Error('unsupported compact mode');
+    var n = br.read(7) + 1;
+    var pts = new Array(n);
+    var i;
+    if (mode === 0) {
+      var minx = br.read(10);
+      var miny = br.read(10);
+      var wx = br.read(4);
+      var wy = br.read(4);
+      if (wx > 10 || wy > 10) throw new Error('invalid bbox width');
+      for (i = 0; i < n; i++) {
+        var x = minx + br.read(wx);
+        var y = miny + br.read(wy);
+        if (x > 1023 || y > 1023) throw new Error('point out of range');
+        pts[i] = [x, y];
+      }
+    } else {
+      var kx = br.read(4);
+      var ky = br.read(4);
+      if (kx > 12 || ky > 12) throw new Error('invalid rice parameter');
+      var px = br.read(10);
+      var py = br.read(10);
+      if (px > 1023 || py > 1023) throw new Error('point out of range');
+      pts[0] = [px, py];
+      var ppx = px, ppy = py;
+      for (i = 1; i < n; i++) {
+        var predx = px, predy = py;
+        if (mode === 2 && i >= 2) {
+          predx = 2 * px - ppx;
+          predy = 2 * py - ppy;
+        }
+        var ux = br.readRice(kx);
+        var uy = br.readRice(ky);
+        var x2 = predx + zigzagDecode(ux);
+        var y2 = predy + zigzagDecode(uy);
+        if (x2 < 0 || x2 > 1023 || y2 < 0 || y2 > 1023) throw new Error('point out of range');
+        pts[i] = [x2, y2];
+        ppx = px; ppy = py;
+        px = x2; py = y2;
+      }
+    }
+    br.finish();
+    return pts;
+  }
+
+  function decodePoints(str) {
+    if (typeof str !== 'string') throw new Error('decodePoints: input must be a string');
+    if (str.length && str.charAt(0) === COMPRESS_PREFIX) {
+      return decodeCompactPoints(str.slice(1));
+    }
+    return decodeLegacyPoints(str);
   }
 
   function hasOnlyKeys(obj, allowed) {
@@ -266,7 +527,7 @@
       }
       total += dedup.length;
       if (total > LIMITS.maxTotalPoints) return { ok: false, error: 'drawing-invalid' };
-      outStrokes.push({ c: s.c, w: s.w, p: s.p });
+      outStrokes.push({ c: s.c, w: s.w, p: encodePoints(dedup) });
     }
     return { ok: true, drawing: { v: 1, strokes: outStrokes } };
   }
@@ -840,7 +1101,7 @@
         album.pages[pf.pageIndex] = { author: seat, missing: false, text: vt.text };
       }
       _removeAct(S, act);
-      hostAdvance(S, ctx);
+      if (!ctx.deferAdvance) hostAdvance(S, ctx);
       return { state: S, accepted: true };
     }
 
@@ -948,11 +1209,17 @@
     ctx = ctx || {};
     var before = _stateSig(S);
     if (S.acts && typeof S.acts === 'object') {
+      var tickCtx = {};
+      var ck;
+      for (ck in ctx) {
+        if (Object.prototype.hasOwnProperty.call(ctx, ck)) tickCtx[ck] = ctx[ck];
+      }
+      tickCtx.deferAdvance = true;
       var keys = Object.keys(S.acts).sort(function (a, b) { return Number(a) - Number(b); });
       for (var i = 0; i < keys.length; i++) {
         var act = S.acts[keys[i]];
         if (!act) continue;
-        applyAct(S, act, ctx);
+        applyAct(S, act, tickCtx);
       }
     }
     hostAdvance(S, ctx);

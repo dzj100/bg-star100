@@ -1,9 +1,9 @@
 /* canvas.js — 传情画意OL 画布与绘画编码（window.CQCanvas / Node module.exports）
  *
  * 逻辑坐标固定 1024×1024（方形逻辑坐标映射到 4:3 画纸：x → 宽、y → 高）。
- * 只在本地/状态中保存最终矢量笔画：{ v:1, strokes:[{ c:0..12, w:0..3, p:'<base64url>' }] }
- * 点列压缩（SPEC §3.5）：每点 x(10bit) + y(10bit) = 20bit，按小端位流（LSB first）打包为字节，
- * 再编码为 base64url（A-Za-z0-9-_，无 '=' 填充）。
+ * 只在本地/状态中保存最终矢量笔画：{ v:1, strokes:[{ c:0..12, w:0..3, p:'<点列编码>' }] }
+ * 点列编码（SPEC §3.5）：兼容旧版固定 20bit/点（x 10bit + y 10bit 小端位流 + base64url）；
+ * 新版以 '~' 开头，后接无损压缩位流 base64url（每笔自动选 bbox / 差值 Rice 等最短表示）。
  *
  * 坐标范围说明：10 bit 只能表示 0..1023，因此存储坐标被钳制在 0..1023（MAX_COORD）。
  * encodePoints 接受 0..1024（及浮点/越界值），四舍五入后钳到 [0,1023]；decodePoints 只产出 0..1023。
@@ -48,7 +48,7 @@
 
   // 上限（SPEC §3.5）
   var MAX_STROKE_POINTS = 128;
-  var MAX_STROKES = 80;
+  var MAX_STROKES = 160;
   var MAX_TOTAL_POINTS = 1000;
   var MIN_STROKE_POINTS = 2;
 
@@ -202,9 +202,13 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * base64url（无 '='）+ 20bit 小端点列编码
+   * base64url（无 '='）+ 点位无损压缩编码
+   * - 旧版 p：每点 x(10bit)+y(10bit)=20bit 小端位流打包为 base64url；
+   * - 新版 p：以 '~' 开头，后接压缩位流的 base64url（无损，可还原完全相同的整数坐标）。
+   *   每笔独立选择最短表示：旧版固定 20bit / bbox 局部坐标 / 差值 Rice（一阶/二阶预测）。
    * ------------------------------------------------------------------ */
 
+  var COMPRESS_PREFIX = '~';
   var B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   var B64_DECODE = (function () {
     var arr = new Array(128);
@@ -218,6 +222,7 @@
     return a;
   })();
   var BIT20 = 1048576; // 2^20
+  var MAX_POINTS_PER_STROKE = 128;
 
   function bytesToBase64Url(bytes) {
     var out = '';
@@ -243,49 +248,11 @@
     return out;
   }
 
-  /**
-   * encodePoints(points) → base64url
-   * points: [[x,y], ...]。每点 x(10bit) + y(10bit) = 20bit，小端位流（LSB first）打包。
-   * 坐标四舍五入并钳到 [0,1023]（1024 → 1023）；无效点跳过。不去重（保持逐点往返）。
-   */
-  function encodePoints(points) {
-    if (!Array.isArray(points) || !points.length) return '';
-    var bytes = [];
-    var acc = 0;
-    var nbits = 0;
-    for (var i = 0; i < points.length; i++) {
-      var p = points[i];
-      if (!p || typeof p !== 'object' || p.length === undefined || p.length < 2) continue;
-      var x = toFinite(p[0]);
-      var y = toFinite(p[1]);
-      if (!isFinite(x) || !isFinite(y)) continue;
-      x = clamp(Math.round(x), 0, MAX_COORD);
-      y = clamp(Math.round(y), 0, MAX_COORD);
-      var v = x + y * 1024;
-      acc += v * POW2[nbits];
-      nbits += 20;
-      while (nbits >= 8) {
-        bytes.push(acc % 256);
-        acc = Math.floor(acc / 256);
-        nbits -= 8;
-      }
-    }
-    if (nbits > 0) bytes.push(acc % 256);
-    return bytesToBase64Url(bytes);
-  }
-
-  /**
-   * decodePoints(str) → [[x,y], ...]
-   * 严格校验：仅接受 base64url 字符、长度合法、无多余字符/字节、尾部填充位必须为 0、规范化长度。
-   * 非法输入抛 Error；'' 返回 []。
-   */
-  function decodePoints(str) {
+  function base64UrlToBytes(str) {
     if (typeof str !== 'string') throw new Error('decodePoints: input must be a string');
     if (str.length === 0) return [];
     var len = str.length;
     if (len % 4 === 1) throw new Error('decodePoints: invalid length');
-
-    // 1) base64url 字符 → 字节（无 '='，未用低位必须为 0）
     var bytes = [];
     var acc = 0;
     var nbits = 0;
@@ -302,8 +269,241 @@
       }
     }
     if (nbits > 0 && acc !== 0) throw new Error('decodePoints: non-zero trailing bits');
+    return bytes;
+  }
 
-    // 2) 字节 → 20bit 小端位流
+  function BitWriter() {
+    this.bytes = [];
+    this.acc = 0;
+    this.bits = 0;
+  }
+  BitWriter.prototype.write = function (value, n) {
+    var v = value >>> 0;
+    while (n > 0) {
+      var take = n > 16 ? 16 : n;
+      var mask = POW2[take] - 1;
+      this.acc |= (v & mask) << this.bits;
+      this.bits += take;
+      v = v >>> take;
+      n -= take;
+      while (this.bits >= 8) {
+        this.bytes.push(this.acc & 255);
+        this.acc >>>= 8;
+        this.bits -= 8;
+      }
+    }
+  };
+  BitWriter.prototype.writeRice = function (u, k) {
+    var q = Math.floor(u / POW2[k]);
+    for (var i = 0; i < q; i++) this.write(0, 1);
+    this.write(1, 1);
+    if (k > 0) this.write(u % POW2[k], k);
+  };
+  BitWriter.prototype.finish = function () {
+    if (this.bits > 0) {
+      this.bytes.push(this.acc & 255);
+      this.acc = 0;
+      this.bits = 0;
+    }
+    return this.bytes;
+  };
+
+  function BitReader(bytes) {
+    this.bytes = bytes || [];
+    this.pos = 0;
+  }
+  BitReader.prototype.read = function (n) {
+    if (n <= 0) return 0;
+    if (this.pos + n > this.bytes.length * 8) throw new Error('decodePoints: truncated data');
+    var val = 0;
+    var shift = 0;
+    var rem = n;
+    var pos = this.pos;
+    while (rem > 0) {
+      var bi = pos >> 3;
+      var off = pos & 7;
+      var take = 8 - off;
+      if (take > rem) take = rem;
+      var chunk = (this.bytes[bi] >> off) & ((1 << take) - 1);
+      val += chunk * POW2[shift];
+      shift += take;
+      pos += take;
+      rem -= take;
+    }
+    this.pos = pos;
+    return val;
+  };
+  BitReader.prototype.readRice = function (k) {
+    var q = 0;
+    while (true) {
+      if (this.read(1) === 1) break;
+      q++;
+      if (q > 4096) throw new Error('decodePoints: invalid rice code');
+    }
+    var u = q * POW2[k];
+    if (u > 4094) throw new Error('decodePoints: invalid rice code');
+    if (k > 0) u += this.read(k);
+    if (u > 4094) throw new Error('decodePoints: invalid rice code');
+    return u;
+  };
+  BitReader.prototype.finish = function () {
+    var rem = this.bytes.length * 8 - this.pos;
+    if (rem >= 8) throw new Error('decodePoints: non-canonical encoding');
+    if (rem > 0 && this.read(rem) !== 0) throw new Error('decodePoints: non-zero trailing bits');
+  };
+
+  function zigzagEncode(d) { return d >= 0 ? d * 2 : -d * 2 - 1; }
+  function zigzagDecode(u) { return (u % 2 === 0) ? (u / 2) : (-((u + 1) / 2)); }
+  function bitLengthForSpan(span) {
+    var bits = 0;
+    var maxVal = span - 1;
+    while (maxVal > 0) { bits++; maxVal = Math.floor(maxVal / 2); }
+    return bits;
+  }
+  function base64CharsForBits(bits) {
+    var bytes = Math.ceil(bits / 8);
+    return bytes === 0 ? 0 : Math.ceil(bytes * 8 / 6);
+  }
+  function findBestRice(vals) {
+    var bestK = 0;
+    var bestBits = Infinity;
+    for (var k = 0; k <= 12; k++) {
+      var p2 = POW2[k];
+      var bits = 0;
+      for (var i = 0; i < vals.length; i++) bits += Math.floor(vals[i] / p2) + 1 + k;
+      if (bits < bestBits) { bestBits = bits; bestK = k; }
+    }
+    return { k: bestK, bits: bestBits };
+  }
+  function buildRiceResiduals(pts, order) {
+    var xs = [];
+    var ys = [];
+    var px = pts[0][0], py = pts[0][1];
+    var ppx = px, ppy = py;
+    for (var i = 1; i < pts.length; i++) {
+      var x = pts[i][0], y = pts[i][1];
+      var predx = px, predy = py;
+      if (order === 2 && i >= 2) {
+        predx = 2 * px - ppx;
+        predy = 2 * py - ppy;
+      }
+      xs.push(zigzagEncode(x - predx));
+      ys.push(zigzagEncode(y - predy));
+      ppx = px; ppy = py;
+      px = x; py = y;
+    }
+    return { xs: xs, ys: ys };
+  }
+
+  function encodeLegacyCoords(pts) {
+    if (!pts.length) return '';
+    var bytes = [];
+    var acc = 0;
+    var nbits = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var v = pts[i][0] + pts[i][1] * 1024;
+      acc += v * POW2[nbits];
+      nbits += 20;
+      while (nbits >= 8) {
+        bytes.push(acc % 256);
+        acc = Math.floor(acc / 256);
+        nbits -= 8;
+      }
+    }
+    if (nbits > 0) bytes.push(acc % 256);
+    return bytesToBase64Url(bytes);
+  }
+
+  function encodeCompactCoords(pts) {
+    var n = pts.length;
+    var legacyChars = base64CharsForBits(20 * n);
+    if (n < 2 || n > MAX_POINTS_PER_STROKE) return encodeLegacyCoords(pts);
+
+    var i;
+    var minx = MAX_COORD, maxx = 0;
+    var miny = MAX_COORD, maxy = 0;
+    for (i = 0; i < n; i++) {
+      var px = pts[i][0], py = pts[i][1];
+      if (px < minx) minx = px;
+      if (px > maxx) maxx = px;
+      if (py < miny) miny = py;
+      if (py > maxy) maxy = py;
+    }
+    var wx = bitLengthForSpan(maxx - minx + 1);
+    var wy = bitLengthForSpan(maxy - miny + 1);
+    var r1 = buildRiceResiduals(pts, 1);
+    var r2 = buildRiceResiduals(pts, 2);
+    var rb1x = findBestRice(r1.xs);
+    var rb1y = findBestRice(r1.ys);
+    var rb2x = findBestRice(r2.xs);
+    var rb2y = findBestRice(r2.ys);
+
+    var candidates = [
+      { mode: 0, payloadBits: 20 + 4 + 4 + n * (wx + wy), wx: wx, wy: wy },
+      { mode: 1, payloadBits: 20 + 4 + 4 + rb1x.bits + rb1y.bits, kx: rb1x.k, ky: rb1y.k, xs: r1.xs, ys: r1.ys },
+      { mode: 2, payloadBits: 20 + 4 + 4 + rb2x.bits + rb2y.bits, kx: rb2x.k, ky: rb2y.k, xs: r2.xs, ys: r2.ys }
+    ];
+    var best = null;
+    var bestChars = legacyChars;
+    for (i = 0; i < candidates.length; i++) {
+      var cand = candidates[i];
+      var chars = 1 + base64CharsForBits(9 + cand.payloadBits);
+      if (chars < bestChars) {
+        bestChars = chars;
+        best = cand;
+      }
+    }
+    if (!best) return encodeLegacyCoords(pts);
+
+    var bw = new BitWriter();
+    bw.write(best.mode, 2);
+    bw.write(n - 1, 7);
+    if (best.mode === 0) {
+      bw.write(minx, 10);
+      bw.write(miny, 10);
+      bw.write(best.wx, 4);
+      bw.write(best.wy, 4);
+      for (i = 0; i < n; i++) {
+        bw.write(pts[i][0] - minx, best.wx);
+        bw.write(pts[i][1] - miny, best.wy);
+      }
+    } else {
+      bw.write(best.kx, 4);
+      bw.write(best.ky, 4);
+      bw.write(pts[0][0], 10);
+      bw.write(pts[0][1], 10);
+      for (i = 0; i < best.xs.length; i++) {
+        bw.writeRice(best.xs[i], best.kx);
+        bw.writeRice(best.ys[i], best.ky);
+      }
+    }
+    return COMPRESS_PREFIX + bytesToBase64Url(bw.finish());
+  }
+
+  /**
+   * encodePoints(points) → string
+   * points: [[x,y], ...]；坐标四舍五入并钳到 [0,1023]（1024 → 1023），无效点跳过，不去重。
+   * 返回旧版 base64url 或 '~' + 无损压缩位流 base64url（选更短者，丢失点不丢失精度）。
+   */
+  function encodePoints(points) {
+    if (!Array.isArray(points) || !points.length) return '';
+    var pts = [];
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (!p || typeof p !== 'object' || p.length === undefined || p.length < 2) continue;
+      var x = toFinite(p[0]);
+      var y = toFinite(p[1]);
+      if (!isFinite(x) || !isFinite(y)) continue;
+      pts.push([clamp(Math.round(x), 0, MAX_COORD), clamp(Math.round(y), 0, MAX_COORD)]);
+    }
+    if (!pts.length) return '';
+    return encodeCompactCoords(pts);
+  }
+
+  function decodeLegacyPoints(str) {
+    var bytes = base64UrlToBytes(str);
+    var len = str.length;
+    if (len === 0) return [];
     var vals = [];
     var acc2 = 0;
     var bits2 = 0;
@@ -317,8 +517,6 @@
       }
     }
     if (acc2 !== 0) throw new Error('decodePoints: non-zero trailing bits');
-
-    // 3) 规范化长度校验（拒绝多余填充字符/字节）
     var n = vals.length;
     var needBytes = n === 0 ? 0 : Math.ceil(n * 20 / 8);
     var needChars = needBytes === 0 ? 0 : Math.ceil(needBytes * 8 / 6);
@@ -326,13 +524,77 @@
       throw new Error('decodePoints: non-canonical encoding');
     }
     if (n === 0) return [];
-
     var pts = new Array(n);
     for (var k = 0; k < n; k++) {
       var v = vals[k];
       pts[k] = [v & 1023, (v >> 10) & 1023];
     }
     return pts;
+  }
+
+  function decodeCompactPoints(payload) {
+    var bytes = base64UrlToBytes(payload);
+    if (!bytes.length) throw new Error('decodePoints: empty compressed data');
+    var br = new BitReader(bytes);
+    var mode = br.read(2);
+    if (mode === 3) throw new Error('decodePoints: unsupported compact mode');
+    var n = br.read(7) + 1;
+    var pts = new Array(n);
+    var i;
+    if (mode === 0) {
+      var minx = br.read(10);
+      var miny = br.read(10);
+      var wx = br.read(4);
+      var wy = br.read(4);
+      if (wx > 10 || wy > 10) throw new Error('decodePoints: invalid bbox width');
+      for (i = 0; i < n; i++) {
+        var x = minx + br.read(wx);
+        var y = miny + br.read(wy);
+        if (x > MAX_COORD || y > MAX_COORD) throw new Error('decodePoints: point out of range');
+        pts[i] = [x, y];
+      }
+    } else {
+      var kx = br.read(4);
+      var ky = br.read(4);
+      if (kx > 12 || ky > 12) throw new Error('decodePoints: invalid rice parameter');
+      var px = br.read(10);
+      var py = br.read(10);
+      if (px > MAX_COORD || py > MAX_COORD) throw new Error('decodePoints: point out of range');
+      pts[0] = [px, py];
+      var ppx = px, ppy = py;
+      for (i = 1; i < n; i++) {
+        var predx = px, predy = py;
+        if (mode === 2 && i >= 2) {
+          predx = 2 * px - ppx;
+          predy = 2 * py - ppy;
+        }
+        var ux = br.readRice(kx);
+        var uy = br.readRice(ky);
+        var x2 = predx + zigzagDecode(ux);
+        var y2 = predy + zigzagDecode(uy);
+        if (x2 < 0 || x2 > MAX_COORD || y2 < 0 || y2 > MAX_COORD) {
+          throw new Error('decodePoints: point out of range');
+        }
+        pts[i] = [x2, y2];
+        ppx = px; ppy = py;
+        px = x2; py = y2;
+      }
+    }
+    br.finish();
+    return pts;
+  }
+
+  /**
+   * decodePoints(str) → [[x,y], ...]
+   * 兼容旧版固定 20bit 与新版 '~' 压缩格式；严格校验字符、长度、填充位与数值范围。
+   * 非法输入抛 Error；'' 返回 []。
+   */
+  function decodePoints(str) {
+    if (typeof str !== 'string') throw new Error('decodePoints: input must be a string');
+    if (str.length && str.charAt(0) === COMPRESS_PREFIX) {
+      return decodeCompactPoints(str.slice(1));
+    }
+    return decodeLegacyPoints(str);
   }
 
   /* ------------------------------------------------------------------ *
@@ -496,11 +758,105 @@
   }
 
   /**
+   * budgetStrokes(cleaned) → 简化后的点列数组
+   * 每笔先按 RDP 抽稀到 ≤128 点；若总点数超 1000，则每笔至少保留首尾 2 点，
+   * 剩余预算按各笔复杂度（抽稀后点数 - 2）加权公平分配，避免复杂画作整笔丢失。
+   */
+  function budgetStrokes(cleaned) {
+    var full = [];
+    var totalFull = 0;
+    var i;
+    for (i = 0; i < cleaned.length; i++) {
+      var f = simplifyPoints(cleaned[i].points, MAX_STROKE_POINTS);
+      full.push(f);
+      totalFull += f.length;
+    }
+    var caps = [];
+    if (totalFull <= MAX_TOTAL_POINTS) {
+      for (i = 0; i < full.length; i++) caps.push(full[i].length);
+    } else {
+      var n = full.length;
+      var extra = MAX_TOTAL_POINTS - n * MIN_STROKE_POINTS;
+      var weights = [];
+      var totalW = 0;
+      for (i = 0; i < n; i++) {
+        var wt = Math.max(0, full[i].length - MIN_STROKE_POINTS);
+        weights.push(wt);
+        totalW += wt;
+      }
+      var used = 0;
+      for (i = 0; i < n; i++) {
+        var cap = MIN_STROKE_POINTS;
+        if (totalW > 0) cap += Math.floor(extra * weights[i] / totalW);
+        caps.push(cap);
+        used += cap;
+      }
+      var left = MAX_TOTAL_POINTS - used;
+      if (left > 0 && totalW > 0) {
+        var order = [];
+        for (i = 0; i < n; i++) {
+          if (weights[i] > 0 && caps[i] < full[i].length) {
+            order.push({ i: i, rem: (extra * weights[i]) % totalW });
+          }
+        }
+        order.sort(function (a, b) { return b.rem - a.rem || a.i - b.i; });
+        var p = 0;
+        while (left > 0 && order.length) {
+          var item = order[p % order.length];
+          p++;
+          if (caps[item.i] < full[item.i].length) {
+            caps[item.i]++;
+            left--;
+          }
+          if (p >= order.length * 2 && left > 0) {
+            // 所有可扩展笔画都已到上限时退出
+            var canGrow = false;
+            for (var q = 0; q < order.length; q++) {
+              if (caps[order[q].i] < full[order[q].i].length) { canGrow = true; break; }
+            }
+            if (!canGrow) break;
+          }
+        }
+      }
+    }
+    var chosen = [];
+    for (i = 0; i < full.length; i++) {
+      chosen.push(simplifyPoints(cleaned[i].points, Math.min(MAX_STROKE_POINTS, caps[i])));
+    }
+    // RDP 可能少用预算：把剩余点数继续回补给仍有简化空间的笔画
+    for (var pass = 0; pass < 6; pass++) {
+      var usedNow = 0;
+      var grow = [];
+      for (i = 0; i < chosen.length; i++) {
+        usedNow += chosen[i].length;
+        if (chosen[i].length < full[i].length) grow.push(i);
+      }
+      var remain = MAX_TOTAL_POINTS - usedNow;
+      if (remain <= 0 || !grow.length) break;
+      var each = Math.max(1, Math.floor(remain / grow.length));
+      var progressed = false;
+      for (var g = 0; g < grow.length && remain > 0; g++) {
+        var idx = grow[g];
+        var oldLen = chosen[idx].length;
+        var want = Math.min(full[idx].length, oldLen + Math.min(each, remain));
+        var next = simplifyPoints(cleaned[idx].points, want);
+        if (next.length > oldLen) {
+          chosen[idx] = next;
+          remain -= next.length - oldLen;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+    return chosen;
+  }
+
+  /**
    * exportDrawing(strokes) / drawingToDrawing(strokes) → drawing | null
    * 编辑器笔画（或已有 drawing）→ 合法压缩 drawing：
    * - 丢弃非法笔画与不足 2 点的笔画；每笔简化到 ≤128 点；
-   * - 笔画数超 80：只保留最新的 80 笔；
-   * - 总点数超 1000：优先保留新笔画（每笔最多 128 点），旧笔画按剩余预算压缩，预算不足则丢弃。
+   * - 笔画数超 160：只保留最新的 160 笔；
+   * - 总点数超 1000：保留每一笔（至少 2 点），剩余预算按笔画复杂度公平分配并抽稀。
    */
   function exportDrawing(strokes) {
     var input = strokes;
@@ -521,21 +877,16 @@
     if (!cleaned.length) return null;
     if (cleaned.length > MAX_STROKES) cleaned = cleaned.slice(cleaned.length - MAX_STROKES);
 
-    // 从最新笔画向最旧分配 1000 点预算
-    var budget = MAX_TOTAL_POINTS;
-    var rev = [];
-    for (var k = cleaned.length - 1; k >= 0; k--) {
-      if (budget < MIN_STROKE_POINTS) break;
-      var allow = Math.min(MAX_STROKE_POINTS, budget);
-      var simp = simplifyPoints(cleaned[k].points, allow);
-      if (simp.length < MIN_STROKE_POINTS) continue;
-      budget -= simp.length;
-      rev.push({ c: cleaned[k].c, w: cleaned[k].w, p: encodePoints(simp) });
+    var simpList = budgetStrokes(cleaned);
+    var out = [];
+    for (var k = 0; k < cleaned.length; k++) {
+      var simp = simpList[k];
+      if (!simp || simp.length < MIN_STROKE_POINTS) continue;
+      out.push({ c: cleaned[k].c, w: cleaned[k].w, p: encodePoints(simp) });
     }
-    if (!rev.length) return null;
-    rev.reverse();
+    if (!out.length) return null;
 
-    var drawing = { v: 1, strokes: rev };
+    var drawing = { v: 1, strokes: out };
     var res = validateDrawing(drawing);
     return res.ok ? res.drawing : null;
   }

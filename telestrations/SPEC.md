@@ -464,16 +464,16 @@ window.CQ_WORDS = {
   ```js
   drawing = { v: 1, strokes: [ { c: 0..12, w: 0..3, p: '<base64url>' } ] }
   ```
-  - `p` 为点列压缩串：每点 `x`（10 bit）+ `y`（10 bit）共 20 bit，按小端位流打包为字节后 base64url（无 `=` 填充）编码；解码函数 `decodePoints(p)` 严格校验长度与取值范围；不允许额外字段。
+  - `p` 为点列无损压缩串：旧版为固定 20 bit/点（`x` 10 bit + `y` 10 bit，小端位流打包后 base64url，无 `=` 填充）；新版以 `~` 开头，后接压缩位流的 base64url（9 bit 头：2 bit 模式 + 7 bit 点数-1；模式 0 bbox 局部坐标、模式 1 一阶差值 Rice、模式 2 二阶预测差值 Rice），每笔自动选择旧版/压缩中最短者；两种格式坐标往返完全一致，解码函数 `decodePoints(p)` 严格校验字符、长度、填充位与取值范围；不允许额外字段。
   - 不存时间戳 `t`、不存 `chunks/seq/id`、不存指针轨迹/时间过程数据。
 - 限制：
   - 单笔画点数 `2 .. 128`（去重后不足 2 点视为无效）；
-  - 单页笔画数 `≤ 80`；
+  - 单页笔画数 `≤ 160`；
   - 单页总点数 `≤ 1000`（含橡皮笔画）；
   - 全状态画作总数 `≤ N × ceil((N-1)/2) ≤ 50`，总点数上限 ≤ 50000（10 人局），正常远低于此值。
 - 客户端在提交前处理草稿：
   - 指针采样最小间距：彩笔 2.5 逻辑像素、橡皮 5 逻辑像素（相邻采样不足阈值忽略）；
-  - 提交前逐笔抽稀/RDP 简化到 ≤ 128 点并保证总点数 ≤ 1000（超限时优先保留新笔画并压缩旧笔）；引擎仍按上述上限做最终校验，非法画作拒绝（不推进，`reason: 'drawing-invalid'`）。
+  - 提交前逐笔抽稀/RDP 简化到 ≤ 128 点并保证总点数 ≤ 1000（超限时每笔至少保留首尾 2 点，剩余预算按各笔复杂度加权公平分配并压缩，避免整笔丢弃）；引擎仍按上述上限做最终校验，非法画作拒绝（不推进，`reason: 'drawing-invalid'`）。
 - 引擎提供纯函数 `encodePoints([[x,y]...]) → base64url`、`decodePoints(str) → [[x,y]...]`、`validateDrawing(drawing) → { ok, error?, drawing? }`，便于 `canvas.js` 与 `test-core.js` 共用。
 
 ### 3.6 引擎 API（约定）
@@ -577,7 +577,7 @@ submitting ──提交被拒且远端仍在同一 stageSeq──▶ drafting（
 
 ### 4.4 状态体积与性能
 
-- 编码后每点约 3.34 个字符（20 bit → base64url）；典型一页 100~300 点 ≈ 0.35~1 KB；上限 1000 点 ≈ 3.4 KB。
+- 旧版编码后每点约 3.34 个字符（20 bit → base64url）；新版无损压缩（bbox/差值 Rice，短笔画保留旧版）对平滑笔画通常可省 20%~45%，1000 点上限约 2~3.4 KB（取决于笔画复杂度）；典型一页 100~300 点 ≈ 0.25~1 KB。
 - 10 人局画作最多 50 页，典型全状态约 10~50 KB，理论上限约 170 KB（低于 Supabase 行限制）；3~4 人局远小于此。
 - 每次提交/确认/阶段推进只推一次状态；词卡换组、揭晓翻页/换本/直接结算、草稿绘制与查看全场结果均为零网络请求。缩略图/画作使用缓存解码结果，避免重复解码；`decodePoints` 结果按 stroke 引用缓存。
 
@@ -734,7 +734,7 @@ node telestrations/test-e2e.js
 2. 等候态与设置：`createWaitingState` 默认 `{ wordMode:'cards', timed:true }`；`normalizePending` 合法/非法归一；`startAllowed` 3~10 人；`createGame` 拒绝 2 人/11 人/非法 wordMode/非法 timed/重复座位；`order` 升序、`gameNo` 递增、直接进入 `PROMPT`（无 THEME/THEME_RESULT 阶段）、`stageSeq` 初始化；`timed=true` 时 `deadline = now+90000`、`hostNow = now`，`timed=false` 时 `deadline === null`。
 3. 预发词卡 / 本机换一组：cards 模式开局每人预发 9 张（3 组 × 3 张，组内不重复、27 个唯一 id、区间来自总词池）；不保存 `deck`/`deckCursor`/`wordRerolls`/`revealSeen`/`result`；`ACT_TYPES` 仅 `['submit']`；`rerollWords`/`seen` 动作均被拒 `INVALID_ACT` 且状态不变；提交/阶段推进后 `wordOffers` 不变；词池不足 3 或词池 3 词循环续发时每组仍组内不重复；free 模式 `wordOffers = {}`；选卡/自定义文本均可提交；`stageSeq` 不匹配被拒。
 4. 文本校验：去换行/trim/折叠空白；空、纯空白、41 字、非字符串被拒；40 字通过。
-5. 画作编码与校验：`encodePoints`/`decodePoints` 往返一致（含边界 0/1024、1 点、奇数/偶数点、128 点）；非法 base64url/截断/越界坐标/颜色索引/粗细索引/空笔画/单点笔画/>128 点/ >80 笔/ >1000 点被拒；橡皮使用橡皮宽度档位与颜色 12。
+5. 画作编码与校验：`encodePoints`/`decodePoints` 往返一致（含边界 0/1024、1 点、奇数/偶数点、128 点、随机/平滑/闭环点无损往返、`game.js` 与 `canvas.js` 编码一致）；兼容旧版固定 20 bit 编码（如 `CihAAQU`），新版 `~` 压缩编码拦截空载荷/截断/保留模式/非法 base64url；非法 base64url/越界坐标/颜色索引/粗细索引/空笔画/单点笔画/>128 点/ >160 笔/ >1000 点被拒；橡皮使用橡皮宽度档位与颜色 12。
 6. 传本映射：`pageFor(seat, step)` 与 `authorOf(album, page)` 互逆且覆盖全部 N×N 页；每本每页唯一作者；第 0 页为 prompt、奇数页 draw、偶数页 guess；`prevPage` 正确指向上一页（含 k=1 指向 prompt）。
 7. PROMPT/TASK 流程（注入 now）：提交写入正确页位；非当前步/错误 kind/非本人被拒；**重复提交 / 同 stageSeq 二次提交被拒且原页不变（不可修改）**；全部在座提交立即推进并 `stageSeq+1`；错位提前推进被拒；无限模式 `deadline === null`；限时模式 `deadline`、`deadline` 未过 `deadline+GRACE` 不推进、过 `deadline+GRACE` 为所有尚无页座位写缺失页（text/drawing null、missing:true）并推进；猜词步即使 `timed=true` 也无 deadline，只等全员提交；k=N-1 后进入 `REVEAL`（`deadline === null`、无 `revealSeen`/`result`）；`REVEAL` 不在状态中保存页码与个人进度。
 8. 本机翻看与本地结算：`revealOrder` 以自己本子为起点循环；旧导出 `revealProgressOf`/`revealCurrentAlbum`/`seenSeats`/`unseenSeats`/`allSeen` 已移除；`REVEAL` 不写 `revealSeen`/`result`、`stageSeq` 不变；`seen`/`rerollWords` 动作被拒 `INVALID_ACT`；`submit` 在 REVEAL 被拒 `WRONG_PHASE`，旧 `stageSeq` 被拒 `STALE_STAGE`；`hostAdvance`/`hostTick` 在 REVEAL 保持原状态且不改 `stageSeq`/`deadline`；任意时刻 `resultInfo` 可直接由 `albums` 计算且不修改状态；旧版共享 `RESULT`（含 `result`）仍可读取/计分；`hostControl` 仅支持 `endGame`（任意对局阶段含 REVEAL → waiting），已移除的 `stampAlbum`/`nextAlbum`/`confirmSeen` 返回 `INVALID_ACT`；不存在 `STAMP` 阶段、`album`、`stampResults`、`not-all-seen`。
