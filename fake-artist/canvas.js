@@ -148,6 +148,12 @@
     var _destroyed = false;
     var _cssW = 0, _cssH = 0;
 
+    function syncTouchAction() {
+      // 仅可起笔或正在落笔时禁止页面滚动；其余状态允许从画布区域上下滑动页面
+      var blockScroll = _drawing || (_canDraw && _draftPoints.length === 0);
+      draft.style.touchAction = blockScroll ? 'none' : 'pan-y';
+    }
+
     function dpr() {
       return Math.min(root.devicePixelRatio || 1, 2);
     }
@@ -282,6 +288,7 @@
         paintBase();
         paintDraft();
       }
+      syncTouchAction();
       notify(true);
     }
 
@@ -318,6 +325,7 @@
     // 首帧
     ensureSize();
     paintBase();
+    syncTouchAction();
 
     return {
       setView: function (view) {
@@ -331,11 +339,13 @@
           finish(null, true);
         }
         repaintAll();
+        syncTouchAction();
         return { hasDraft: _draftPoints.length > 0 };
       },
       setCanDraw: function (v) {
         _canDraw = !!v;
         if (!_canDraw && _drawing) finish(null, true);
+        syncTouchAction();
       },
       setPen: function (pen) {
         pen = pen || {};
@@ -359,6 +369,7 @@
         _pointerId = null;
         _draftPoints = [];
         if (ensureSize()) paintDraft();
+        syncTouchAction();
         notify(true);
       },
       drawBase: function (strokes) {

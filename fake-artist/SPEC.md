@@ -342,7 +342,7 @@ FAGame = {
   - **底图 canvas**：渲染共享状态中的 `strokes`（已提交结果）。所有玩家可见；`strokes` 引用或 `rev` 变化时重绘。重连/刷新/中途观察结果都只依赖这一层。
   - **草稿 canvas**：仅当前玩家本人本地绘制草稿，绝不写入状态、不发网络请求、不渲染到他人页面；清空/提交后清空。
 - 高 DPI：按 `devicePixelRatio`（上限 2）设置 backing store，`ResizeObserver` 触发重算并重绘；所有笔画用统一的平滑路径（相邻点中点二次贝塞尔或 `lineJoin/lineCap='round'` 折线）按最终结果绘制，不做逐笔动画。
-- 指针采样：`pointerdown`（仅当 `canDraw`）捕获指针 → `pointermove` 累积点（距离阈值约 2 逻辑像素）→ `pointerup/pointercancel` 结束草稿；`touch-action: none` 防止画布滚动；支持鼠标、触屏、触控笔。桌面上仅主键绘制。
+- 指针采样：`pointerdown`（仅当 `canDraw`）捕获指针 → `pointermove` 累积点（距离阈值约 2 逻辑像素）→ `pointerup/pointercancel` 结束草稿；触摸滚动按状态动态切换 `touch-action`：仅「轮到我且未落笔 / 正在落笔」时为 `none` 防止画布滚动，非我回合或草稿完成后为 `pan-y`，允许从画布区域上下滑动页面；支持鼠标、触屏、触控笔。桌面上仅主键绘制。
 - 渲染校验：读取 `state.strokes` 时仍按颜色/线宽白名单与坐标范围绘制，防止异常状态破坏画布。
 
 ### 4.2 本地草稿状态机（仅当前玩家）

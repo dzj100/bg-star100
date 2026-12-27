@@ -580,6 +580,8 @@ async function scenarioB(browser) {
     await sleep(350);
     assert((await first.page.evaluate(() => !document.getElementById('submitStrokeBtn').disabled)) === true, '画后提交应可用');
     assert((await first.page.evaluate(() => !document.getElementById('clearDraftBtn').disabled)) === true, '画后清空应可用');
+    assert((await first.page.evaluate(() => getComputedStyle(document.getElementById('draftCanvas')).touchAction)) === 'pan-y', '画完后画布应允许页面滑动');
+    assert((await observer.page.evaluate(() => getComputedStyle(document.getElementById('draftCanvas')).touchAction)) === 'pan-y', '非当前玩家画布应允许页面滑动');
     const otherBefore = await stateOf(second);
     assert(otherBefore.strokes.length === 0, '草稿不应同步给其他玩家: ' + JSON.stringify(otherBefore.strokes));
     await first.page.screenshot({ path: path.join(SHOTS, 'e2e-g1-draft-first.png'), fullPage: true });
@@ -593,6 +595,7 @@ async function scenarioB(browser) {
     assert((await first.page.evaluate(() => FAN.getSeat())) === first.seat, '刷新后座位未恢复');
     assert((await first.page.evaluate(() => document.getElementById('submitStrokeBtn').disabled)) === true, '刷新后草稿应丢失（提交应禁用）');
     assert((await first.page.evaluate(() => document.getElementById('clearDraftBtn').disabled)) === true, '刷新后草稿应丢失（清空应禁用）');
+    assert((await first.page.evaluate(() => getComputedStyle(document.getElementById('draftCanvas')).touchAction)) === 'none', '轮到我且无草稿时画布应禁止滚动以起笔');
     assert((await second.page.evaluate(() => FAR.getState().strokes.length)) === 0, '刷新后仍不应有已提交笔画');
     // 刷新后记录稳定节点（用于后续局部刷新校验）
     await A.page.evaluate(() => {

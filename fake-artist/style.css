@@ -966,7 +966,7 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, .sheet
   height: 100%;
   display: block;
 }
-.canvas-draft { touch-action: none; }
+.canvas-draft { touch-action: pan-y; }
 .canvas-wrap.can-draw .canvas-draft { cursor: crosshair; }
 .canvas-empty {
   position: absolute;
