@@ -302,6 +302,14 @@ async function scenarioB(browser) {
   await Promise.all([waitPhase(host, 'search'), waitPhase(b, 'search'), waitPhase(d, 'search')]);
   await waitWritesQuiet([host, b, d], 700);
 
+  // 顶部【读本】可回看角色本，再返回当前搜证阶段
+  await b.page.click('.steps-strip [data-act="back-to-read"]');
+  await b.page.waitForSelector('.role-card.mine', { timeout: 10000 });
+  await waitText(b, '.action-bar [data-act="resume-phase"]', '返回当前阶段 · 搜证 1');
+  assert((await b.page.$$('.search-card')).length === 0, '回看读本时不应继续显示搜证卡片');
+  await b.page.click('.action-bar [data-act="resume-phase"]');
+  await b.page.waitForSelector('.search-card', { timeout: 10000 });
+
   // 第一轮搜证：每人 1 张卡，本地翻牌，不产生写请求
   const beforeWrites = [host, b, d].map(c => c.writes.length);
   const idsHost = await flipAll(host);

@@ -26,6 +26,7 @@
   var waitFooterSig = '';
   var waitPickDirty = '';
   var backToRoomBusy = false;
+  var reviewingRead = false;
 
   function G() { return window.MMG; }
   function N() { return window.MMN; }
@@ -202,6 +203,7 @@
     state = null;
     waitingView = null;
     votePick = '';
+    reviewingRead = false;
     lastStepKey = '';
     lastStepType = '';
     clearFlips();
@@ -417,6 +419,7 @@
     waitingView = view;
     state = null;
     votePick = '';
+    reviewingRead = false;
     lastStepKey = '';
     lastStepType = '';
     if (!app) return;
@@ -478,15 +481,29 @@
     return G().getScript(state.scriptId);
   }
 
-  function topBar(script, info, claiming) {
+  function topBar(script, info, claiming, reviewing) {
     var flow = G().flowOf(script);
     var idx = Math.max(0, Math.min(flow.length - 1, Number(state.step) || 0));
     var chips = flow.map(function (f, i) {
-      var cls = i < idx ? 'done' : (i === idx ? 'cur' : '');
+      var cls = '';
+      if (reviewing) cls = i === 0 ? 'cur' : (i === idx ? 'resume' : (i < idx ? 'done' : ''));
+      else cls = i < idx ? 'done' : (i === idx ? 'cur' : '');
       var label = claiming && i === 0 ? '认领角色' : f.label;
-      return '<span class="step-chip ' + cls + '">' + esc(label) + (f.round ? ' ' + f.round : '') + '</span>';
+      var text = esc(label) + (f.round ? ' ' + f.round : '');
+      if (reviewing && i === 0) {
+        return '<button type="button" class="step-chip chip-btn ' + cls + '" data-act="back-to-read" aria-label="回看读本">' + text + '</button>';
+      }
+      if (reviewing && i === idx) {
+        return '<button type="button" class="step-chip chip-btn ' + cls + '" data-act="resume-phase" aria-label="返回当前阶段">' + text + '</button>';
+      }
+      if (!reviewing && !claiming && i === 0 && idx > 0) {
+        return '<button type="button" class="step-chip chip-btn ' + cls + '" data-act="back-to-read" aria-label="回看读本">' + text + '</button>';
+      }
+      return '<span class="step-chip ' + cls + '">' + text + '</span>';
     }).join('');
-    var sub = claiming ? '角色认领' : (info.label + ' · ' + (idx + 1) + '/' + flow.length);
+    var phaseLabel = info.label + (info.round ? ' ' + info.round : '');
+    var sub = claiming ? '角色认领'
+      : (reviewing ? '读本回看 · 返回' + phaseLabel : (info.label + ' · ' + (idx + 1) + '/' + flow.length));
     return '<header class="g-top">' +
       '<div class="g-top-row">' +
         '<button class="icon-btn" data-act="open-menu" aria-label="菜单">' + svgIco('i-menu') + '</button>' +
@@ -610,6 +627,16 @@
         ? '<button class="btn ' + (all ? 'primary' : 'ghost') + ' big full" data-act="advance">' +
             esc(all ? nextText : '不等了，' + nextText) + '</button>'
         : '<div class="ab-hint">' + (story ? '等所有人读完、房主进入分享后开始交流' : '等所有人读完、房主进入搜证后开始翻线索') + '</div>') +
+    '</div>';
+    return body + actions;
+  }
+
+  function renderReadingReview(script, info, mySeat) {
+    var body = storyCard(script) + myRoleCard(script, mySeat) + otherRolesCard(script, mySeat, false);
+    var phaseLabel = info.label + (info.round ? ' ' + info.round : '');
+    var actions = '<div class="action-bar">' +
+      '<button class="btn primary big full" data-act="resume-phase">返回当前阶段 · ' + esc(phaseLabel) + '</button>' +
+      '<div class="ab-hint">正在回看读本，不影响当前进度</div>' +
     '</div>';
     return body + actions;
   }
@@ -928,12 +955,16 @@
     if (stepChanged) {
       lastStepKey = stepKey;
       votePick = '';
+      reviewingRead = false;
     }
     lastStepType = info.type;
 
     var claiming = G().isClaiming(state);
+    var reviewing = reviewingRead && !claiming && info.type !== 'reading';
+    if (!reviewing) reviewingRead = false;
     var body = '';
     if (claiming) body = renderClaiming(script, info, mySeat, isHost);
+    else if (reviewing) body = renderReadingReview(script, info, mySeat);
     else if (info.type === 'reading') body = renderReading(script, info, mySeat, isHost);
     else if (info.type === 'search') body = renderSearch(script, info, mySeat, isHost);
     else if (info.type === 'discuss') body = renderDiscuss(script, info, mySeat, isHost);
@@ -941,7 +972,7 @@
     else body = renderReveal(script, info, mySeat, isHost);
 
     var y = window.scrollY;
-    app.innerHTML = '<div class="game phase-' + (claiming ? 'claiming' : info.type) + '">' + topBar(script, info, claiming) + body + '</div>';
+    app.innerHTML = '<div class="game phase-' + (claiming ? 'claiming' : info.type) + '">' + topBar(script, info, claiming, reviewing) + body + '</div>';
     if (resetScroll || stepChanged) window.scrollTo(0, 0);
     else window.scrollTo(0, y);
   }
@@ -1355,6 +1386,7 @@
     var next = G().createGameState(v.selected, names, seed, Date.now());
     state = next;
     screen = 'game';
+    reviewingRead = false;
     lastStepKey = '';
     renderGame(true);
     try {
@@ -1468,6 +1500,22 @@
     N().pushState(next).catch(function () { toast('开始读本失败，请检查网络'); });
   }
 
+  function onBackToRead() {
+    if (!state || !state.phase) return;
+    var script = getScriptOrNull();
+    if (!script || G().isClaiming(state)) return;
+    var info = G().stepInfo(state, script);
+    if (info.type === 'reading' || reviewingRead) return;
+    reviewingRead = true;
+    renderGame(true);
+  }
+
+  function onResumePhase() {
+    if (!reviewingRead) return;
+    reviewingRead = false;
+    renderGame(true);
+  }
+
   function doLeave() {
     closeSheet();
     closeModal();
@@ -1498,6 +1546,7 @@
     clearRoomQuery();
     clearFlips();
     backToRoomBusy = false;
+    reviewingRead = false;
     state = null;
     waitingView = null;
     waitingRenderedKey = '';
@@ -1594,6 +1643,8 @@
     if (act === 'vote-select') { onVoteSelect(el.getAttribute('data-id')); return; }
     if (act === 'vote-confirm') { onVoteConfirm(); return; }
     if (act === 'advance') { onAdvance(); return; }
+    if (act === 'back-to-read') { onBackToRead(); return; }
+    if (act === 'resume-phase') { onResumePhase(); return; }
     if (act === 'back-to-room') { onBackToRoom(); return; }
     if (act === 'open-menu') { openMenu(); return; }
     if (act === 'open-clues') { openCluesSheet(); return; }

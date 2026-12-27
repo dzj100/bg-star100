@@ -867,6 +867,14 @@ body.lobby-mode .hint .ico { width: 17px; height: 17px; flex: none; vertical-ali
 }
 .step-chip.done { color: var(--green); background: var(--green-soft); }
 .step-chip.cur { color: #22190b; background: var(--gold); font-weight: 700; }
+.step-chip.chip-btn {
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  border-color: rgba(231, 180, 95, .35);
+}
+.step-chip.chip-btn:active { transform: translateY(1px); }
+.step-chip.resume { color: var(--gold); background: var(--gold-soft); border-color: rgba(231, 180, 95, .55); }
 
 /* ============ 认领角色 ============ */
 .claiming-card .search-note { margin-bottom: 12px; }
