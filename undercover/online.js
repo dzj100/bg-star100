@@ -48,6 +48,8 @@
   let gameBodyMode = '';
   let gameBodyEls = {};
   let lastResultHtml = '';
+  let seatHistoryOpen = false;
+  let seatHistoryScope = '';
 
   const sync = OnlineSDK.createSyncController({
     roomClient: ONLINE_NET.room,
@@ -524,6 +526,8 @@
     gameBodyMode = '';
     gameBodyEls = {};
     lastResultHtml = '';
+    seatHistoryOpen = false;
+    seatHistoryScope = '';
     var body = $('#gameBody');
     if (body) body.innerHTML = '';
     var status = $('#gameStatus');
@@ -1302,6 +1306,29 @@
     if (input) input.value = draftClue;
   }
 
+  function seatHistoryKey() {
+    if (!game) return '';
+    return [roomEpoch, game.round, game.roundStartedAt || 0].join('|');
+  }
+
+  function syncSeatHistoryScope() {
+    var key = seatHistoryKey();
+    if (key !== seatHistoryScope) {
+      seatHistoryScope = key;
+      seatHistoryOpen = false;
+    }
+  }
+
+  function bindSeatHistory(el) {
+    var d = el && el.querySelector ? el.querySelector('.seat-history') : null;
+    if (!d) return;
+    d.addEventListener('toggle', function () {
+      var key = seatHistoryKey();
+      if (key !== seatHistoryScope) seatHistoryScope = key;
+      seatHistoryOpen = !!d.open;
+    });
+  }
+
   function roundSeatOrder() {
     var all = [];
     (game.players || []).forEach(function (p) {
@@ -1442,7 +1469,8 @@
 
     var history = '';
     if (game.clues && game.clues.length) {
-      history = '<details class="seat-history">' +
+      syncSeatHistoryScope();
+      history = '<details class="seat-history"' + (seatHistoryOpen ? ' open' : '') + '>' +
         '<summary>查看全部发言记录（' + game.clues.length + ' 条）</summary>' +
         '<div class="timeline">' + cluesTimelineHTML(game.clues) + '</div>' +
       '</details>';
@@ -1532,7 +1560,7 @@
 
     var regions = [];
     var seats = roundSeatsHTML();
-    if (seats) regions.push({ key: 'seats', html: seats });
+    if (seats) regions.push({ key: 'seats', html: seats, onMount: bindSeatHistory });
     if (phase === 'deal') {
       regions.push({ key: 'deal', html: dealHTML() });
     } else if (phase === 'describe' || phase === 'pkDescribe') {
