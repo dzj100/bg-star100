@@ -1,5 +1,5 @@
 /* game.js — 传情画意OL 纯规则引擎（无 DOM / 网络 / 存储）
- * 阶段：PROMPT → TASK×N-1 → 各自逐本 REVEAL → RESULT
+ * 阶段：PROMPT → TASK×N-1 → 各自本地逐本 REVEAL（共享阶段停留在 REVEAL，结果本地计算）
  * 所有随机通过注入 rng；时间通过注入 now；严格归一化自动计分。
  */
 (function (root) {
@@ -12,7 +12,7 @@
   var WORD_MODES = ['cards', 'free'];
   var PHASES = ['waiting', 'PROMPT', 'TASK', 'REVEAL', 'RESULT'];
   var GAME_PHASES = ['PROMPT', 'TASK', 'REVEAL', 'RESULT'];
-  var ACT_TYPES = ['rerollWords', 'submit', 'seen'];
+  var ACT_TYPES = ['submit'];
   var TIMERS = { answer: 90000, grace: 4000, autoSubmitLead: 1300 };
   var GRACE_MS = TIMERS.grace;
   var AUTO_SUBMIT_LEAD_MS = TIMERS.autoSubmitLead;
@@ -31,8 +31,7 @@
   var ERASER_WIDTHS = [16, 28, 48, 80];
   var HOST_FIELDS = [
     'phase', 'stageSeq', 'order', 'names', 'departed', 'wordMode', 'timed',
-    'deck', 'deckCursor', 'wordOffers', 'wordRerolls', 'deadline', 'hostNow',
-    'step', 'albums', 'revealSeen', 'result'
+    'wordOffers', 'deadline', 'hostNow', 'step', 'albums'
   ];
   var PHASE_LABELS = {
     waiting: '等候室',
@@ -57,13 +56,11 @@
     NOT_ACTIVE: '你已不在本局中',
     NOT_HOST: '只有房主可以这样做',
     WRONG_PHASE: '现在不能这样做',
-    'already-seen': '你已经确认看完了',
-    PENDING: '上一本还在确认，稍等一下',
+    PENDING: '上一份还在确认，稍等一下',
     'already-submitted': '这一步已经提交过了，不能修改',
     'text-invalid': '请输入 1~40 个字',
     'drawing-invalid': '这幅画无效，请重画后再提交',
     'invalid-kind': '提交内容与当前任务不符',
-    'no-cards': '本局是自由出题，没有词卡',
     'no-rerolls': '换一组次数用完了',
     'STALE_STAGE': '这一步已经翻页了，请按最新进度继续',
     GAME_OVER: '本局已经结束',
@@ -359,24 +356,30 @@
     return [];
   }
 
-  function _dealOffers(S, seat, bank, rng) {
-    if (S.wordMode !== 'cards') return false;
-    if (!Array.isArray(S.deck)) S.deck = [];
-    if (S.deck.length - S.deckCursor < LIMITS.wordOffers) {
-      var pool = bankWords(bank);
-      S.deck = shuffle(pool.length ? pool : S.deck.slice(), rng);
-      S.deckCursor = 0;
+  function _dealWordOffers(order, bank, rng) {
+    var words = bankWords(bank);
+    if (words.length < LIMITS.wordOffers) return null;
+    var groups = LIMITS.wordRerolls + 1;
+    var wordOffers = {};
+    var pool = [];
+    var cursor = 0;
+    var seq = 0;
+    for (var oi = 0; oi < order.length; oi++) wordOffers[codeOf(order[oi])] = [];
+    for (var g = 0; g < groups; g++) {
+      for (var si = 0; si < order.length; si++) {
+        if (pool.length - cursor < LIMITS.wordOffers) {
+          pool = shuffle(words, rng);
+          cursor = 0;
+        }
+        var offers = wordOffers[codeOf(order[si])];
+        for (var c = 0; c < LIMITS.wordOffers; c++) {
+          offers.push({ id: 'w' + seq, text: pool[cursor] });
+          cursor += 1;
+          seq += 1;
+        }
+      }
     }
-    if (S.deck.length < LIMITS.wordOffers) return false;
-    var offers = [];
-    for (var i = 0; i < LIMITS.wordOffers; i++) {
-      var text = S.deck[S.deckCursor];
-      offers.push({ id: 'w' + S.deckCursor, text: text });
-      S.deckCursor += 1;
-    }
-    if (!S.wordOffers) S.wordOffers = {};
-    S.wordOffers[codeOf(seat)] = offers;
-    return true;
+    return wordOffers;
   }
 
   function createGame(opts) {
@@ -392,23 +395,10 @@
     var N = order.length;
     if (N < MIN_PLAYERS || N > MAX_PLAYERS) return null;
 
-    var deck = [], deckCursor = 0;
-    var wordOffers = {}, wordRerolls = {};
+    var wordOffers = {};
     if (wordMode === 'cards') {
-      var words = bankWords(opts.bank);
-      if (words.length < LIMITS.wordOffers) return null;
-      deck = shuffle(words, rng);
-      deckCursor = 0;
-      for (var oi = 0; oi < N; oi++) {
-        var seat = order[oi];
-        var offers = [];
-        for (var c = 0; c < LIMITS.wordOffers; c++) {
-          offers.push({ id: 'w' + deckCursor, text: deck[deckCursor] });
-          deckCursor += 1;
-        }
-        wordOffers[codeOf(seat)] = offers;
-        wordRerolls[codeOf(seat)] = LIMITS.wordRerolls;
-      }
+      wordOffers = _dealWordOffers(order, opts.bank, rng);
+      if (!wordOffers) return null;
     }
 
     var now = Number(opts.now);
@@ -433,16 +423,11 @@
       departed: [],
       wordMode: wordMode,
       timed: timed,
-      deck: deck,
-      deckCursor: deckCursor,
       wordOffers: wordOffers,
-      wordRerolls: wordRerolls,
       deadline: timed ? now + TIMERS.answer : null,
       hostNow: now,
       step: 0,
       albums: albums,
-      revealSeen: {},
-      result: null,
       acts: {},
       closed: null
     };
@@ -532,74 +517,6 @@
     var out = [];
     for (var t = 0; t < N; t++) out.push((idx + t) % N);
     return out;
-  }
-  function revealProgressOf(S, seat) {
-    var N = pageCount(S);
-    var raw = S && S.revealSeen ? S.revealSeen[codeOf(seat)] : null;
-    var count = 0;
-    var skip = false;
-    if (raw && typeof raw === 'object') {
-      count = Number(raw.count) || 0;
-      skip = raw.skip === true;
-    } else if (typeof raw === 'number' && isFinite(raw)) {
-      count = Math.floor(raw);
-    }
-    if (count < 0) count = 0;
-    if (count > N) count = N;
-    return { count: count, skip: skip, done: N > 0 && count >= N };
-  }
-  function revealCurrentAlbum(S, seat) {
-    var ord = revealOrder(S, seat);
-    if (!ord.length) return null;
-    var p = revealProgressOf(S, seat);
-    if (p.count >= ord.length) return null;
-    return ord[p.count];
-  }
-  function seenSeats(S) {
-    return activeSeats(S).filter(function (seat) { return revealProgressOf(S, seat).done; });
-  }
-  function unseenSeats(S) {
-    return activeSeats(S).filter(function (seat) { return !revealProgressOf(S, seat).done; });
-  }
-  function allSeen(S) {
-    if (!S) return false;
-    var active = activeSeats(S);
-    return active.length > 0 && unseenSeats(S).length === 0;
-  }
-  function _normalizeSeenPayload(S, seat, payload) {
-    payload = (payload && typeof payload === 'object') ? payload : {};
-    var prog = revealProgressOf(S, seat);
-    if (payload.skipAll === true) {
-      if (prog.done && prog.skip) return { ok: false, error: 'already-seen' };
-      return { ok: true, payload: { skipAll: true } };
-    }
-    if (prog.done) return { ok: false, error: 'already-seen' };
-    var cur = revealCurrentAlbum(S, seat);
-    if (cur === null) return { ok: false, error: 'already-seen' };
-    if (payload.album !== undefined && payload.album !== null) {
-      var a = Number(payload.album);
-      if (!Number.isInteger(a) || a < 0 || a >= pageCount(S)) return { ok: false, error: 'INVALID_ACT' };
-      if (a !== cur) return { ok: false, error: 'already-seen' };
-    }
-    return { ok: true, payload: { album: cur } };
-  }
-  function _applySeenProgress(S, seat, payload) {
-    var key = codeOf(seat);
-    if (!S.revealSeen) S.revealSeen = {};
-    var prog = revealProgressOf(S, seat);
-    if (payload && payload.skipAll === true) {
-      S.revealSeen[key] = { count: pageCount(S), skip: true };
-    } else {
-      S.revealSeen[key] = { count: Math.min(pageCount(S), prog.count + 1), skip: false };
-    }
-  }
-  function _enterResult(S, now) {
-    S.phase = 'RESULT';
-    S.deadline = null;
-    S.hostNow = now;
-    S.result = resultInfo(S);
-    S.stageSeq = (Number(S.stageSeq) || 0) + 1;
-    return S;
   }
   function pageCount(S) {
     return (S && Array.isArray(S.order)) ? S.order.length : 0;
@@ -873,7 +790,6 @@
     var N = S.order.length;
     if (S.step >= N - 1) {
       S.phase = 'REVEAL';
-      S.revealSeen = {};
       S.deadline = null;
       S.hostNow = now;
       S.stageSeq = (Number(S.stageSeq) || 0) + 1;
@@ -884,7 +800,6 @@
     S.phase = 'TASK';
     S.deadline = deadlineFor(S, now);
     S.hostNow = now;
-    S.revealSeen = {};
     S.stageSeq = (Number(S.stageSeq) || 0) + 1;
   }
 
@@ -907,19 +822,6 @@
     if (!isActive(S, seat)) return _reject(S, act, 'NOT_ACTIVE');
     if (act.stageSeq !== S.stageSeq) return _reject(S, act, 'STALE_STAGE');
 
-    if (type === 'rerollWords') {
-      if (S.phase !== 'PROMPT') return _reject(S, act, 'WRONG_PHASE');
-      if (S.wordMode !== 'cards') return _reject(S, act, 'no-cards');
-      var page0 = S.albums && S.albums[orderIndex(S, seat)] && S.albums[orderIndex(S, seat)].pages[0];
-      if (page0) return _reject(S, act, 'already-submitted');
-      var left = Number(S.wordRerolls && S.wordRerolls[codeOf(seat)]) || 0;
-      if (left <= 0) return _reject(S, act, 'no-rerolls');
-      if (!_dealOffers(S, seat, ctx.bank, ctx.rng)) return _reject(S, act, 'no-cards');
-      S.wordRerolls[codeOf(seat)] = left - 1;
-      _removeAct(S, act);
-      return { state: S, accepted: true };
-    }
-
     if (type === 'submit') {
       if (S.phase !== 'PROMPT' && S.phase !== 'TASK') return _reject(S, act, 'WRONG_PHASE');
       var pf = pageFor(S, seat, S.step);
@@ -937,16 +839,6 @@
         if (!vt.ok) return _reject(S, act, 'text-invalid');
         album.pages[pf.pageIndex] = { author: seat, missing: false, text: vt.text };
       }
-      _removeAct(S, act);
-      hostAdvance(S, ctx);
-      return { state: S, accepted: true };
-    }
-
-    if (type === 'seen') {
-      if (S.phase !== 'REVEAL') return _reject(S, act, 'WRONG_PHASE');
-      var vp = _normalizeSeenPayload(S, seat, act.payload);
-      if (!vp.ok) return _reject(S, act, vp.error);
-      _applySeenProgress(S, seat, vp.payload);
       _removeAct(S, act);
       hostAdvance(S, ctx);
       return { state: S, accepted: true };
@@ -976,10 +868,7 @@
     if (!S.acts) S.acts = {};
     var key = codeOf(seat);
     var existing = S.acts[key];
-    if (existing) {
-      var canReplace = existing.type === 'rerollWords' && type === 'rerollWords';
-      if (!canReplace) return { ok: false, error: 'PENDING' };
-    }
+    if (existing) return { ok: false, error: 'PENDING' };
     if (!S.phase || S.phase === 'waiting' || S.phase === 'RESULT') {
       return { ok: false, error: 'GAME_OVER' };
     }
@@ -988,13 +877,7 @@
 
     payload = (payload && typeof payload === 'object') ? payload : {};
     var normPayload = {};
-    if (type === 'rerollWords') {
-      if (S.phase !== 'PROMPT') return { ok: false, error: 'WRONG_PHASE' };
-      if (S.wordMode !== 'cards') return { ok: false, error: 'no-cards' };
-      var page0 = S.albums && S.albums[orderIndex(S, seat)] && S.albums[orderIndex(S, seat)].pages[0];
-      if (page0) return { ok: false, error: 'already-submitted' };
-      if ((Number(S.wordRerolls && S.wordRerolls[key]) || 0) <= 0) return { ok: false, error: 'no-rerolls' };
-    } else if (type === 'submit') {
+    if (type === 'submit') {
       if (S.phase !== 'PROMPT' && S.phase !== 'TASK') return { ok: false, error: 'WRONG_PHASE' };
       var pf = pageFor(S, seat, S.step);
       if (!pf) return { ok: false, error: 'NOT_ACTIVE' };
@@ -1010,11 +893,6 @@
         if (!vt.ok) return { ok: false, error: 'text-invalid' };
         normPayload = { kind: pf.kind, text: vt.text };
       }
-    } else if (type === 'seen') {
-      if (S.phase !== 'REVEAL') return { ok: false, error: 'WRONG_PHASE' };
-      var vp = _normalizeSeenPayload(S, seat, payload);
-      if (!vp.ok) return { ok: false, error: vp.error };
-      normPayload = vp.payload;
     } else {
       return { ok: false, error: 'INVALID_ACT' };
     }
@@ -1028,10 +906,7 @@
     if (!S || !S.phase) return S;
     var now = Number(ctx.now);
     if (!isFinite(now)) now = Date.now();
-    if (S.phase === 'REVEAL') {
-      if (activeSeats(S).length >= 2 && allSeen(S)) _enterResult(S, now);
-      return S;
-    }
+    if (S.phase === 'REVEAL') return S;
     if (S.phase !== 'PROMPT' && S.phase !== 'TASK') return S;
     var active = activeSeats(S);
     if (active.length < 2) return S;
@@ -1060,23 +935,11 @@
         if (hasPage(S, S.order[i], S.step)) pendingCount += 1;
       }
     }
-    var seenSig = '';
-    if (S.order && S.revealSeen) {
-      var parts = [];
-      for (var j = 0; j < S.order.length; j++) {
-        var sk = codeOf(S.order[j]);
-        var prog = revealProgressOf(S, S.order[j]);
-        parts.push(sk + ':' + prog.count + (prog.skip ? 's' : ''));
-      }
-      seenSig = parts.join(',');
-    }
     return [
       S.phase, S.stageSeq, S.step,
       pendingCount,
-      seenSig,
       S.acts ? Object.keys(S.acts).length : 0,
-      S.wordOffers ? JSON.stringify(S.wordOffers) : '',
-      S.wordRerolls ? JSON.stringify(S.wordRerolls) : ''
+      S.wordOffers ? JSON.stringify(S.wordOffers) : ''
     ].join('|');
   }
 
@@ -1141,7 +1004,6 @@
     S.departed.push(seat);
     S.departed.sort(function (a, b) { return a - b; });
     if (S.acts) delete S.acts[codeOf(seat)];
-    if (S.revealSeen) delete S.revealSeen[codeOf(seat)];
 
     var active = activeSeats(S);
     if (active.length < 2) {
@@ -1200,31 +1062,16 @@
     if (!Number.isInteger(seat) || !Array.isArray(S.order) || S.order.indexOf(seat) < 0) return false;
     if (act.stageSeq !== S.stageSeq) return false;
     if (!isActive(S, seat)) return false;
-    var type = act.type;
+    if (act.type !== 'submit') return false;
     var payload = (act.payload && typeof act.payload === 'object') ? act.payload : {};
-    if (type === 'rerollWords') {
-      if (S.phase !== 'PROMPT' || S.wordMode !== 'cards') return false;
-      var oi = orderIndex(S, seat);
-      var album = S.albums && S.albums[oi];
-      if (album && album.pages[0] != null) return false;
-      return (Number(S.wordRerolls && S.wordRerolls[codeOf(seat)]) || 0) > 0;
-    }
-    if (type === 'submit') {
-      if (S.phase !== 'PROMPT' && S.phase !== 'TASK') return false;
-      var pf = pageFor(S, seat, S.step);
-      if (!pf) return false;
-      var album2 = S.albums && S.albums[pf.albumIndex];
-      if (!album2 || album2.pages[pf.pageIndex] != null) return false;
-      if (payload.kind !== pf.kind) return false;
-      if (pf.kind === 'draw') return validateDrawing(payload.drawing).ok;
-      return validateText(payload.text).ok;
-    }
-    if (type === 'seen') {
-      if (S.phase !== 'REVEAL') return false;
-      var vp = _normalizeSeenPayload(S, seat, payload);
-      return !!vp.ok;
-    }
-    return false;
+    if (S.phase !== 'PROMPT' && S.phase !== 'TASK') return false;
+    var pf = pageFor(S, seat, S.step);
+    if (!pf) return false;
+    var album2 = S.albums && S.albums[pf.albumIndex];
+    if (!album2 || album2.pages[pf.pageIndex] != null) return false;
+    if (payload.kind !== pf.kind) return false;
+    if (pf.kind === 'draw') return validateDrawing(payload.drawing).ok;
+    return validateText(payload.text).ok;
   }
 
   function actStillRelevant(remote, localState, act) {
@@ -1390,11 +1237,6 @@
     pendingSeats: pendingSeats,
     allSubmitted: allSubmitted,
     revealOrder: revealOrder,
-    revealProgressOf: revealProgressOf,
-    revealCurrentAlbum: revealCurrentAlbum,
-    seenSeats: seenSeats,
-    unseenSeats: unseenSeats,
-    allSeen: allSeen,
     pageCount: pageCount,
     lastGuessPageIndex: lastGuessPageIndex,
     deadlineFor: deadlineFor,

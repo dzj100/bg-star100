@@ -2533,13 +2533,20 @@ input.code-input,
 .lined-textarea::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 22px;
+  top: 12px;
+  bottom: 12px;
+  left: 9px;
   z-index: 2;
-  width: 2px;
-  border-radius: 2px;
-  background-color: var(--paper-margin);
+  width: 12px;
+  background-image: radial-gradient(
+    circle at 50% 50%,
+    #e5dcc6 0 3.2px,
+    rgba(36, 35, 51, .32) 3.4px 4.5px,
+    transparent 4.7px
+  );
+  background-size: 12px 32px;
+  background-repeat: repeat-y;
+  background-position: center top;
   pointer-events: none;
 }
 .lined-textarea:focus-within {
@@ -2577,7 +2584,7 @@ textarea.answer-input, .answer-input {
   background-attachment: local;
   color: var(--ink);
   font-family: var(--font-title);
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 32px;
   resize: none;

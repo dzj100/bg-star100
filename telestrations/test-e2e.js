@@ -209,11 +209,34 @@ async function submitPromptCards(c, value, opts) {
     assert(picked === word, '点词卡未回填输入框: ' + picked + ' vs ' + word);
   }
   if (o.reroll) {
+    const cardTexts = () => p.evaluate(() => Array.from(document.querySelectorAll('#wordCards .word-card')).map(b => (b.textContent || '').trim()));
     const before = await p.locator('#rerollBtn').textContent();
     assert(/剩\s*2\s*次/.test(before), '换词按钮文案异常: ' + before);
+    const beforeCards = await cardTexts();
+    const stateBefore = await stateOf(c);
     await p.click('#rerollBtn');
-    await waitFor(() => p.locator('#rerollBtn').textContent(), t => /剩\s*1\s*次/.test(String(t || '')), c.tag + ' reroll count');
-    await waitFor(() => p.locator('#wordCards .word-card').count(), n => n === 3, c.tag + ' offers after reroll');
+    await waitFor(() => p.locator('#rerollBtn').textContent(), t => /剩\s*1\s*次/.test(String(t || '')), c.tag + ' local reroll count 1');
+    await waitFor(() => p.locator('#wordCards .word-card').count(), n => n === 3, c.tag + ' offers after reroll 1');
+    const afterCards1 = await cardTexts();
+    assert(afterCards1.length === 3 && afterCards1.join('|') !== beforeCards.join('|'), '换一组后词卡未变化: ' + beforeCards.join('|'));
+    if (o.pickCard) {
+      const pickedAfter = await p.inputValue('#answerInput');
+      assert(pickedAfter === '', '换一组后应清空已选的旧词: ' + pickedAfter);
+    }
+    const stateAfter1 = await stateOf(c);
+    assert(JSON.stringify(stateAfter1.acts || {}) === JSON.stringify(stateBefore.acts || {}), '换一组不应产生联网 act');
+    assert(JSON.stringify(stateAfter1.wordOffers || {}) === JSON.stringify(stateBefore.wordOffers || {}), '换一组不应改动共享词卡');
+    await p.click('#rerollBtn');
+    await waitFor(() => p.evaluate(() => {
+      const b = document.getElementById('rerollBtn');
+      return !!(b && b.disabled && /换完了/.test(b.textContent || ''));
+    }), v => v === true, c.tag + ' local reroll exhausted');
+    await waitFor(() => p.locator('#wordCards .word-card').count(), n => n === 3, c.tag + ' offers after reroll 2');
+    const afterCards2 = await cardTexts();
+    assert(afterCards2.length === 3 && afterCards2.join('|') !== afterCards1.join('|'), '第二次换一组后词卡未变化: ' + afterCards1.join('|'));
+    const stateAfter2 = await stateOf(c);
+    assert(JSON.stringify(stateAfter2.acts || {}) === JSON.stringify(stateBefore.acts || {}), '第二次换一组不应产生联网 act');
+    assert(JSON.stringify(stateAfter2.wordOffers || {}) === JSON.stringify(stateBefore.wordOffers || {}), '第二次换一组不应改动共享词卡');
   }
   await p.fill('#answerInput', value);
   await waitFor(() => p.evaluate(() => {
@@ -246,22 +269,37 @@ async function waitSeenReady(c) {
   await c.page.waitForSelector('#revealPanel', { timeout: 30000 });
   await waitFor(() => c.page.evaluate(() => {
     const b = document.getElementById('seenBtn');
-    return !!(b && !b.disabled);
-  }), v => v === true, c.tag + ' seen ready');
+    return !!(b && !b.disabled && /看\s.+?\s的作品|查看全场结算/.test(b.textContent || ''));
+  }), v => v === true, c.tag + ' reveal ready');
 }
 
 async function revealTitleIs(c, title, label) {
   await waitFor(() => c.page.textContent('.reveal-title').catch(() => ''), t => String(t || '').trim() === title, (label || c.tag) + ' title=' + title);
 }
 
+function expectedSeenLabel(nextTitle) {
+  if (!nextTitle) return '查看全场结算';
+  const owner = String(nextTitle).replace(/\s*的传话本$/, '');
+  return '看 ' + owner + ' 的作品';
+}
+
 async function clickSeenNext(c, nextTitle) {
   await waitSeenReady(c);
+  const label = expectedSeenLabel(nextTitle);
+  const actual = await c.page.textContent('#seenBtn');
+  assert(String(actual || '').includes(label), c.tag + ' 主按钮文案异常: ' + actual + ' 期望包含 ' + label);
+  const before = await stateOf(c);
   await c.page.click('#seenBtn');
   if (nextTitle) {
-    await revealTitleIs(c, nextTitle, c.tag + ' after seen');
+    await revealTitleIs(c, nextTitle, c.tag + ' after local seen');
   } else {
-    await c.page.waitForSelector('.reveal-waiting', { timeout: 30000 });
+    await c.page.waitForSelector('.result-panel', { timeout: 30000 });
   }
+  const after = await stateOf(c);
+  assert(after.phase === 'REVEAL', c.tag + ' 本地翻看不应改变共享 phase: ' + after.phase);
+  assert(after.stageSeq === before.stageSeq, c.tag + ' 本地翻看不应改变 stageSeq');
+  assert(JSON.stringify(after.acts || {}) === JSON.stringify(before.acts || {}), c.tag + ' 本地翻看不应产生联网 act');
+  assert(!('revealSeen' in after), c.tag + ' 不应再下发 revealSeen');
 }
 
 async function clickDirectResult(c) {
@@ -269,22 +307,14 @@ async function clickDirectResult(c) {
     const b = document.getElementById('directResultBtn');
     return !!(b && !b.disabled);
   }), v => v === true, c.tag + ' direct result ready');
+  const before = await stateOf(c);
   await c.page.click('#directResultBtn');
   await c.page.waitForSelector('.result-panel', { timeout: 30000 });
-}
-
-async function assertWaitingPanel(c, expectDone, expectUnseenRe) {
-  await c.page.waitForSelector('.reveal-waiting', { timeout: 30000 });
-  const info = await c.page.evaluate(() => ({
-    text: ((document.querySelector('.reveal-waiting') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
-    seen: !!document.getElementById('seenBtn'),
-    direct: !!document.getElementById('directResultBtn'),
-  }));
-  assert(!info.seen, c.tag + ' 等待页不应再有看完了: ' + info.text);
-  assert(info.direct, c.tag + ' 等待页应有直接查看结算: ' + info.text);
-  if (expectDone !== undefined) assert(info.text.includes('（' + expectDone + ' / 3 人）'), c.tag + ' 等待人数异常: ' + info.text);
-  if (expectUnseenRe) assert(expectUnseenRe.test(info.text), c.tag + ' 等待名单异常: ' + info.text);
-  return info.text;
+  const after = await stateOf(c);
+  assert(after.phase === 'REVEAL', c.tag + ' 直接查看结算不应改变共享 phase: ' + after.phase);
+  assert(after.stageSeq === before.stageSeq, c.tag + ' 直接查看结算不应改变 stageSeq');
+  assert(JSON.stringify(after.acts || {}) === JSON.stringify(before.acts || {}), c.tag + ' 直接查看结算不应产生联网 act');
+  assert(!('revealSeen' in after), c.tag + ' 不应再下发 revealSeen');
 }
 
 async function hostSetSetting(host, members, act, value, predLabel) {
@@ -378,7 +408,7 @@ async function main() {
   // PROMPT：词卡选择 + 换词 + 全员写「苹果」
   currentStep = 'B-prompt';
   await submitPromptCards(hostC, '苹果', { pickCard: true, reroll: true });
-  await submitPromptCards(mem1, '苹果', { pickCard: true });
+  await submitPromptCards(mem1, '苹果', { pickCard: true, reroll: true });
   await submitPromptCards(mem2, '苹果', { pickCard: true });
   await waitAllState(clients, s => s.phase === 'TASK' && s.step === 1, 'TASK step1 draw');
   for (const c of clients) await c.page.waitForSelector('.draw-panel #draftCanvas', { timeout: 30000 });
@@ -433,7 +463,8 @@ async function main() {
   await revealTitleIs(mem2, '小鹿 的传话本', 'mem2 own album');
   await waitText(hostC.page, '.progress-chip', /已看 0\s*\/\s*3 本/, 'host seen 0');
   await waitText(hostC.page, '.round-chip', /第 1 \/ 3 本/, 'host round 1');
-  assert(await hostC.page.locator('#revealConfirm #seenBtn').count() === 1, '应有看完了按钮');
+  assert(await hostC.page.locator('#revealConfirm #seenBtn').count() === 1, '应有本地下一位按钮');
+  assert((await hostC.page.textContent('#seenBtn')).includes('看 阿狸 的作品'), '下一位按钮文案异常: ' + (await hostC.page.textContent('#seenBtn')));
   assert(await hostC.page.locator('#revealConfirm #directResultBtn').count() === 1, '应有直接查看结算按钮');
 
   // 本机翻页 / 缩放 / 缩略图，不写共享状态
@@ -462,7 +493,7 @@ async function main() {
   await hostC.page.locator('.reveal-panel .thumb').first().click();
   await waitText(hostC.page, '.reveal-meta', /第 1 \/ 3 页/, 'host thumb back to page1');
 
-  // 房主点击看完了 -> 自动翻到下一位的本子
+  // 房主点击【看 阿狸 的作品】 -> 本地翻到下一位的本子
   currentStep = 'B-seen';
   await clickSeenNext(hostC, '阿狸 的传话本');
   await waitText(hostC.page, '.progress-chip', /已看 1\s*\/\s*3 本/, 'host seen 1');
@@ -477,30 +508,39 @@ async function main() {
   await clickSeenNext(hostC, '小鹿 的传话本');
   await waitText(hostC.page, '.progress-chip', /已看 2\s*\/\s*3 本/, 'host seen 2');
   await clickSeenNext(hostC, null);
-  await waitText(hostC.page, '.progress-chip', /已看 3\s*\/\s*3 本/, 'host seen 3');
-  await assertWaitingPanel(hostC, 1, /阿狸、小鹿/);
-  await shot(hostC, 'reveal-waiting-host');
+  await hostC.page.waitForSelector('#nextRoundBtn', { timeout: 15000 });
+  await waitText(hostC.page, '.phase-chip', /全场结果/, 'host local result phase chip');
+  await waitText(hostC.page, '.progress-chip', /传到 3\s*\/\s*3 本/, 'host local result progress');
+  assert(await hostC.page.locator('.reveal-waiting').count() === 0, '本地结算不应出现等待面板');
+  await shot(hostC, 'result-local-host');
 
-  // 阿狸按顺序看：自己 -> 小鹿 -> 小画家
+  // 阿狸按顺序看：自己 -> 小鹿 -> 小画家 -> 最后一下直接进入本地结算
   currentStep = 'B-reveal-mem1';
   await clickSeenNext(mem1, '小鹿 的传话本');
   await clickSeenNext(mem1, '小画家 的传话本');
   await clickSeenNext(mem1, null);
-  await assertWaitingPanel(mem1, 2, /小鹿/);
+  assert(await mem1.page.locator('#nextRoundBtn').count() === 0, '成员本地结算不应有再来一局');
+  assert(await mem1.page.locator('.member-wait').count() === 1, '成员本地结算应显示等房主');
 
-  // 小鹿最后看完 -> 全员看完自动进入 RESULT
+  // 小鹿最后看完 -> 本地直接进入结算，共享阶段始终是 REVEAL
   currentStep = 'B-reveal-mem2';
   await revealTitleIs(mem2, '小鹿 的传话本', 'mem2 own album before seen');
   await clickSeenNext(mem2, '小画家 的传话本');
   await clickSeenNext(mem2, '阿狸 的传话本');
   assert((await stateOf(mem2)).phase === 'REVEAL', '最后一人看完前仍应为 REVEAL');
-  await waitSeenReady(mem2);
-  await mem2.page.click('#seenBtn');
+  await clickSeenNext(mem2, null);
 
-  /* ---------------- 全场结果 RESULT ---------------- */
+  /* ---------------- 全场结果（本地结算，共享阶段仍为 REVEAL） ---------------- */
   currentStep = 'B-result';
-  await waitAllState(clients, s => s.phase === 'RESULT', 'result phase');
-  for (const c of clients) await c.page.waitForSelector('.result-panel', { timeout: 30000 });
+  for (const c of clients) {
+    await c.page.waitForSelector('.result-panel', { timeout: 30000 });
+    const st = await stateOf(c);
+    assert(st.phase === 'REVEAL', c.tag + ' 本地结算时共享 phase 仍应为 REVEAL: ' + st.phase);
+    assert(st.stageSeq === seqBefore, c.tag + ' 本地翻看不应推进 stageSeq: ' + st.stageSeq + ' vs ' + seqBefore);
+    assert(!('revealSeen' in st), c.tag + ' 不应存在 revealSeen');
+    assert(!st.result, c.tag + ' 不应存在共享 result');
+    assert(Object.keys(st.acts || {}).length === 0, c.tag + ' REVEAL 不应残留联网 act');
+  }
   await assertNoOverflow(hostC, 'RESULT host');
   await shot(hostC, 'result-host');
   await shot(mem1, 'result-member');
@@ -561,7 +601,7 @@ async function main() {
   await mem1.page.click('#viewerLayer [data-act="download-book"]');
   const dl = await dlPromise;
   const dlName = dl.suggestedFilename();
-  assert(dlName === '传情画意-小画家的传话本.png', '长图文件名异常: ' + dlName);
+  assert(/^传情画意-小画家的传话本-\d{8}-\d{6}\.png$/.test(dlName), '长图文件名异常: ' + dlName);
   const pngPath = path.join(SHOTS, 'book-long.png');
   await dl.saveAs(pngPath);
   const pngBuf = fs.readFileSync(pngPath);
@@ -654,9 +694,13 @@ async function main() {
   await revealTitleIs(mem1, '阿狸 的传话本', 'round2 mem1 own album');
   await revealTitleIs(mem2, '小鹿 的传话本', 'round2 mem2 own album');
 
-  // 房主直接查看结算：提前进入全场结果页，但阶段仍是 REVEAL
+  // 房主直接查看结算：立即本地进入全场结果页，共享阶段仍是 REVEAL
+  const seqRound2 = (await stateOf(hostC)).stageSeq;
   await clickDirectResult(hostC);
-  await waitFor(() => stateOf(hostC), s => !!(s && s.phase === 'REVEAL' && s.revealSeen && s.revealSeen['0'] && s.revealSeen['0'].skip === true && s.revealSeen['0'].count === 3), 'host skipAll state');
+  await waitFor(() => hostC.page.evaluate(() => {
+    const el = document.querySelector('.progress-chip');
+    return !!(el && /传到 2\s*\/\s*3 本/.test(el.textContent || ''));
+  }), v => v === true, 'host direct result progress');
   const early = await hostC.page.evaluate(() => ({
     screenResult: !!document.querySelector('.screen.result'),
     headline: (document.querySelector('.result-headline') || {}).textContent || '',
@@ -668,33 +712,39 @@ async function main() {
   }));
   assert(early.screenResult, '直接查看结算应进入结果页');
   assert(early.headline === '3 本传到了 2 本', '提前结果标题异常: ' + early.headline);
-  assert(/还有 2 位玩家在看本子，全部看完后进入最终结算/.test(early.note), '提前结果提示异常: ' + early.note);
-  assert(early.nextRound === false, '提前查看结算时房主不应有再来一局按钮');
+  assert(early.note === '', '本地结算不应出现提前等待提示: ' + early.note);
+  assert(early.nextRound === true, '本地结算房主应有再来一局按钮');
   assert(early.books === 3, '提前结果书架数量异常: ' + early.books);
   assert(/全场结果/.test(early.phaseChip), '提前结果阶段标签异常: ' + early.phaseChip);
   assert(/传到 2\s*\/\s*3 本/.test(early.progress), '提前结果进度异常: ' + early.progress);
-  await assertNoOverflow(hostC, '提前结果 host');
-  await shot(hostC, 'result-early');
+  const hostStateAfterDirect = await stateOf(hostC);
+  assert(hostStateAfterDirect.phase === 'REVEAL', '直接查看结算后共享阶段应仍为 REVEAL: ' + hostStateAfterDirect.phase);
+  assert(hostStateAfterDirect.stageSeq === seqRound2, '直接查看结算不应推进 stageSeq');
+  assert(!('revealSeen' in hostStateAfterDirect), '直接查看结算不应写入 revealSeen');
+  await assertNoOverflow(hostC, '本地结算 host');
+  await shot(hostC, 'result-local-host-2');
 
-  // 阿狸按顺序看完 3 本（自己 -> 小鹿 -> 小画家）-> 等待面板 -> 从等待面板直接查看结算
+  // 阿狸按顺序看完 3 本（自己 -> 小鹿 -> 小画家）-> 最后一下直接进入本地结算
   currentStep = 'C-reveal-mem1';
   await clickSeenNext(mem1, '小鹿 的传话本');
   await clickSeenNext(mem1, '小画家 的传话本');
   await waitText(mem1.page, '.reveal-text', /^苹果$/, 'mem1 sees offtrack album original');
   await clickSeenNext(mem1, null);
-  await assertWaitingPanel(mem1, 2, /小鹿/);
-  await shot(mem1, 'reveal-waiting-member');
-  await clickDirectResult(mem1);
-  await waitFor(() => stateOf(mem1), s => !!(s && s.revealSeen && s.revealSeen['1'] && s.revealSeen['1'].skip === true && s.revealSeen['1'].count === 3), 'mem1 skipAll after natural done');
   const earlyMem = await mem1.page.evaluate(() => ({
     note: (document.querySelector('.result-panel .member-note') || {}).textContent || '',
     nextRound: !!document.getElementById('nextRoundBtn'),
+    memberWait: !!document.querySelector('.result-panel .member-wait'),
     books: document.querySelectorAll('.book-item').length,
+    headline: (document.querySelector('.result-headline') || {}).textContent || '',
   }));
-  assert(/还有 1 位玩家在看本子，全部看完后进入最终结算/.test(earlyMem.note), '成员等待面板直接结算提示异常: ' + earlyMem.note);
-  assert(earlyMem.nextRound === false && earlyMem.books === 3, '成员提前结果异常: ' + JSON.stringify(earlyMem));
+  assert(earlyMem.note === '', '成员本地结算不应出现提前等待提示: ' + earlyMem.note);
+  assert(earlyMem.nextRound === false && earlyMem.memberWait === true && earlyMem.books === 3, '成员提前结果异常: ' + JSON.stringify(earlyMem));
+  assert(earlyMem.headline === '3 本传到了 2 本', '成员本地结算标题异常: ' + earlyMem.headline);
+  const mem1StateAfter = await stateOf(mem1);
+  assert(mem1StateAfter.phase === 'REVEAL' && mem1StateAfter.stageSeq === seqRound2 && !('revealSeen' in mem1StateAfter), '成员本地结算不应改动共享状态');
+  await shot(mem1, 'result-local-member-2');
 
-  // 小鹿最后看完 -> 自动进入最终 RESULT
+  // 小鹿最后看完 -> 本机直接进入最终结算，共享阶段仍是 REVEAL
   currentStep = 'C-reveal-mem2';
   await revealTitleIs(mem2, '小鹿 的传话本', 'round2 mem2 own album before seen');
   await clickSeenNext(mem2, '小画家 的传话本');
@@ -702,12 +752,18 @@ async function main() {
   await clickSeenNext(mem2, '阿狸 的传话本');
   await waitText(mem2.page, '.reveal-text', /^香蕉$/, 'mem2 sees success album original');
   assert((await stateOf(mem2)).phase === 'REVEAL', '第二局最后一人看完前仍应为 REVEAL');
-  await waitSeenReady(mem2);
-  await mem2.page.click('#seenBtn');
+  await clickSeenNext(mem2, null);
 
   currentStep = 'C-result';
-  await waitAllState(clients, s => s.phase === 'RESULT', 'round2 result phase');
-  for (const c of clients) await c.page.waitForSelector('.result-panel', { timeout: 30000 });
+  for (const c of clients) {
+    await c.page.waitForSelector('.result-panel', { timeout: 30000 });
+    const st = await stateOf(c);
+    assert(st.phase === 'REVEAL', c.tag + ' 第二局本地结算共享 phase 应为 REVEAL: ' + st.phase);
+    assert(st.stageSeq === seqRound2, c.tag + ' 第二局本地翻看不应推进 stageSeq');
+    assert(!('revealSeen' in st), c.tag + ' 第二局不应存在 revealSeen');
+    assert(!st.result, c.tag + ' 第二局不应存在共享 result');
+    assert(Object.keys(st.acts || {}).length === 0, c.tag + ' 第二局 REVEAL 不应残留联网 act');
+  }
   await hostC.page.waitForSelector('#nextRoundBtn', { timeout: 15000 });
   assert(await mem1.page.locator('#nextRoundBtn').count() === 0, '最终结算时成员不应有再来一局');
   assert(await mem2.page.locator('.member-wait').count() === 1, '最终结算时成员应显示等待房主');
@@ -782,7 +838,10 @@ main().catch(async (err) => {
           url: location.href,
           screen: s ? {
             phase: s.phase, step: s.step, stageSeq: s.stageSeq, order: s.order, names: s.names,
-            acts: s.acts, revealSeen: s.revealSeen,
+            acts: s.acts, result: s.result,
+            localProgress: (document.querySelector('.progress-chip') || {}).textContent || '',
+            seenLabel: (document.getElementById('seenBtn') || {}).textContent || '',
+            hasResultPanel: !!document.querySelector('.result-panel'),
             albums: (s.albums || []).map(a => ({
               owner: a.owner,
               pages: (a.pages || []).map(p => p ? { author: p.author, missing: p.missing, text: p.text, strokes: p.drawing && p.drawing.strokes ? p.drawing.strokes.length : null } : null),

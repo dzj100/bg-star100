@@ -77,7 +77,7 @@ function submitAll(S, now, texts) {
 }
 function makeScoringState() {
   const S = newGame(5, { timed: false, wordMode: 'free', now: 100 });
-  S.wordMode = 'free'; S.deck = []; S.wordOffers = {}; S.wordRerolls = {};
+  S.wordMode = 'free'; S.wordOffers = {};
   S.albums.forEach(function (a, j) {
     a.pages = new Array(5).fill(null);
     for (let k = 0; k < 5; k++) a.pages[k] = { author: G.authorOf(S, j, k), missing: true, text: null };
@@ -169,13 +169,14 @@ eq(gT.albums[2].owner, 2, 'album owner order[j]');
 eq(gT.albums[2].pages.length, 4, 'N pages each');
 const gU = newGame(3, { timed: false, now: 5000 });
 eq(gU.deadline, null, 'untimed deadline null');
-eq(gU.wordOffers['0'].length, 3, 'cards 3 offers');
-ok(Array.isArray(gU.deck) && gU.deck.length >= 3, 'cards deck populated');
-eq(gU.wordRerolls['0'], 2, 'wordRerolls 2');
+eq(gU.wordOffers['0'].length, 9, 'cards 9 offers seat0');
+eq(gU.wordOffers['1'].length, 9, 'cards 9 offers seat1');
+eq(gU.wordOffers['2'].length, 9, 'cards 9 offers seat2');
+ok(!('deck' in gU) && !('deckCursor' in gU) && !('wordRerolls' in gU), 'no deck/deckCursor/wordRerolls state');
+ok(!('revealSeen' in gU) && !('result' in gU), 'no revealSeen/result state');
 const gF = newGame(3, { wordMode: 'free', timed: false });
-eq(gF.deck, [], 'free deck empty');
 eq(gF.wordOffers, {}, 'free wordOffers empty');
-eq(gF.wordRerolls, {}, 'free wordRerolls empty');
+ok(!('wordRerolls' in gF) && !('deck' in gF), 'free mode no deck fields');
 eq(gF.wordMode, 'free', 'free wordMode');
 eq(gF.timed, false, 'timed false stored');
 eq(gT.names, { 0: '玩家0', 1: '玩家1', 2: '玩家2', 3: '玩家3' }, 'names snapshot');
@@ -186,53 +187,61 @@ const gNext = newGame(3, { gameNo: 2 });
 eq(gNext.gameNo, 2, 'gameNo increments when passed');
 
 /* ============================================================
-   3. 词卡 / 换一组
+   3. 预发词卡 / 本地换一组
    ============================================================ */
-section('3. 词卡 / 换一组');
+section('3. 预发词卡 / 本地换一组');
 {
+  eq(G.ACT_TYPES, ['submit'], 'only submit act remains');
   const S = newGame(3, { wordMode: 'cards', timed: false, now: 100 });
-  const oldOffers = JSON.parse(JSON.stringify(S.wordOffers['0']));
-  const cursor0 = S.deckCursor;
-  const r1 = doAct(S, 0, 'rerollWords', {});
-  ok(r1.accepted, 'reroll accepted');
-  eq(S.wordRerolls['0'], 1, 'reroll count 2->1');
-  eq(S.deckCursor, cursor0 + 3, 'deckCursor +3');
-  ok(JSON.stringify(S.wordOffers['0']) !== JSON.stringify(oldOffers), 'offers changed');
-  eq(S.wordOffers['0'].length, 3, 'still 3 offers');
-  const r2 = doAct(S, 0, 'rerollWords', {});
-  ok(r2.accepted, 'second reroll accepted');
-  eq(S.wordRerolls['0'], 0, 'reroll count 0');
-  const r3 = doAct(S, 0, 'rerollWords', {});
-  ok(!r3.accepted && r3.reason === 'no-rerolls', 'reroll exhausted rejected');
-  // 词堆不足时重洗续牌
-  S.deckCursor = S.deck.length - 1;
-  S.wordRerolls['1'] = 2;
-  const beforeDeck = S.deckCursor;
-  const r4 = doAct(S, 1, 'rerollWords', {});
-  ok(r4.accepted, 'reroll with reshuffle accepted');
-  eq(S.deckCursor, 3, 'reshuffle resets cursor then deals 3');
-  eq(S.wordOffers['1'].length, 3, '3 offers after reshuffle');
-  ok(beforeDeck !== S.deckCursor, 'cursor changed by reshuffle');
-  // free 模式不能换词
+  const allIds = [];
+  for (const key of ['0', '1', '2']) {
+    const offers = S.wordOffers[key];
+    eq(offers.length, 9, 'seat ' + key + ' pre-dealt 9 cards');
+    for (let g = 0; g < 3; g++) {
+      const group = offers.slice(g * 3, g * 3 + 3);
+      const texts = group.map(o => o.text);
+      eq(new Set(texts).size, 3, 'seat ' + key + ' group ' + g + ' has 3 distinct words');
+      for (const o of group) {
+        ok(typeof o.id === 'string' && o.id.length > 0, 'offer has id');
+        ok(typeof o.text === 'string' && o.text.length > 0, 'offer has text');
+        allIds.push(o.id);
+      }
+    }
+  }
+  eq(new Set(allIds).size, 27, 'all pre-dealt card ids unique');
+  const offersBefore = JSON.stringify(S.wordOffers);
+  // 换词不再走网络/引擎动作：旧 rerollWords 一律无效
+  const rr = doAct(S, 0, 'rerollWords', {});
+  ok(!rr.accepted && rr.reason === 'INVALID_ACT', 'rerollWords act removed');
+  eq(JSON.stringify(S.wordOffers), offersBefore, 'invalid reroll act leaves wordOffers unchanged');
   const F = newGame(3, { wordMode: 'free', timed: false });
+  eq(F.wordOffers, {}, 'free mode has no offers');
   const rf = doAct(F, 0, 'rerollWords', {});
-  ok(!rf.accepted && rf.reason === 'no-cards', 'free reroll rejected');
-  // 非 PROMPT/TASK 阶段换词被拒
-  const S2 = newGame(3, { wordMode: 'cards', timed: false });
-  submitAll(S2, 200);
-  eq(S2.phase, 'TASK', 'advanced to TASK');
-  const rr = doAct(S2, 0, 'rerollWords', {});
-  ok(!rr.accepted && rr.reason === 'WRONG_PHASE', 'reroll in TASK rejected');
-  // stageSeq 不匹配被拒
-  const oldAct = G.makeAct(0, 'rerollWords', {}, 999, S2.stageSeq - 1);
-  const rs = G.applyAct(S2, oldAct, { bank: W, rng: makeRng(1), now: 999 });
-  ok(!rs.accepted && rs.reason === 'STALE_STAGE', 'reroll stale stageSeq rejected');
-  // 提交后不可换词
-  const S3 = newGame(3, { wordMode: 'cards', timed: false });
-  const okSub = doAct(S3, 0, 'submit', { kind: 'prompt', text: '我的题' });
+  ok(!rf.accepted && rf.reason === 'INVALID_ACT', 'free rerollWords rejected');
+  // 预发词卡不随提交、阶段推进变化
+  const okSub = doAct(S, 0, 'submit', { kind: 'prompt', text: '我的题' }, 200);
   ok(okSub.accepted, 'prompt submit accepted');
-  const rAfter = doAct(S3, 0, 'rerollWords', {});
-  ok(!rAfter.accepted && rAfter.reason === 'already-submitted', 'reroll after submit rejected');
+  eq(JSON.stringify(S.wordOffers), offersBefore, 'wordOffers unchanged after submit');
+  const S2 = newGame(3, { wordMode: 'cards', timed: false, now: 100 });
+  const offersBefore2 = JSON.stringify(S2.wordOffers);
+  submitAll(S2, 300);
+  eq(S2.phase, 'TASK', 'advanced to TASK');
+  eq(JSON.stringify(S2.wordOffers), offersBefore2, 'wordOffers unchanged after stage advance');
+  // stageSeq 不匹配的旧 submit 仍拒绝
+  const oldAct = G.makeAct(0, 'submit', { kind: 'draw', drawing: TINY_DRAWING }, 999, S2.stageSeq - 1);
+  const rs = G.applyAct(S2, oldAct, { bank: W, rng: makeRng(1), now: 999 });
+  ok(!rs.accepted && rs.reason === 'STALE_STAGE', 'stale submit rejected');
+  // 小词库循环发牌，每组仍 3 张且组内不重复
+  const small = G.createGame({ seats: seats(3), wordMode: 'cards', timed: false, gameNo: 1, bank: ['甲', '乙', '丙'], rng: makeRng(1), now: 100 });
+  ok(!!small, 'small bank game created');
+  for (const key of ['0', '1', '2']) {
+    const offers = small.wordOffers[key];
+    eq(offers.length, 9, 'small bank seat ' + key + ' gets 9 cards');
+    for (let g = 0; g < 3; g++) {
+      eq(new Set(offers.slice(g * 3, g * 3 + 3).map(o => o.text)).size, 3, 'small bank group ' + g + ' distinct');
+    }
+  }
+  ok(G.createGame({ seats: seats(3), wordMode: 'cards', timed: false, gameNo: 1, bank: ['甲', '乙'], rng: makeRng(1), now: 100 }) === null, 'bank < 3 rejects cards');
 }
 
 /* ============================================================
@@ -445,7 +454,8 @@ section('7. PROMPT / TASK 流程');
   ok(!('album' in S), 'REVEAL has no global album');
   eq(S.deadline, null, 'REVEAL deadline null');
   eq(S.stageSeq, seqGuess + 1, 'stageSeq +1 into REVEAL');
-  eq(S.revealSeen, {}, 'revealSeen reset');
+  ok(!('revealSeen' in S), 'REVEAL has no shared revealSeen');
+  ok(!('result' in S), 'REVEAL has no stored result');
   ok(!('localPage' in S), 'REVEAL page not stored in state');
   // 猜词步提交不合法 kind
   const S2 = newGame(3, { timed: true, wordMode: 'free' });
@@ -513,9 +523,9 @@ section('7. PROMPT / TASK 流程');
 }
 
 /* ============================================================
-   8. 独立翻看与自动结算
+   8. 独立翻看（本地）与本地结算
    ============================================================ */
-section('8. 独立翻看与自动结算');
+section('8. 独立翻看（本地）与本地结算');
 {
   const S = newGame(3, { timed: false, wordMode: 'free' });
   for (let st = 0; st < 3; st++) submitAll(S, 100 + st * 10);
@@ -524,105 +534,52 @@ section('8. 独立翻看与自动结算');
   eq(G.revealOrder(S, 0), [0, 1, 2], 'revealOrder seat0 starts own album');
   eq(G.revealOrder(S, 1), [1, 2, 0], 'revealOrder seat1 cyclic');
   eq(G.revealOrder(S, 2), [2, 0, 1], 'revealOrder seat2 cyclic');
-  eq(G.revealCurrentAlbum(S, 1), 1, 'seat1 starts at own album');
-  eq(G.revealProgressOf(S, 1), { count: 0, skip: false, done: false }, 'fresh progress');
-  eq(G.seenSeats(S), [], 'seenSeats initially empty');
-  eq(G.unseenSeats(S), [0, 1, 2], 'unseenSeats all');
-  ok(!G.allSeen(S), 'allSeen false');
-  // 非房主 hostControl
-  const nh = G.hostControl(S, 'stampAlbum', { seat: 1 });
-  ok(!nh.accepted && nh.reason === 'NOT_HOST', 'non-host stampAlbum rejected');
-  const nhNext = G.hostControl(S, 'nextAlbum', { seat: 1 });
-  ok(!nhNext.accepted && nhNext.reason === 'NOT_HOST', 'non-host nextAlbum rejected');
-  // 非 REVEAL seen
-  const Sx = newGame(3, { timed: false, wordMode: 'free' });
-  const seenEarly = doAct(Sx, 0, 'seen', {});
-  ok(!seenEarly.accepted && seenEarly.reason === 'WRONG_PHASE', 'seen outside REVEAL rejected');
-  // 非法本子编号 / 错本子
-  const badAlbum = doAct(S, 1, 'seen', { album: 99 });
-  ok(!badAlbum.accepted && badAlbum.reason === 'INVALID_ACT', 'seen out-of-range album rejected');
-  const wrongAlbum = doAct(S, 1, 'seen', { album: 0 });
-  ok(!wrongAlbum.accepted && wrongAlbum.reason === 'already-seen', 'seen wrong current album rejected');
-  eq(S.revealSeen, {}, 'wrong album leaves revealSeen empty');
-  // 成员按顺序看
-  const s1 = doAct(S, 1, 'seen', { album: 1 });
-  ok(s1.accepted, 'member seen own album accepted');
-  eq(S.revealSeen, { 1: { count: 1, skip: false } }, 'revealSeen seat1 count1');
-  eq(G.revealCurrentAlbum(S, 1), 2, 'seat1 advances to next album');
-  eq(G.seenSeats(S), [], 'one album not finished yet');
-  const repeatAlbum = doAct(S, 1, 'seen', { album: 1 });
-  ok(!repeatAlbum.accepted && repeatAlbum.reason === 'already-seen', 'repeated old album rejected');
-  eq(S.revealSeen, { 1: { count: 1, skip: false } }, 'revealSeen unchanged');
-  ok(doAct(S, 1, 'seen', { album: 2 }).accepted, 'seat1 seen album2');
-  eq(G.revealCurrentAlbum(S, 1), 0, 'seat1 wraps to album0');
-  ok(doAct(S, 1, 'seen', {}).accepted, 'seat1 seen normalized current album');
-  eq(G.revealProgressOf(S, 1), { count: 3, skip: false, done: true }, 'seat1 done all albums');
-  eq(G.revealCurrentAlbum(S, 1), null, 'done seat has no current album');
-  eq(G.seenSeats(S), [1], 'seenSeats [1]');
-  eq(G.unseenSeats(S), [0, 2], 'unseen [0,2]');
-  ok(!G.allSeen(S), 'still not all seen');
-  const doneAgain = doAct(S, 1, 'seen', {});
-  ok(!doneAgain.accepted && doneAgain.reason === 'already-seen', 'seen after all albums rejected');
-  G.hostAdvance(S, { now: 999999 });
-  eq(S.phase, 'REVEAL', 'hostAdvance keeps REVEAL until everyone done');
-  eq(S.stageSeq, seq, 'stageSeq unchanged during REVEAL');
-  // 旧房主操作已移除
+  ok(typeof G.revealProgressOf === 'undefined' && typeof G.revealCurrentAlbum === 'undefined', 'shared reveal progress helpers removed');
+  ok(typeof G.seenSeats === 'undefined' && typeof G.unseenSeats === 'undefined' && typeof G.allSeen === 'undefined', 'shared seen helpers removed');
+  ok(!('revealSeen' in S), 'no shared revealSeen field');
+  ok(!('result' in S), 'no stored shared result');
+  // 旧逐步翻看动作 / 房主翻本操作全部移除
+  const seenReveal = doAct(S, 1, 'seen', { album: 1 });
+  ok(!seenReveal.accepted && seenReveal.reason === 'INVALID_ACT', 'seen act removed in REVEAL');
+  const qSeen = G.submitAct(S, 1, 'seen', { album: 1 }, 500);
+  ok(!qSeen.ok && qSeen.error === 'INVALID_ACT', 'submitAct seen removed');
+  const qReroll = G.submitAct(S, 1, 'rerollWords', {}, 501);
+  ok(!qReroll.ok && qReroll.error === 'INVALID_ACT', 'submitAct rerollWords removed');
   const oldStamp = G.hostControl(S, 'stampAlbum', { seat: 0 });
   ok(!oldStamp.accepted && oldStamp.reason === 'INVALID_ACT', 'stampAlbum removed');
   const oldNext = G.hostControl(S, 'nextAlbum', { seat: 0 });
   ok(!oldNext.accepted && oldNext.reason === 'INVALID_ACT', 'nextAlbum removed');
-  // 其余人看完 -> 自动进入 RESULT
-  for (let i = 0; i < 3; i++) ok(doAct(S, 0, 'seen', {}).accepted, 'seat0 seen ' + i);
-  for (let i = 0; i < 2; i++) ok(doAct(S, 2, 'seen', {}).accepted, 'seat2 seen ' + i);
-  eq(S.phase, 'REVEAL', 'still REVEAL before last album');
-  const seqBeforeResult = S.stageSeq;
-  const lastSeen = doAct(S, 2, 'seen', {});
-  ok(lastSeen.accepted, 'last album seen accepted');
-  eq(S.phase, 'RESULT', 'all done auto enters RESULT');
-  eq(S.deadline, null, 'RESULT deadline null');
-  eq(S.stageSeq, seqBeforeResult + 1, 'stageSeq +1 into RESULT');
-  ok(S.result && typeof S.result === 'object', 'result stored');
-  eq(S.result.totalAlbums, 3, 'result totalAlbums');
-  ok([0, 1, 2].every(x => S.result.scores[String(x)] !== undefined), 'result scores all seats');
-  ok(G.allSeen(S), 'allSeen true');
-  eq(G.unseenSeats(S), [], 'unseen empty');
+  const nh = G.hostControl(S, 'endGame', { seat: 1 });
+  ok(!nh.accepted && nh.reason === 'NOT_HOST', 'non-host endGame rejected');
+  // 没有任何共享翻看进度：hostAdvance / hostTick 长时间后仍停留 REVEAL，stageSeq 不变
   G.hostAdvance(S, { now: 999999 });
-  eq(S.phase, 'RESULT', 'hostAdvance stays RESULT');
-  const seenResult = doAct(S, 0, 'seen', {});
-  ok(!seenResult.accepted && seenResult.reason === 'GAME_OVER', 'seen in RESULT rejected');
-  const subResult = G.applyAct(S, G.makeAct(0, 'submit', { kind: 'guess', text: 'x' }, 500, S.stageSeq), { now: 500 });
+  eq(S.phase, 'REVEAL', 'hostAdvance keeps REVEAL');
+  eq(S.stageSeq, seq, 'stageSeq unchanged during REVEAL');
+  eq(S.deadline, null, 'REVEAL deadline null');
+  eq(G.hostTick(S, { now: 999999 }), false, 'hostTick no-op in REVEAL');
+  eq(S.phase, 'REVEAL', 'still REVEAL after hostTick');
+  // 平级 submit 在 REVEAL 被拒；过期 submit 仍报 STALE_STAGE
+  const wrongPhase = doAct(S, 0, 'submit', { kind: 'guess', text: 'x' }, 600);
+  ok(!wrongPhase.accepted && wrongPhase.reason === 'WRONG_PHASE', 'submit in REVEAL rejected');
+  const staleSubmit = G.applyAct(S, G.makeAct(1, 'submit', { kind: 'guess', text: 'x' }, 999, S.stageSeq - 1), { now: 999 });
+  ok(!staleSubmit.accepted && staleSubmit.reason === 'STALE_STAGE', 'stale submit in REVEAL rejected');
+  // 结算完全由本地从 albums 计算，不在共享状态落盘
+  const info = G.resultInfo(S);
+  ok(info && typeof info === 'object', 'local resultInfo computed in REVEAL');
+  eq(info.totalAlbums, 3, 'local result totalAlbums');
+  ok([0, 1, 2].every(x => info.scores[String(x)] !== undefined), 'local result scores all seats');
+  eq(info.headline, '一本都没传到', 'local result headline from submitted answers');
+  ok(!('result' in S), 'resultInfo does not mutate state');
+  eq(S.phase, 'REVEAL', 'computing local result keeps REVEAL');
+  // 旧 RESULT 状态仍可读（兼容）：正常流程不再自动进入
+  const Leg = G.clone(S);
+  Leg.phase = 'RESULT';
+  Leg.result = G.clone(info);
+  G.hostAdvance(Leg, { now: 999999 });
+  eq(Leg.phase, 'RESULT', 'hostAdvance stays RESULT');
+  const subResult = doAct(Leg, 0, 'submit', { kind: 'guess', text: 'x' }, 500);
   ok(!subResult.accepted && subResult.reason === 'GAME_OVER', 'submit in RESULT rejected');
-  // 直接查看结算（skipAll）
-  const R = newGame(3, { timed: false, wordMode: 'free' });
-  for (let st = 0; st < 3; st++) submitAll(R, 200 + st * 10);
-  const skip2 = doAct(R, 2, 'seen', { skipAll: true });
-  ok(skip2.accepted, 'skipAll accepted');
-  eq(R.revealSeen, { 2: { count: 3, skip: true } }, 'skipAll sets count N skip true');
-  eq(G.revealProgressOf(R, 2), { count: 3, skip: true, done: true }, 'skip progress done');
-  eq(G.seenSeats(R), [2], 'skip counts seat done');
-  eq(R.phase, 'REVEAL', 'one skip does not end REVEAL');
-  const dupSkip = doAct(R, 2, 'seen', { skipAll: true });
-  ok(!dupSkip.accepted && dupSkip.reason === 'already-seen', 'duplicate skipAll rejected');
-  for (let i = 0; i < 3; i++) ok(doAct(R, 0, 'seen', {}).accepted, 'seat0 sees album ' + i);
-  eq(G.revealProgressOf(R, 0), { count: 3, skip: false, done: true }, 'seat0 naturally done');
-  const skip0 = doAct(R, 0, 'seen', { skipAll: true });
-  ok(skip0.accepted, 'skipAll allowed after natural completion for early result');
-  eq(G.revealProgressOf(R, 0), { count: 3, skip: true, done: true }, 'seat0 now skip');
-  eq(R.phase, 'REVEAL', 'seat1 still viewing');
-  const skip1 = doAct(R, 1, 'seen', { skipAll: true });
-  ok(skip1.accepted, 'last seat skipAll accepted');
-  eq(R.phase, 'RESULT', 'all skipped -> auto RESULT');
-  ok(R.result && R.result.totalAlbums === 3, 'skipped result computed');
-  // submitAct seen 校验 / pending
-  const Q = newGame(3, { timed: false, wordMode: 'free' });
-  for (let st = 0; st < 3; st++) submitAll(Q, 300 + st * 10);
-  const qBad = G.submitAct(Q, 1, 'seen', { album: 99 }, 400);
-  ok(!qBad.ok && qBad.error === 'INVALID_ACT', 'submitAct seen bad album rejected');
-  const qGood = G.submitAct(Q, 1, 'seen', { album: 1 }, 401);
-  ok(qGood.ok && qGood.act.payload.album === 1, 'submitAct seen normalizes album');
-  const qDup = G.submitAct(Q, 1, 'seen', {}, 402);
-  ok(!qDup.ok && qDup.error === 'PENDING', 'submitAct seen pending blocked');
-  // endGame 任意对局阶段
+  // endGame 任意对局阶段（含 REVEAL）
   for (const phase of ['PROMPT', 'TASK', 'REVEAL', 'RESULT']) {
     const T = newGame(3, { timed: true, wordMode: 'free', now: 10 });
     T.phase = phase;
@@ -636,12 +593,6 @@ section('8. 独立翻看与自动结算');
   }
   const egNonHost = G.hostControl(newGame(3), 'endGame', { seat: 2 });
   ok(!egNonHost.accepted && egNonHost.reason === 'NOT_HOST', 'endGame non-host rejected');
-  // 过期 seen stageSeq
-  const Rstale = newGame(3, { timed: false, wordMode: 'free' });
-  for (let st = 0; st < 3; st++) submitAll(Rstale, 100 + st * 10);
-  const staleSeen = G.applyAct(Rstale, G.makeAct(1, 'seen', {}, 999, Rstale.stageSeq - 1), { now: 999 });
-  ok(!staleSeen.accepted && staleSeen.reason === 'STALE_STAGE', 'stale seen rejected');
-  eq(Rstale.revealSeen, {}, 'fresh REVEAL has no stale seen');
 }
 
 /* ============================================================
@@ -850,24 +801,6 @@ section('11. 自动计分 / 奖项');
    ============================================================ */
 section('12. 全场结果');
 {
-  function finishAllSeen(S, now) {
-    S.phase = 'REVEAL';
-    S.revealSeen = {};
-    for (const seat of S.order) S.revealSeen[String(seat)] = { count: S.order.length, skip: false };
-    G.hostAdvance(S, { now: now || 9000 });
-    return S;
-  }
-  function buildFinished(resultsPages) {
-    const S = newGame(3, { timed: false, wordMode: 'free' });
-    S.albums = resultsPages.map((pages, j) => ({ owner: S.order[j], pages: pages }));
-    S.albums.forEach((a, j) => {
-      for (let k = 0; k < 3; k++) {
-        const expectedAuthor = G.authorOf(S, j, k);
-        if (a.pages[k] && a.pages[k].author === undefined) a.pages[k].author = expectedAuthor;
-      }
-    });
-    return finishAllSeen(S);
-  }
   function pages3(original, drawingAuthor, guess2, drawingAuthor3, guessAuthor3) {
     // N=3 only pages 0,1,2
     return [
@@ -879,13 +812,6 @@ section('12. 全场结果');
   // album0: owner0; page0 seat0 '猫'; page1 seat1 draw; page2 seat2 guess '猫' => success; scores 0:1,1:1,2:1; mvp1
   // album1: owner1; authors page0 seat1, page1 seat2, page2 seat0. original '狗'; guess '狗' => success; scores 0:1,1:1,2:1; mvp2
   // album2: owner2; authors page0 seat2, page1 seat0, page2 seat1. original '鸟'; guess '鱼' => offtrack; guesser seat1 0; draw seat0 0; owner2 0; all 0.
-  const S = buildFinished([
-    pages3('猫', 1, '猫'),
-    pages3('狗', 1, '狗'),
-    pages3('鸟', 1, '鱼'),
-  ]);
-  // 修正 album1/2 作者：buildFinished 不改已有 author；重设正确作者
-  // 上面 pages3 的 author 写死 0/1/2，不符传本规则，直接重建更准确手动构造：
   const T = newGame(3, { timed: false, wordMode: 'free' });
   T.albums[0].pages = [
     { author: G.authorOf(T, 0, 0), missing: false, text: '猫' },
@@ -902,41 +828,41 @@ section('12. 全场结果');
     { author: G.authorOf(T, 2, 1), missing: false, drawing: TINY_DRAWING },
     { author: G.authorOf(T, 2, 2), missing: false, text: '鱼' },
   ];
-  finishAllSeen(T);
-  eq(T.phase, 'RESULT', 'T result phase');
-  const expected = G.resultInfo(T);
-  eq(T.result, expected, 'stored result equals resultInfo');
-  eq(T.result.successAlbums, 2, 'successAlbums 2');
-  eq(T.result.totalAlbums, 3, 'totalAlbums 3');
-  eq(T.result.headline, '3 本传到了 2 本', 'headline 2 of 3');
-  eq(T.result.subline, '跑偏的才最好笑', 'subline');
+  T.phase = 'REVEAL';
+  const TR = G.resultInfo(T);
+  eq(T.phase, 'REVEAL', 'result computed locally at REVEAL');
+  ok(!('result' in T), 'no shared result stored for local summary');
+  eq(TR.successAlbums, 2, 'successAlbums 2');
+  eq(TR.totalAlbums, 3, 'totalAlbums 3');
+  eq(TR.headline, '3 本传到了 2 本', 'headline 2 of 3');
+  eq(TR.subline, '跑偏的才最好笑', 'subline');
   // 各本作者得分：
   // album0: page2 author order[2]=2 guess +1; draw page1 author order[1]=1 +1; owner0 +1 => 0:1,1:1,2:1; mvp[1]
   // album1: page2 author order[(1+2)%3]=0 guess +1; draw page1 author order[2]=2 +1; owner order[1]=1 +1 => 0:1,1:1,2:1; mvp[2]
   // album2: guess page2 author order[(2+2)%3]=1 text鱼 vs source page0鸟 no; draw page1 author order[0]=0 no; owner2 no => all0; mvp[]
-  eq(T.result.scores, { 0: 2, 1: 2, 2: 2 }, 'result cumulative scores');
-  eq(T.result.ranking, [{ seat: 0, score: 2 }, { seat: 1, score: 2 }, { seat: 2, score: 2 }], 'ranking ties seat asc');
-  eq(T.result.mvpWinners, [0, 1, 2], 'mvpWinners all tie');
+  eq(TR.scores, { 0: 2, 1: 2, 2: 2 }, 'result cumulative scores');
+  eq(TR.ranking, [{ seat: 0, score: 2 }, { seat: 1, score: 2 }, { seat: 2, score: 2 }], 'ranking ties seat asc');
+  eq(TR.mvpWinners, [0, 1, 2], 'mvpWinners all tie');
   const sum = G.sumAlbumScores(T);
   eq(sum.guess, { 0: 1, 1: 0, 2: 1 }, 'sum guess breakdown');
   eq(sum.draw, { 0: 0, 1: 1, 2: 1 }, 'sum draw breakdown');
   eq(sum.owner, { 0: 1, 1: 1, 2: 0 }, 'sum owner breakdown');
-  eq(sum.scores, T.result.scores, 'sum total matches result');
+  eq(sum.scores, TR.scores, 'sum total matches result');
   eq(sum.successAlbums, 2, 'sum successAlbums');
   // 全都传到 / 一本没传到
   const ALL = newGame(3, { timed: false, wordMode: 'free' });
   ALL.albums.forEach(function (a, j) {
-    const orig = S.order[j] + '题';
+    const orig = ALL.order[j] + '题';
     a.pages = [
       { author: G.authorOf(ALL, j, 0), missing: false, text: orig },
       { author: G.authorOf(ALL, j, 1), missing: false, drawing: TINY_DRAWING },
       { author: G.authorOf(ALL, j, 2), missing: false, text: orig },
     ];
   });
-  finishAllSeen(ALL);
-  eq(ALL.result.headline, '全都传到了', 'all success headline');
-  eq(ALL.result.subline, '你们是不是会读心', 'all success subline');
-  eq(ALL.result.successAlbums, 3, 'all success count');
+  const ALLR = G.resultInfo(ALL);
+  eq(ALLR.headline, '全都传到了', 'all success headline');
+  eq(ALLR.subline, '你们是不是会读心', 'all success subline');
+  eq(ALLR.successAlbums, 3, 'all success count');
   const NONE = newGame(3, { timed: false, wordMode: 'free' });
   NONE.albums.forEach(function (a, j) {
     a.pages = [
@@ -945,10 +871,10 @@ section('12. 全场结果');
       { author: G.authorOf(NONE, j, 2), missing: false, text: '错' + j },
     ];
   });
-  finishAllSeen(NONE);
-  eq(NONE.result.headline, '一本都没传到', 'none success headline');
-  eq(NONE.result.successAlbums, 0, 'none success count');
-  eq(NONE.result.mvpWinners, [], 'none all zero -> mvpWinners empty');
+  const NONER = G.resultInfo(NONE);
+  eq(NONER.headline, '一本都没传到', 'none success headline');
+  eq(NONER.successAlbums, 0, 'none success count');
+  eq(NONER.mvpWinners, [], 'none all zero -> mvpWinners empty');
   // 全 0 结果
   const ZERO = { order: [0, 1, 2], names: { 0: 'A', 1: 'B', 2: 'C' } };
   const zr = G.resultInfo(ZERO);
@@ -989,33 +915,32 @@ section('13. 离席');
   const pfDep = G.pageFor(S, 1, 1);
   eq(S.albums[pfDep.albumIndex].pages[1], { author: 1, missing: true, drawing: null }, 'departed draw page filled missing on advance');
 
-  // 离席清理 acts 与当前 revealSeen
+  // 离席清理 acts；REVEAL 不再维护共享翻看进度、不会自动进入 RESULT
   const Rmid = newGame(3, { timed: false, wordMode: 'free' });
   for (let st = 0; st < 3; st++) submitAll(Rmid, 100 + st * 10);
   eq(Rmid.phase, 'REVEAL', 'Rmid in REVEAL');
-  Rmid.acts['1'] = G.makeAct(1, 'seen', { album: 1 }, 500, Rmid.stageSeq);
-  Rmid.revealSeen = { 0: { count: 1, skip: false }, 1: { count: 2, skip: false }, 2: { count: 0, skip: false } };
+  Rmid.acts['1'] = G.makeAct(1, 'submit', { kind: 'guess', text: 'x' }, 500, Rmid.stageSeq);
+  const seqRmid = Rmid.stageSeq;
   const Rmid2 = G.markDeparted(Rmid, 1, { now: 600 });
   eq(Rmid2, Rmid, 'same state');
   eq(Rmid.phase, 'REVEAL', 'still REVEAL active 2');
   ok(!Rmid.acts['1'], 'departed act removed');
-  eq(Rmid.revealSeen, { 0: { count: 1, skip: false }, 2: { count: 0, skip: false } }, 'departed revealSeen removed; others kept');
-  ok(!G.allSeen(Rmid), 'others not done yet');
-  // 离席后剩下的人已看完 -> 自动进入 RESULT
+  ok(!('revealSeen' in Rmid), 'departure does not add revealSeen');
+  eq(Rmid.stageSeq, seqRmid, 'departure in REVEAL keeps stageSeq');
+  ok(G.activeSeats(Rmid).length === 2, 'active seats reduced to 2');
+  // 剩余两人仍在 REVEAL 本地看本子，结果按全部册子本地计算（含离席者）
+  const rmidInfo = G.resultInfo(Rmid);
+  eq(rmidInfo.totalAlbums, 3, 'local result still includes departed album');
+  eq(Rmid.phase, 'REVEAL', 'not auto advanced to RESULT after departure');
   const R = newGame(3, { timed: false, wordMode: 'free' });
   for (let st = 0; st < 3; st++) submitAll(R, 100 + st * 10);
   eq(R.phase, 'REVEAL', 'R in REVEAL');
-  R.acts['1'] = G.makeAct(1, 'seen', { album: 1 }, 500, R.stageSeq);
-  R.revealSeen = {
-    0: { count: 3, skip: false }, 1: { count: 1, skip: false }, 2: { count: 3, skip: false }
-  };
-  ok(!G.allSeen(R), 'seat1 still viewing before departure');
+  R.acts['1'] = G.makeAct(1, 'submit', { kind: 'guess', text: 'y' }, 500, R.stageSeq);
   const R2 = G.markDeparted(R, 1, { now: 600 });
   eq(R2, R, 'same state');
   ok(!R.acts['1'], 'departed act removed R');
-  eq(R.revealSeen, { 0: { count: 3, skip: false }, 2: { count: 3, skip: false } }, 'departed revealSeen removed; others kept R');
-  ok(G.allSeen(R), 'remaining all seen -> allSeen true');
-  eq(R.phase, 'RESULT', 'remaining all seen -> auto RESULT after departure');
+  eq(R.phase, 'REVEAL', 'remaining active stay in REVEAL until host ends game');
+  ok(!('revealSeen' in R) && !('result' in R), 'no shared reveal/result fields after departure');
   // RESULT 阶段离席不回溯结果
   const S4 = newGame(4, { timed: false, wordMode: 'free' });
   S4.phase = 'RESULT';
@@ -1079,9 +1004,11 @@ section('14. toWaiting / 再来一局');
   eq(next.phase, 'PROMPT', 'new game fresh PROMPT');
   eq(next.albums.every(a => a.pages.every(p => p === null)), true, 'new game pages empty');
   eq(next.acts, {}, 'new game acts empty');
-  eq(next.revealSeen, {}, 'new game revealSeen empty');
+  ok(!('revealSeen' in next), 'new game has no revealSeen');
   ok(!('album' in next) && !('stampResults' in next), 'new game has no legacy album/stampResults');
-  eq(next.result, null, 'new game result null');
+  ok(!('result' in next), 'new game has no stored result');
+  ok(!('deck' in next) && !('deckCursor' in next) && !('wordRerolls' in next), 'new game has no deck/reroll fields');
+  eq(next.wordOffers, {}, 'new game free mode has no offers');
 }
 
 /* ============================================================
@@ -1173,10 +1100,12 @@ section('15. mergeState');
   eq(G.mergeState(null, game, { isHost: false, seat: 1 }).gameNo, game.gameNo, 'merge null local');
   ok(G.mergeState(game, null, { isHost: false, seat: 1 }).gameNo === game.gameNo, 'merge null remote');
   // 成员 host 字段 drift 相关字段都在 HOST_FIELDS
-  for (const k of ['phase', 'stageSeq', 'order', 'names', 'departed', 'wordMode', 'timed', 'deck', 'deckCursor', 'wordOffers', 'wordRerolls', 'deadline', 'hostNow', 'step', 'albums', 'revealSeen', 'result']) {
+  for (const k of ['phase', 'stageSeq', 'order', 'names', 'departed', 'wordMode', 'timed', 'wordOffers', 'deadline', 'hostNow', 'step', 'albums']) {
     ok(G.HOST_FIELDS.indexOf(k) >= 0, 'HOST_FIELDS includes ' + k);
   }
-  ok(G.HOST_FIELDS.indexOf('album') < 0 && G.HOST_FIELDS.indexOf('stampResults') < 0, 'HOST_FIELDS removed album/stampResults');
+  for (const k of ['deck', 'deckCursor', 'wordRerolls', 'revealSeen', 'result', 'album', 'stampResults']) {
+    ok(G.HOST_FIELDS.indexOf(k) < 0, 'HOST_FIELDS removed ' + k);
+  }
 }
 
 /* ============================================================
@@ -1212,32 +1141,39 @@ section('16. 文案 / 辅助');
   eq(G.validateName('一'.repeat(12)).ok, true, 'validateName 12 chars');
   eq(G.validateName('一'.repeat(13)).ok, false, 'validateName 13 chars rejected');
   eq(G.validateName('  ').ok, false, 'validateName blank rejected');
-  // submitAct 本地排队 / 覆盖规则
+  // submitAct 仅接受 submit；重复提交本地锁定 PENDING
   const Q = newGame(3, { timed: false, wordMode: 'cards' });
-  const sr1 = G.submitAct(Q, 1, 'rerollWords', {}, 100);
-  ok(sr1.ok, 'submitAct reroll queued');
-  const sr2 = G.submitAct(Q, 1, 'rerollWords', {}, 101);
-  ok(sr2.ok, 'submitAct reroll can overwrite reroll');
-  const sr3 = G.submitAct(Q, 1, 'submit', { kind: 'prompt', text: '题' }, 102);
-  ok(!sr3.ok && sr3.error === 'PENDING', 'submitAct blocked while reroll pending');
+  const qReroll = G.submitAct(Q, 1, 'rerollWords', {}, 100);
+  ok(!qReroll.ok && qReroll.error === 'INVALID_ACT', 'submitAct rerollWords rejected');
+  const qSeen = G.submitAct(Q, 1, 'seen', {}, 101);
+  ok(!qSeen.ok && qSeen.error === 'INVALID_ACT', 'submitAct seen rejected');
   const srHost = G.submitAct(Q, 0, 'submit', { kind: 'prompt', text: '题' }, 103);
   ok(srHost.ok, 'submitAct own submit queued');
   const srDup = G.submitAct(Q, 0, 'submit', { kind: 'prompt', text: '改' }, 104);
   ok(!srDup.ok && srDup.error === 'PENDING', 'submitAct locked once queued');
+  const srMember = G.submitAct(Q, 1, 'submit', { kind: 'prompt', text: '题1' }, 105);
+  ok(srMember.ok, 'submitAct member submit queued');
   // hostTick 应用 acts
-  const changed = G.hostTick(Q, { bank: W, rng: makeRng(1), now: 200 });
+  const changed = G.hostTick(Q, { now: 200 });
   ok(changed, 'hostTick changed state');
   eq(JSON.stringify(Q.acts), '{}', 'acts cleared after hostTick');
   eq(Q.albums[0].pages[0].text, '题', 'hostTick applied seat0 submit');
-  eq(Q.wordRerolls['1'], 1, 'hostTick applied seat1 pending reroll');
-  const pf1 = G.pageFor(Q, 1, 0);
-  ok(Q.albums[pf1.albumIndex].pages[0] === null, 'seat1 reroll did not submit');
-  const sr4 = G.submitAct(Q, 1, 'submit', { kind: 'prompt', text: '题' }, 205);
-  ok(sr4.ok, 'submitAct allowed after pending cleared');
-  G.hostTick(Q, { bank: W, rng: makeRng(2), now: 206 });
-  eq(Q.albums[pf1.albumIndex].pages[0].text, '题', 'hostTick applied seat1 submit');
+  eq(Q.albums[G.pageFor(Q, 1, 0).albumIndex].pages[0].text, '题1', 'hostTick applied seat1 submit');
+  ok(!G.actRelevantToState(Q, srHost.act), 'applied submit act no longer relevant');
+  const staleMember = G.clone(Q);
+  staleMember.acts = { '0': G.clone(srHost.act) };
+  const mergedStale = G.mergeState(staleMember, Q, { seat: 0, isHost: false });
+  ok(!mergedStale.acts || !mergedStale.acts['0'], 'member merge does not resurrect applied submit');
   eq(Q.phase, 'PROMPT', '2/3 seats still PROMPT after hostTick');
+  const srLast = G.submitAct(Q, 2, 'submit', { kind: 'prompt', text: '题2' }, 205);
+  ok(srLast.ok, 'submitAct last seat queued');
+  G.hostTick(Q, { bank: W, rng: makeRng(2), now: 206 });
+  eq(Q.phase, 'TASK', 'all seats applied advances to TASK');
+  eq(Q.step, 1, 'advanced to draw step');
+  const pfLast = G.pageFor(Q, 2, 0);
+  eq(Q.albums[pfLast.albumIndex].pages[0].text, '题2', 'hostTick applied seat2 submit');
 }
+
 
 /* ============================================================
    汇总

@@ -225,20 +225,37 @@
     try { if (window.BG && typeof BG.onlineStart === 'function') BG.onlineStart(players); } catch (e) {}
   }
 
-  function _noteResult(state) {
-    if (!sync.isHost() || !state || state.phase !== 'RESULT') return;
+  function _resultTagOf(state) {
+    let tag = 'offtrack';
+    try {
+      const G = _Game();
+      const r = state.result || (G && typeof G.resultInfo === 'function' ? G.resultInfo(state) : null);
+      if (r && Number(r.successAlbums) > 0) tag = 'success';
+    } catch (e) {}
+    return tag;
+  }
+
+  function _recordResult(state) {
     const no = Number(state.gameNo) || 0;
     if (_trackGameNo !== no || _trackEnded) return;
     _trackEnded = true;
     _writeTrackRound(no, true);
-    let tag = 'offtrack';
-    try {
-      const r = state.result;
-      if (r && Number(r.successAlbums) > 0) tag = 'success';
-    } catch (e) {}
+    const tag = _resultTagOf(state);
     try {
       if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd(tag);
     } catch (e) {}
+  }
+
+  function _noteResult(state) {
+    if (!sync.isHost() || !state || state.phase !== 'RESULT') return;
+    _recordResult(state);
+  }
+
+  function noteLocalResult(state) {
+    if (!sync.isHost() || !_isGamePhase(state)) return;
+    if (state.phase !== 'REVEAL' && state.phase !== 'RESULT') return;
+    _noteGameStart(state);
+    _recordResult(state);
   }
 
   function _endActiveRound(result) {
@@ -296,8 +313,7 @@
     const base = (G && Array.isArray(G.HOST_FIELDS) && G.HOST_FIELDS.length)
       ? G.HOST_FIELDS
       : ['phase', 'stageSeq', 'order', 'names', 'departed', 'wordMode', 'timed',
-        'deck', 'deckCursor', 'wordOffers', 'wordRerolls', 'deadline', 'hostNow',
-        'step', 'albums', 'revealSeen', 'result'];
+        'wordOffers', 'deadline', 'hostNow', 'step', 'albums'];
     return ['gameNo', 'schema', 'pending'].concat(base);
   }
 
@@ -969,6 +985,7 @@
     setWaiting: setWaiting,
     getPending: getPending,
     getLocalState: getLocalState,
+    noteLocalResult: noteLocalResult,
     getRoomView: getRoomView,
     getSeats: getSeats,
     getSeat: getSeat,

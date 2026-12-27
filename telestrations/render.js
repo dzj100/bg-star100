@@ -48,7 +48,10 @@
   var _clearTimer = null;
   var _autoSubmitTriedKey = '';
   var _submitting = false;
-  var _seenBusy = false;
+  var _wordGroup = 0;
+  var _wordGroupKey = '';
+  var _revealCount = 0;
+  var _revealKey = '';
   var _nextRoundBusy = false;
   var _endGameBusy = false;
   var _starting = false;
@@ -136,6 +139,12 @@
     var m = d.getMonth() + 1;
     var day = d.getDate();
     return y + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+  }
+
+  function fmtFileStamp(ts) {
+    var d = new Date(ts || Date.now());
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
   }
 
   function toast(msg, kind) {
@@ -293,7 +302,7 @@
               '<tr><td><b>画画</b></td><td>拿到上一页的句子，在 4:3 画纸上画出来；后面的人只看得到画。</td></tr>' +
               '<tr><td><b>猜词</b></td><td>看到上一页的画，猜一句它画的是什么；猜词不限时，大胆猜，跑偏才好玩。</td></tr>' +
               '<tr><td><b>继续传</b></td><td>画和猜交替，直到每本传话本传回主人手里。</td></tr>' +
-              '<tr><td><b>看本子</b></td><td>每人先看自己的传话本，点「看完了」自动翻到下一位的本子，直到所有人的本子都看完后进入全场结算；也可以随时点「直接查看结算」先看全场结果。</td></tr>' +
+              '<tr><td><b>看本子</b></td><td>每人先看自己的传话本，点「看 xxx 的作品」翻到下一位的本子，最后一本看完直接进入全场结算；也可以随时点「直接查看结算」先看全场结果。</td></tr>' +
             '</tbody>' +
           '</table></div>' +
         '</section>' +
@@ -332,7 +341,7 @@
           '</table></div>' +
           '<ul>' +
             '<li>出题和画画到点时，写了、画了多少算多少；没来得及交的页会记成缺失页。</li>' +
-            '<li>猜词、翻看本子始终不限时，各自点「看完了」自动翻到下一本，所有人都看完后自动进入全场结算。</li>' +
+            '<li>猜词、翻看本子始终不限时，各自点「看下一位的作品」翻到下一本，最后一本看完直接进入全场结算。</li>' +
             '<li>所有提交交出去就不能改了。</li>' +
             '<li>掉线或关掉网页时座位会留着，用原链接回来会回到当前进度。</li>' +
           '</ul>' +
@@ -435,7 +444,10 @@
     _menuOpen = false;
     _endArmed = false;
     _endGameBusy = false;
-    _seenBusy = false;
+    _wordGroup = 0;
+    _wordGroupKey = '';
+    _revealCount = 0;
+    _revealKey = '';
     _nextRoundBusy = false;
     _submitting = false;
     _autoSubmitTriedKey = '';
@@ -796,7 +808,10 @@
     _resetClockCache();
     _autoSubmitTriedKey = '';
     _submitting = false;
-    _seenBusy = false;
+    _wordGroup = 0;
+    _wordGroupKey = '';
+    _revealCount = 0;
+    _revealKey = '';
     _nextRoundBusy = false;
     _endGameBusy = false;
     _pickedWord = '';
@@ -1251,55 +1266,36 @@
     });
   }
 
-  function _onSeenClick() {
-    if (_seenBusy) return;
-    var st = _state;
-    if (!st || st.phase !== 'REVEAL' || _isEarlyResult(st)) return;
+  function _revealPrimaryLabel(st) {
     var seat = getSeatOf(st);
-    var prog = _effectiveRevealProgress(st, seat);
-    if (prog.done || _pendingSeenOf(st, seat)) return;
-    var album = _effectiveRevealAlbum(st, seat);
-    if (album === null) return;
-    _seenBusy = true;
-    _updateRevealControls();
-    var r = null;
-    try { r = CQN.sendAct('seen', { album: album }); } catch (e) { r = { ok: false, error: 'SEND_FAILED' }; }
-    _seenBusy = false;
-    if (!r || !r.ok) {
-      if (r && (r.error === 'already-seen' || r.error === 'WRONG_PHASE' || r.error === 'GAME_OVER')) {
-        _updateRevealControls();
-        _handleResync(r.error);
-        return;
-      }
-      toast(G.errorText(r && r.error) || '确认失败，请重试', 'err');
-      _updateRevealControls();
-      _handleResync(r && r.error);
-    }
+    var order = _revealOrderOf(st, seat);
+    var prog = _localRevealProgress(st);
+    var nextIdx = prog.count + 1;
+    if (nextIdx >= order.length) return '查看全场结算';
+    return '看 ' + G.nameOf(st, order[nextIdx]) + ' 的作品';
+  }
+
+  function _onSeenClick() {
+    var st = _state;
+    if (!st || st.phase !== 'REVEAL') return;
+    var order = _revealOrderOf(st, getSeatOf(st));
+    if (!order.length) return;
+    var prog = _localRevealProgress(st);
+    if (prog.done) return;
+    _revealCount = Math.min(order.length, prog.count + 1);
+    _localPage = 0;
+    applyRemote(st, { status: 'playing' });
   }
 
   function _onDirectResultClick() {
-    if (_seenBusy) return;
     var st = _state;
-    if (!st || st.phase !== 'REVEAL' || _isEarlyResult(st)) return;
-    var seat = getSeatOf(st);
-    var prog = _effectiveRevealProgress(st, seat);
-    if (prog.skip && prog.done) return;
-    if (_pendingSeenOf(st, seat)) return;
-    _seenBusy = true;
-    _updateRevealControls();
-    var r = null;
-    try { r = CQN.sendAct('seen', { skipAll: true }); } catch (e) { r = { ok: false, error: 'SEND_FAILED' }; }
-    _seenBusy = false;
-    if (!r || !r.ok) {
-      if (r && (r.error === 'already-seen' || r.error === 'WRONG_PHASE' || r.error === 'GAME_OVER')) {
-        _updateRevealControls();
-        _handleResync(r.error);
-        return;
-      }
-      toast(G.errorText(r && r.error) || '操作失败，请重试', 'err');
-      _updateRevealControls();
-      _handleResync(r && r.error);
-    }
+    if (!st || st.phase !== 'REVEAL') return;
+    var order = _revealOrderOf(st, getSeatOf(st));
+    var N = order.length;
+    if (!N) return;
+    _revealCount = N;
+    _localPage = 0;
+    applyRemote(st, { status: 'playing' });
   }
 
   function _onNextRoundClick() {
@@ -2230,25 +2226,26 @@
     if (!lock || lock.mode !== 'open' || lock.kind !== 'prompt') return;
     var st = _state;
     if (!st || st.wordMode !== 'cards') return;
-    var left = Number(st.wordRerolls && st.wordRerolls[String(getSeatOf(st))]) || 0;
-    if (left <= 0) { toast(G.errorText('no-rerolls'), 'warn'); return; }
-    var r = null;
-    try { r = CQN.sendAct('rerollWords', {}); } catch (e) { r = { ok: false, error: 'SEND_FAILED' }; }
-    if (!r || !r.ok) {
-      if (r && r.error !== 'PENDING') {
-        toast(G.errorText(r && r.error), 'err');
-        _handleResync(r && r.error);
-      } else {
-        toast('上一张词卡还在路上，稍等一下再换', 'warn');
-      }
+    var seat = getSeatOf(st);
+    var ws = _wordGroupState(st, seat);
+    if (ws.group >= ws.maxGroup) { toast(G.errorText('no-rerolls'), 'warn'); return; }
+    _wordGroup = ws.group + 1;
+    var oldPicked = _pickedWord;
+    _pickedWord = '';
+    var ta = $('answerInput');
+    if (ta && oldPicked && ta.value === oldPicked) {
+      ta.value = '';
+      _textTouched = false;
+      _scheduleDraftSave();
     }
+    _updatePromptOffers(st);
   }
 
   /* ============================================================
      HUD / 玩家条 / 游戏外壳
      ============================================================ */
 
-  function _offersOf(st, seat) {
+  function _allOffersOf(st, seat) {
     if (!st || st.wordMode !== 'cards') return [];
     var raw = st.wordOffers && st.wordOffers[String(seat)];
     if (!Array.isArray(raw)) return [];
@@ -2258,10 +2255,35 @@
     });
   }
 
+  function _wordGroupKeyOf(st, seat) {
+    return String(_roomCode || '') + '|' + (Number(st.gameNo) || 0) + '|' + (Number(st.stageSeq) || 0) + '|' + String(seat);
+  }
+
+  function _wordGroupState(st, seat) {
+    var all = _allOffersOf(st, seat);
+    var size = (G && G.LIMITS && Number(G.LIMITS.wordOffers)) || 3;
+    if (!(size > 0)) size = 3;
+    var maxGroup = Math.max(0, Math.floor(all.length / size) - 1);
+    var key = _wordGroupKeyOf(st, seat);
+    if (_wordGroupKey !== key) {
+      _wordGroupKey = key;
+      _wordGroup = 0;
+    }
+    var g = Number(_wordGroup) || 0;
+    if (g < 0) g = 0;
+    if (g > maxGroup) g = maxGroup;
+    _wordGroup = g;
+    return { all: all, size: size, maxGroup: maxGroup, group: g };
+  }
+
+  function _offersOf(st, seat) {
+    var ws = _wordGroupState(st, seat);
+    return ws.all.slice(ws.group * ws.size, (ws.group + 1) * ws.size);
+  }
+
   function _rerollsOf(st, seat) {
-    if (!st) return 0;
-    var n = Number(st.wordRerolls && st.wordRerolls[String(seat)]);
-    return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    var ws = _wordGroupState(st, seat);
+    return Math.max(0, ws.maxGroup - ws.group);
   }
 
   function _nextSeat(st, seat) {
@@ -2273,14 +2295,6 @@
     }
     if (idx < 0) idx = 0;
     return st.order[(idx + 1) % st.order.length];
-  }
-
-  function _pendingSeenOf(st, seat) {
-    if (!st || !st.acts) return null;
-    var act = st.acts[String(seat)];
-    if (!act || act.type !== 'seen') return null;
-    if (Number(act.stageSeq) !== Number(st.stageSeq)) return null;
-    return (act.payload && typeof act.payload === 'object') ? act.payload : {};
   }
 
   function _revealOrderOf(st, seat) {
@@ -2295,70 +2309,47 @@
     return out;
   }
 
-  function _effectiveRevealProgress(st, seat) {
-    var out = { count: 0, skip: false, done: false };
-    if (!st) return out;
+  function _revealLocalKey(st, seat) {
+    return String(_roomCode || '') + '|' + (Number(st.gameNo) || 0) + '|' + (Number(st.stageSeq) || 0) + '|' + String(seat);
+  }
+
+  function _localRevealProgress(st) {
     var N = 0;
     if (G && typeof G.pageCount === 'function') {
       try { N = Number(G.pageCount(st)) || 0; } catch (e) { N = 0; }
     }
-    if (!N) N = Array.isArray(st.order) ? st.order.length : 0;
-    if (G && typeof G.revealProgressOf === 'function') {
-      try {
-        var raw = G.revealProgressOf(st, seat) || {};
-        out.count = Math.max(0, Math.min(N, Number(raw.count) || 0));
-        out.skip = raw.skip === true;
-        out.done = raw.done === true || (N > 0 && out.count >= N);
-      } catch (e) {}
-    } else {
-      var rv = st.revealSeen && st.revealSeen[String(seat)];
-      if (rv && typeof rv === 'object') {
-        out.count = Math.max(0, Math.min(N, Number(rv.count) || 0));
-        out.skip = rv.skip === true;
-      } else if (typeof rv === 'number' && isFinite(rv)) {
-        out.count = Math.max(0, Math.min(N, Math.floor(rv)));
-      }
-      out.done = N > 0 && out.count >= N;
+    if (!N) N = Array.isArray(st && st.order) ? st.order.length : 0;
+    var seat = getSeatOf(st);
+    var key = _revealLocalKey(st, seat);
+    if (_revealKey !== key) {
+      _revealKey = key;
+      _revealCount = 0;
     }
-    var pend = _pendingSeenOf(st, seat);
-    if (pend) {
-      if (pend.skipAll === true) {
-        out.count = N;
-        out.skip = true;
-        out.done = N > 0;
-      } else if (!out.done) {
-        out.count = Math.min(N, out.count + 1);
-        out.skip = false;
-        out.done = N > 0 && out.count >= N;
-      }
-    }
-    return out;
+    var c = Number(_revealCount) || 0;
+    if (c < 0) c = 0;
+    if (c > N) c = N;
+    _revealCount = c;
+    return { count: c, total: N, done: N > 0 && c >= N };
+  }
+
+  function _effectiveRevealProgress(st, seat) {
+    if (!st) return { count: 0, total: 0, done: false };
+    return _localRevealProgress(st);
   }
 
   function _effectiveRevealAlbum(st, seat) {
     if (!st) return null;
     var order = _revealOrderOf(st, seat);
     if (!order.length) return null;
-    var prog = _effectiveRevealProgress(st, seat);
+    var prog = _localRevealProgress(st);
     if (prog.count >= order.length) return null;
     return order[prog.count];
   }
 
-  function _isEarlyResult(st) {
-    if (!st || st.phase !== 'REVEAL') return false;
-    var prog = _effectiveRevealProgress(st, getSeatOf(st));
-    return prog.skip === true;
-  }
-
-  function _isRevealWaiting(st) {
-    if (!st || st.phase !== 'REVEAL' || _isEarlyResult(st)) return false;
-    var prog = _effectiveRevealProgress(st, getSeatOf(st));
-    return prog.done && !prog.skip;
-  }
-
   function _isResultViewState(st) {
     if (!st) return false;
-    return st.phase === 'RESULT' || _isEarlyResult(st);
+    if (st.phase === 'RESULT') return true;
+    return st.phase === 'REVEAL' && _localRevealProgress(st).done;
   }
 
   function _effectiveSubmittedSet(st) {
@@ -2481,9 +2472,6 @@
       else if (subs) {
         if (subs[key]) cls += ' is-done';
         else cls += ' is-waiting';
-      } else if (phase === 'REVEAL') {
-        if (_effectiveRevealProgress(st, seat).done) cls += ' is-seen';
-        else cls += ' is-waiting';
       }
       html += '<span class="' + cls + '" style="--seat:' + colorOf(seat) + '">' +
         '<span class="dot" style="--seat:' + colorOf(seat) + '"></span>' +
@@ -2517,9 +2505,9 @@
     var revealPart = '';
     if (st.phase === 'REVEAL') {
       var seat = getSeatOf(st);
-      var prog = _effectiveRevealProgress(st, seat);
+      var prog = _localRevealProgress(st);
       var cur = _effectiveRevealAlbum(st, seat);
-      var mode = prog.skip ? 'skip' : (prog.done ? 'wait' : ('a' + (cur === null ? '-' : cur)));
+      var mode = prog.done ? 'result' : ('a' + (cur === null ? '-' : cur));
       revealPart = mode + ':' + prog.count;
     } else if (st.phase === 'RESULT') {
       revealPart = 'result';
@@ -2555,8 +2543,7 @@
       return _guessTaskPanelHtml(st, lock);
     }
     if (st.phase === 'REVEAL') {
-      if (_isEarlyResult(st)) return _resultPanelHtml(st);
-      return _revealPanelHtml(st);
+      return _isResultViewState(st) ? _resultPanelHtml(st) : _revealPanelHtml(st);
     }
     if (st.phase === 'RESULT') return _resultPanelHtml(st);
     return '';
@@ -2665,10 +2652,11 @@
     var normalized = G.normalizeText(raw);
     var over = len > 40 || charLen(normalized) > 40;
     var vt = G.validateText(raw);
+    var seat = getSeatOf(st);
     var canSubmit = vt.ok && !over && !_submitting;
     var label;
     if (over) label = '太长了，最多 40 字';
-    else if (lock.kind === 'prompt') label = '写好了，传给 ' + G.nameOf(st, _nextSeat(st, getSeatOf(st)));
+    else if (lock.kind === 'prompt') label = '写好了，传给 ' + G.nameOf(st, _nextSeat(st, seat));
     else label = '就猜这个';
     var btn = $('submitWordBtn');
     if (btn) {
@@ -2883,11 +2871,6 @@
   function _updateRevealControls() {
     var st = _state;
     if (!st || st.phase !== 'REVEAL') return;
-    var wait = $('revealWaiting');
-    if (wait) {
-      wait.innerHTML = _revealWaitingInnerHtml(st);
-      return;
-    }
     var wrap = $('revealConfirm');
     if (!wrap) return;
     wrap.innerHTML = _revealConfirmInnerHtml(st);
@@ -3097,6 +3080,9 @@
       renderLanding();
       return;
     }
+    if (isResult && isHostNow()) {
+      try { if (window.CQN && CQN.noteLocalResult) CQN.noteLocalResult(state); } catch (e) {}
+    }
     var newKey = _stageKeyOf(state);
     var entering = _screen !== 'game' && _screen !== 'result';
     var stageChanged = entering || newKey !== _stageKey;
@@ -3114,7 +3100,6 @@
       _clearEndArmTimer();
       _menuOpen = false;
       _endArmed = false;
-      _seenBusy = false;
       _nextRoundBusy = false;
       _endGameBusy = false;
       _submitting = false;
@@ -3524,58 +3509,15 @@
   }
 
   function _revealConfirmInnerHtml(st) {
-    var mySeat = getSeatOf(st);
-    var pending = !!_pendingSeenOf(st, mySeat);
-    var disabled = (_seenBusy || pending) ? ' disabled' : '';
     return '' +
-      '<button type="button" class="btn btn-primary btn-lg btn-block seen-btn" id="seenBtn" data-act="seen"' + disabled + '>' + svg('ico-check') + '<span>看完了</span></button>' +
-      '<button type="button" class="btn btn-ghost btn-block direct-result-btn" id="directResultBtn" data-act="direct-result"' + disabled + '>' + svg('ico-crown') + '<span>直接查看结算</span></button>';
-  }
-
-  function _revealWaitingInnerHtml(st) {
-    var actives = [];
-    try { actives = G.activeSeats(st); } catch (e) { actives = []; }
-    if (!Array.isArray(actives)) actives = [];
-    var mySeat = getSeatOf(st);
-    var pending = !!_pendingSeenOf(st, mySeat);
-    var disabled = (_seenBusy || pending) ? ' disabled' : '';
-    var doneCount = 0;
-    var remaining = [];
-    for (var i = 0; i < actives.length; i++) {
-      if (_effectiveRevealProgress(st, actives[i]).done) doneCount += 1;
-      else remaining.push(actives[i]);
-    }
-    var html = '';
-    html += '<div class="seen-note is-done">你已经看完所有传话本啦</div>';
-    html += '<div class="reveal-waiting-sub">等其他人看完后自动进入全场结算（' + doneCount + ' / ' + actives.length + ' 人）</div>';
-    if (remaining.length) {
-      html += '<div class="unseen-list">还在看：<b>' + esc(_namesOf(st, remaining)) + '</b></div>';
-    }
-    html += '<div class="host-actions">' +
-      '<button type="button" class="btn btn-primary btn-lg btn-block direct-result-btn" id="directResultBtn" data-act="direct-result"' + disabled + '>' + svg('ico-crown') + '<span>直接查看结算</span></button>' +
-      '</div>';
-    return html;
+      '<button type="button" class="btn btn-primary btn-lg btn-block seen-btn" id="seenBtn" data-act="seen">' + svg('ico-check') + '<span>' + esc(_revealPrimaryLabel(st)) + '</span></button>' +
+      '<button type="button" class="btn btn-ghost btn-block direct-result-btn" id="directResultBtn" data-act="direct-result">' + svg('ico-crown') + '<span>直接查看结算</span></button>';
   }
 
   function _revealPanelHtml(st) {
-    if (_isRevealWaiting(st)) {
-      return '' +
-        '<section class="reveal-panel is-waiting" id="revealPanel">' +
-          '<div class="reveal-waiting" id="revealWaiting">' +
-            _revealWaitingInnerHtml(st) +
-          '</div>' +
-        '</section>';
-    }
     var mySeat = getSeatOf(st);
     var albumIndex = _effectiveRevealAlbum(st, mySeat);
-    if (albumIndex === null) {
-      return '' +
-        '<section class="reveal-panel is-waiting" id="revealPanel">' +
-          '<div class="reveal-waiting" id="revealWaiting">' +
-            _revealWaitingInnerHtml(st) +
-          '</div>' +
-        '</section>';
-    }
+    if (albumIndex === null) return '';
     var N = _pageN(st, albumIndex);
     var pagesN = _albumPages(st, albumIndex).length;
     var maxPage = Math.max(0, (pagesN || N) - 1);
@@ -3693,18 +3635,7 @@
       '<div class="bookshelf">' + booksHtml + '</div>';
 
     var actionHtml;
-    if (st.phase !== 'RESULT') {
-      var activeNow = [];
-      try { activeNow = G.activeSeats(st); } catch (e) { activeNow = []; }
-      var leftViewing = 0;
-      for (var ai = 0; ai < activeNow.length; ai++) {
-        if (!_effectiveRevealProgress(st, activeNow[ai]).done) leftViewing += 1;
-      }
-      var earlyNote = leftViewing > 0
-        ? ('还有 ' + leftViewing + ' 位玩家在看本子，全部看完后进入最终结算')
-        : '所有人都看完了，马上进入最终结算';
-      actionHtml = '<div class="host-actions"><div class="member-note">' + esc(earlyNote) + '</div></div>';
-    } else if (isHostNow()) {
+    if (isHostNow()) {
       actionHtml = '<div class="host-actions">' +
         '<button type="button" class="next-round-btn btn btn-primary btn-lg btn-block" id="nextRoundBtn" data-act="next-round"' + (_nextRoundBusy ? ' disabled' : '') + '>再来一局</button>' +
       '</div>';
@@ -4289,7 +4220,7 @@
 
     var ownerSeat = _ownerSeatOf(st, j);
     var ownerName = _seatName(st, ownerSeat);
-    var filename = '传情画意-' + safeName(ownerName) + '的传话本.png';
+    var filename = '传情画意-' + safeName(ownerName) + '的传话本-' + fmtFileStamp() + '.png';
 
     function finish(ok) {
       _downloadingBook = false;
