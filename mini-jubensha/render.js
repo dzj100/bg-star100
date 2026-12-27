@@ -221,7 +221,7 @@
           '<p class="landing-sub">读本、翻线索、讨论、投票，<br>把散落的细节拼成<strong>唯一真相</strong>。</p>' +
           '<div class="hero-teasers" aria-hidden="true">' +
             '<div class="hero-teaser">' + svgUse('mj-book', '0 0 100 80') + '<b>' + S().length + ' 本短本</b><span>3~6 人可选</span></div>' +
-            '<div class="hero-teaser">' + svgUse('mj-magnifier', '0 0 80 80') + '<b>本地搜证</b><span>翻牌零延迟</span></div>' +
+            '<div class="hero-teaser">' + svgUse('mj-magnifier', '0 0 80 80') + '<b>线索搜证</b><span>自选公开或隐藏</span></div>' +
             '<div class="hero-teaser">' + svgUse('mj-envelope', '0 0 100 80') + '<b>情感还原</b><span>不止推凶</span></div>' +
           '</div>' +
         '</section>' +
