@@ -242,6 +242,9 @@
         const G = _G();
         const st = _getLocalState();
         if (!G || !st || !st.phase) return;
+        const script = G.getScript ? G.getScript(st.scriptId) : null;
+        const step = script && G.stepInfo ? G.stepInfo(st, script) : null;
+        if (step && step.type === 'reveal') return;
         let next;
         try { next = G.markDeparted(st, info.seat); }
         catch (e) { console.warn('[MMN] markDeparted failed:', e); return; }

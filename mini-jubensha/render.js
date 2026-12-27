@@ -26,7 +26,7 @@
   var waitFooterSig = '';
   var waitPickDirty = '';
   var backToRoomBusy = false;
-  var reviewingRead = false;
+  var reviewIdx = -1;
 
   function G() { return window.MMG; }
   function N() { return window.MMN; }
@@ -203,7 +203,7 @@
     state = null;
     waitingView = null;
     votePick = '';
-    reviewingRead = false;
+    reviewIdx = -1;
     lastStepKey = '';
     lastStepType = '';
     clearFlips();
@@ -419,7 +419,7 @@
     waitingView = view;
     state = null;
     votePick = '';
-    reviewingRead = false;
+    reviewIdx = -1;
     lastStepKey = '';
     lastStepType = '';
     if (!app) return;
@@ -441,7 +441,7 @@
           '<header class="w-top">' +
             '<button class="icon-btn" data-act="leave-room" aria-label="离开房间">' + svgIco('i-exit') + '<span>离开</span></button>' +
             '<div class="w-title"><span class="eyebrow">CASE ROOM</span><h1>等待入席</h1></div>' +
-            '<button class="icon-btn" data-act="copy-invite" aria-label="复制邀请链接">' + svgIco('i-link') + '<span>复制链接</span></button>' +
+            '<button class="icon-btn" data-act="show-rules" aria-label="玩法与规则">' + svgIco('i-help') + '<span>规则</span></button>' +
           '</header>' +
           '<section class="card code-card room-card">' +
             '<div class="room-top"><span class="eyebrow">案卷房间号</span><span class="room-live"><i class="net-dot"></i>等待中</span></div>' +
@@ -481,29 +481,34 @@
     return G().getScript(state.scriptId);
   }
 
-  function topBar(script, info, claiming, reviewing) {
+  function topBar(script, info, claiming, review) {
     var flow = G().flowOf(script);
     var idx = Math.max(0, Math.min(flow.length - 1, Number(state.step) || 0));
+    var reviewing = review >= 0;
     var chips = flow.map(function (f, i) {
+      var canOpen = !claiming && ((i === 0 && idx > 0) || (f.type === 'search' && i < idx));
       var cls = '';
-      if (reviewing) cls = i === 0 ? 'cur' : (i === idx ? 'resume' : (i < idx ? 'done' : ''));
+      if (reviewing) cls = i === review ? 'cur' : (i === idx ? 'resume' : (i < idx ? 'done' : ''));
       else cls = i < idx ? 'done' : (i === idx ? 'cur' : '');
       var label = claiming && i === 0 ? '认领角色' : f.label;
       var text = esc(label) + (f.round ? ' ' + f.round : '');
-      if (reviewing && i === 0) {
-        return '<button type="button" class="step-chip chip-btn ' + cls + '" data-act="back-to-read" aria-label="回看读本">' + text + '</button>';
-      }
       if (reviewing && i === idx) {
         return '<button type="button" class="step-chip chip-btn ' + cls + '" data-act="resume-phase" aria-label="返回当前阶段">' + text + '</button>';
       }
-      if (!reviewing && !claiming && i === 0 && idx > 0) {
+      if (canOpen && i === 0) {
         return '<button type="button" class="step-chip chip-btn ' + cls + '" data-act="back-to-read" aria-label="回看读本">' + text + '</button>';
+      }
+      if (canOpen) {
+        var aria = '回看' + f.label + (f.round ? ' ' + f.round : '');
+        return '<button type="button" class="step-chip chip-btn ' + cls + '" data-act="review-step" data-idx="' + i + '" aria-label="' + esc(aria) + '">' + text + '</button>';
       }
       return '<span class="step-chip ' + cls + '">' + text + '</span>';
     }).join('');
     var phaseLabel = info.label + (info.round ? ' ' + info.round : '');
+    var reviewStep = reviewing ? flow[review] : null;
+    var reviewLabel = reviewStep ? (reviewStep.label + (reviewStep.round ? ' ' + reviewStep.round : '')) : '';
     var sub = claiming ? '角色认领'
-      : (reviewing ? '读本回看 · 返回' + phaseLabel : (info.label + ' · ' + (idx + 1) + '/' + flow.length));
+      : (reviewing ? '回看' + reviewLabel + ' · 返回' + phaseLabel : (info.label + ' · ' + (idx + 1) + '/' + flow.length));
     return '<header class="g-top">' +
       '<div class="g-top-row">' +
         '<button class="icon-btn" data-act="open-menu" aria-label="菜单">' + svgIco('i-menu') + '</button>' +
@@ -639,6 +644,46 @@
       '<div class="ab-hint">正在回看读本，不影响当前进度</div>' +
     '</div>';
     return body + actions;
+  }
+
+  function renderSearchReview(script, step, mySeat, actualInfo) {
+    var round = Number(step && step.round) || 1;
+    var view = G().getSearchView(state, script, mySeat, round);
+    if (!view) return renderReadingReview(script, actualInfo, mySeat);
+    var isDeal = view.mode === 'deal';
+    var canToggle = actualInfo && actualInfo.type === 'discuss';
+    var flips = flippedSet(round);
+    var cards = (view.cards || []).map(function (c) {
+      var cc = Object.assign({ _round: round }, c);
+      var card = clueCardHtml(cc, !!flips[c.clueId], c.owner);
+      if (!isDeal) return card;
+      return '<div class="clue-card-wrap' + (c.isPublic ? ' is-public' : '') + '">' + card +
+        '<div class="clue-card-bar">' +
+          '<span class="clue-state ' + (c.isPublic ? 'public' : 'private') + '">' + (c.isPublic ? '已公开 · 全场可见' : '暂不公开 · 仅你可见') + '</span>' +
+          (canToggle
+            ? '<button class="clue-toggle' + (c.isPublic ? ' on' : '') + '" data-act="toggle-clue" data-id="' + esc(c.clueId) + '" data-round="' + esc(round) + '" data-on="' + (c.isPublic ? '0' : '1') + '">' + (c.isPublic ? '暂不公开' : '公开给全场') + '</button>'
+            : '') +
+        '</div>' +
+      '</div>';
+    }).join('');
+    var openBlock = isDeal && view.openCards && view.openCards.length
+      ? '<div class="sub-label">队友已公开线索（' + view.openCards.length + '）</div>' +
+        visibleClueListHtml(view.openCards, { listClass: 'public-clue-list' })
+      : '';
+    var phaseLabel = actualInfo.label + (actualInfo.round ? ' ' + actualInfo.round : '');
+    var actions = '<div class="action-bar">' +
+      '<button class="btn primary big full" data-act="resume-phase">返回当前阶段 · ' + esc(phaseLabel) + '</button>' +
+      '<div class="ab-hint">正在回看' + esc(view.labels) + '搜证，不影响当前进度</div>' +
+    '</div>';
+    return '<section class="card search-card search-review">' +
+      '<div class="card-head"><h2>' + esc(view.labels) + ' · ' + (view.mode === 'public' ? '公开线索' : '搜证') + '（回看）</h2>' +
+        '<span class="count-badge">' + view.total + ' 条</span></div>' +
+      '<p class="search-note">' + (isDeal
+        ? '回看时仍只显示你拿到的线索与队友已公开的线索；翻牌只记录在本地。'
+        : '本轮线索当时已全部公开，点击卡片可再次翻看。') + '</p>' +
+      '<div class="clue-grid">' + (cards || '<div class="empty-hint">本轮没有线索卡</div>') + '</div>' +
+      openBlock +
+    '</section>' + actions;
   }
 
   function clueCardHtml(c, flipped, owner) {
@@ -955,16 +1000,24 @@
     if (stepChanged) {
       lastStepKey = stepKey;
       votePick = '';
-      reviewingRead = false;
+      reviewIdx = -1;
     }
     lastStepType = info.type;
 
     var claiming = G().isClaiming(state);
-    var reviewing = reviewingRead && !claiming && info.type !== 'reading';
-    if (!reviewing) reviewingRead = false;
+    var flow = G().flowOf(script);
+    var curIdx = Math.max(0, Math.min(flow.length - 1, Number(state.step) || 0));
+    var review = reviewIdx;
+    if (review >= 0) {
+      var rStep = flow[review];
+      var rOk = !claiming && info.type !== 'reading' && review < curIdx && rStep
+        && (review === 0 || rStep.type === 'search');
+      if (!rOk) { review = -1; reviewIdx = -1; }
+    }
     var body = '';
     if (claiming) body = renderClaiming(script, info, mySeat, isHost);
-    else if (reviewing) body = renderReadingReview(script, info, mySeat);
+    else if (review === 0) body = renderReadingReview(script, info, mySeat);
+    else if (review > 0) body = renderSearchReview(script, flow[review], mySeat, info);
     else if (info.type === 'reading') body = renderReading(script, info, mySeat, isHost);
     else if (info.type === 'search') body = renderSearch(script, info, mySeat, isHost);
     else if (info.type === 'discuss') body = renderDiscuss(script, info, mySeat, isHost);
@@ -972,7 +1025,7 @@
     else body = renderReveal(script, info, mySeat, isHost);
 
     var y = window.scrollY;
-    app.innerHTML = '<div class="game phase-' + (claiming ? 'claiming' : info.type) + '">' + topBar(script, info, claiming, reviewing) + body + '</div>';
+    app.innerHTML = '<div class="game phase-' + (claiming ? 'claiming' : info.type) + '">' + topBar(script, info, claiming, review) + body + '</div>';
     if (resetScroll || stepChanged) window.scrollTo(0, 0);
     else window.scrollTo(0, y);
   }
@@ -1386,7 +1439,7 @@
     var next = G().createGameState(v.selected, names, seed, Date.now());
     state = next;
     screen = 'game';
-    reviewingRead = false;
+    reviewIdx = -1;
     lastStepKey = '';
     renderGame(true);
     try {
@@ -1500,19 +1553,30 @@
     N().pushState(next).catch(function () { toast('开始读本失败，请检查网络'); });
   }
 
-  function onBackToRead() {
+  function onReviewStep(idx) {
     if (!state || !state.phase) return;
     var script = getScriptOrNull();
     if (!script || G().isClaiming(state)) return;
+    var flow = G().flowOf(script);
+    var cur = Math.max(0, Math.min(flow.length - 1, Number(state.step) || 0));
+    idx = Number(idx);
+    if (!isFinite(idx)) return;
+    idx = Math.floor(idx);
+    if (idx < 0 || idx >= cur) return;
+    var step = flow[idx];
+    if (!step || (idx !== 0 && step.type !== 'search')) return;
     var info = G().stepInfo(state, script);
-    if (info.type === 'reading' || reviewingRead) return;
-    reviewingRead = true;
+    if (info.type === 'reading') return;
+    if (reviewIdx === idx) return;
+    reviewIdx = idx;
     renderGame(true);
   }
 
+  function onBackToRead() { onReviewStep(0); }
+
   function onResumePhase() {
-    if (!reviewingRead) return;
-    reviewingRead = false;
+    if (reviewIdx < 0) return;
+    reviewIdx = -1;
     renderGame(true);
   }
 
@@ -1546,7 +1610,7 @@
     clearRoomQuery();
     clearFlips();
     backToRoomBusy = false;
-    reviewingRead = false;
+    reviewIdx = -1;
     state = null;
     waitingView = null;
     waitingRenderedKey = '';
@@ -1644,6 +1708,7 @@
     if (act === 'vote-confirm') { onVoteConfirm(); return; }
     if (act === 'advance') { onAdvance(); return; }
     if (act === 'back-to-read') { onBackToRead(); return; }
+    if (act === 'review-step') { onReviewStep(el.getAttribute('data-idx')); return; }
     if (act === 'resume-phase') { onResumePhase(); return; }
     if (act === 'back-to-room') { onBackToRoom(); return; }
     if (act === 'open-menu') { openMenu(); return; }

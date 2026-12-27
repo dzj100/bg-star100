@@ -492,6 +492,7 @@ body.lobby-mode .empty-hint { color: var(--lb-ink-soft); font-size: 13px; line-h
   flex-direction: column;
   gap: 11px;
   margin-top: 18px;
+  margin-bottom: 20px;
 }
 .landing-actions .btn { width: 100%; }
 
@@ -505,7 +506,7 @@ body.lobby-mode .empty-hint { color: var(--lb-ink-soft); font-size: 13px; line-h
 }
 
 .landing-strip {
-  display: flex;
+  display: none;
   align-items: flex-end;
   justify-content: center;
   gap: 8px;
@@ -521,7 +522,7 @@ body.lobby-mode .empty-hint { color: var(--lb-ink-soft); font-size: 13px; line-h
 .landing-strip .ls-env { height: 46px; }
 .landing-strip .ls-glass { height: 44px; }
 .landing-foot {
-  margin-top: 12px;
+  margin-top: auto;
   padding: 12px 6px 0;
   border-top: 1px dashed var(--lb-line-strong);
   font-size: 12px;

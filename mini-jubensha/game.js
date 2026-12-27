@@ -474,10 +474,13 @@
     return out;
   }
 
-  function getSearchView(state, script, seat) {
+  function getSearchView(state, script, seat, roundOverride) {
     var info = stepInfo(state, script);
-    if (info.type !== 'search') return null;
-    var round = info.round;
+    var round = Number(roundOverride) || 0;
+    if (!round) {
+      if (info.type !== 'search') return null;
+      round = info.round;
+    }
     var active = activeSeats(state);
     var total = roundClues(script, round).length;
     var myReady = isReady(state, seat);

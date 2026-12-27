@@ -247,7 +247,7 @@ async function scenarioB(browser) {
   const code = await createRoom(host, hostName);
   const inviteLine = await host.page.textContent('.room-card .invite-line .invite-url');
   assert(inviteLine.indexOf('?room=' + code) >= 0, '等待室应展示可直接复制的邀请链接: ' + inviteLine);
-  assert((await host.page.textContent('.w-top [data-act="copy-invite"]')).indexOf('复制链接') >= 0, '顶部按钮应复制邀请链接');
+  assert((await host.page.textContent('.w-top [data-act="show-rules"]')).indexOf('规则') >= 0, '顶部按钮应为规则按钮');
   assert((await host.page.$$('.room-actions [data-act="copy-invite"]')).length === 1, '缺少复制链接按钮');
   assert((await host.page.$$('.room-actions [data-act="share-invite"]')).length === 1, '缺少分享邀请按钮');
   await joinRoom(b, code, nameB);
@@ -411,6 +411,14 @@ async function scenarioB(browser) {
   // 第二轮搜证
   await host.page.click('[data-act="advance"]');
   await Promise.all([waitPhase(host, 'search'), waitPhase(b, 'search'), waitPhase(d, 'search')]);
+  // 第二轮搜证可点击顶部【搜证 1】回看第一轮线索，再返回当前阶段
+  await b.page.click('.steps-strip [data-act="review-step"][data-idx="1"]');
+  await b.page.waitForSelector('.search-review', { timeout: 10000 });
+  await waitText(b, '.search-review .card-head h2', '第一轮');
+  await waitText(b, '.action-bar [data-act="resume-phase"]', '返回当前阶段 · 搜证 2');
+  await b.page.click('.action-bar [data-act="resume-phase"]');
+  await b.page.waitForSelector('.search-card:not(.search-review)', { timeout: 10000 });
+  await waitText(b, '.search-card .card-head h2', '第二轮');
   const ids2Host = await flipAll(host);
   const h2Title = await host.page.textContent('.clue-card.flipped .clue-title');
   const ids2B = await flipAll(b);
@@ -533,6 +541,8 @@ async function scenarioC(browser) {
   assert(await host.page.evaluate(() => document.querySelector('.waiting') === window.__waitRoot), '有人退出等待室时不应整页重绘');
   await joinRoom(m3, code, m3Name);
   await host.page.waitForFunction(() => document.querySelectorAll('.seat.filled').length === 4, null, { timeout: 25000 });
+  await Promise.all([host, m1, m2, m3].map(c =>
+    c.page.waitForSelector('.pick-card.active[data-id="audit-midnight"]', { timeout: 25000 })));
 
   await host.page.waitForSelector('.pick-card[data-id="audit-midnight"]', { timeout: 25000 });
   assert((await host.page.$$('.pick-card')).length === 9, '4 人等待室应列出 9 个 4 人本');
@@ -549,6 +559,7 @@ async function scenarioC(browser) {
   }));
   assert(hostSwitchState.sameRoot, '房主切换剧本时不应整页重绘');
   assert(Math.abs(hostSwitchState.y - hostScrollBefore) <= 2, '房主切换剧本时不应跳回顶部: ' + hostScrollBefore + ' -> ' + hostSwitchState.y);
+  await host.page.waitForFunction(() => window.MMN.getRoomView().pending.scriptId === 'ash-locked-room', null, { timeout: 15000 });
   await m1.page.waitForSelector('.pick-card.active[data-id="ash-locked-room"]', { timeout: 25000 });
   await m2.page.waitForSelector('.pick-card.active[data-id="ash-locked-room"]', { timeout: 25000 });
   await m3.page.waitForSelector('.pick-card.active[data-id="ash-locked-room"]', { timeout: 25000 });
@@ -594,9 +605,12 @@ async function scenarioD(browser) {
   await joinRoom(m3, code, randName('三'));
 
   const pick = '.pick-card[data-id="dsh-unopened-letter"]';
+  await Promise.all([host, m1, m2, m3].map(c =>
+    c.page.waitForSelector('.pick-card.active[data-id="audit-midnight"]', { timeout: 25000 })));
   await host.page.waitForSelector(pick, { timeout: 25000 });
   await host.page.click(pick);
   await host.page.waitForSelector(pick + '.active', { timeout: 15000 });
+  await host.page.waitForFunction(() => window.MMN.getRoomView().pending.scriptId === 'dsh-unopened-letter', null, { timeout: 15000 });
   await Promise.all([
     m1.page.waitForSelector(pick + '.active', { timeout: 25000 }),
     m2.page.waitForSelector(pick + '.active', { timeout: 25000 }),
@@ -688,6 +702,59 @@ async function scenarioD(browser) {
   ]);
 }
 
+async function scenarioE(browser) {
+  const host = await newClient(browser, '复盘房主');
+  const m1 = await newClient(browser, '复盘甲');
+  const m2 = await newClient(browser, '复盘乙');
+  cleanup.push(host, m1, m2);
+  await Promise.all([boot(host), boot(m1), boot(m2)]);
+  const code = await createRoom(host, randName('复主'));
+  await joinRoom(m1, code, randName('复甲'));
+  await joinRoom(m2, code, randName('复乙'));
+  await host.page.waitForFunction(function () {
+    const btn = document.querySelector('[data-act="start-game"]');
+    return btn && !btn.disabled;
+  }, null, { timeout: 25000 });
+  await host.page.click('[data-act="start-game"]');
+  await Promise.all([waitPhase(host, 'claiming'), waitPhase(m1, 'claiming'), waitPhase(m2, 'claiming')]);
+  await claimAllRoles([host, m1, m2]);
+  await hostStartReading(host, [host, m1, m2]);
+  const phases = ['search', 'discuss', 'search', 'discuss', 'vote'];
+  for (const phase of phases) {
+    await waitText(host, '[data-act="advance"]', '');
+    await host.page.click('[data-act="advance"]');
+    await waitPhase(host, phase);
+  }
+  await Promise.all([waitPhase(host, 'vote'), waitPhase(m1, 'vote'), waitPhase(m2, 'vote')]);
+  for (const c of [host, m1, m2]) {
+    await c.page.click('.vote-role');
+    await c.page.waitForSelector('[data-act="vote-confirm"]:not([disabled])', { timeout: 10000 });
+    await c.page.click('[data-act="vote-confirm"]');
+    await c.page.waitForSelector('.vote-role.selected', { timeout: 10000 });
+  }
+  await waitText(host, '[data-act="advance"]', '揭晓真相', 20000);
+  await host.page.click('[data-act="advance"]');
+  await Promise.all([waitPhase(host, 'reveal'), waitPhase(m1, 'reveal'), waitPhase(m2, 'reveal')]);
+
+  const beforeCard = await host.page.textContent('.result-card');
+  const beforeRows = (await host.page.$$('.result-card .voter-row')).length;
+  const beforeDeparted = await host.page.evaluate(() => JSON.stringify((window.MMR.getState() || {}).departed || {}));
+  assert(beforeRows === 3, '复盘页应包含全部 3 位玩家投票记录');
+  assert(beforeDeparted === '{}', '复盘前不应有离席标记');
+
+  // 结算后成员退出房间，不应改动复盘页面的投票记录
+  await leaveAndConfirm(m1);
+  await host.page.waitForTimeout(3200);
+  assert((await host.page.$$('.game.phase-reveal')).length === 1, '成员复盘期退出后房主应仍在复盘页');
+  assert((await host.page.textContent('.result-card')) === beforeCard, '成员复盘期退出后投票统计不应变化');
+  assert((await host.page.$$('.result-card .voter-row')).length === beforeRows, '成员复盘期退出后投票人记录不应减少');
+  const afterDeparted = await host.page.evaluate(() => JSON.stringify((window.MMR.getState() || {}).departed || {}));
+  assert(afterDeparted === '{}', '复盘阶段不应写入离席标记: ' + afterDeparted);
+
+  await leaveAndConfirm(host);
+  await m2.page.waitForSelector('.landing', { timeout: 25000 });
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -699,6 +766,8 @@ async function main() {
     console.log('scenario C ok');
     await scenarioD(browser);
     console.log('scenario D ok');
+    await scenarioE(browser);
+    console.log('scenario E ok');
   } catch (e) {
     failures.push(e && e.stack ? e.stack : String(e));
   } finally {
