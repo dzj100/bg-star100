@@ -17,10 +17,37 @@
   var wasOffline = false;
   var lastStepKey = '';
   var lastStepType = '';
+  var URL_ROOM = '';
+  var bootJoinUsed = false;
+  var waitingRenderedKey = '';
+  var waitSeatSig = '';
+  var waitScriptSig = '';
+  var waitSelSig = '';
+  var waitFooterSig = '';
+  var waitPickDirty = '';
+  var backToRoomBusy = false;
 
   function G() { return window.MMG; }
   function N() { return window.MMN; }
   function S() { return window.MMJ_SCRIPTS || []; }
+
+  function inviteURL(code) {
+    var c = String(code || '');
+    try {
+      var u = new URL(window.location.href);
+      return u.origin + u.pathname + '?room=' + encodeURIComponent(c);
+    } catch (e) {
+      return window.location.origin + window.location.pathname + '?room=' + c;
+    }
+  }
+
+  function clearRoomQuery() {
+    URL_ROOM = '';
+    bootJoinUsed = true;
+    try {
+      if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+    } catch (e) {}
+  }
 
   function $(id) { return document.getElementById(id); }
 
@@ -114,6 +141,10 @@
     if (!modalLayer || modalLayer.hidden) document.body.classList.remove('has-layer');
   }
 
+  function closeJoinSheetIfOpen() {
+    if (sheetLayer && !sheetLayer.hidden && sheetPanel && sheetPanel.querySelector('#mmCode')) closeSheet();
+  }
+
   /* ============================================================
      本地翻牌记录（不联网）
      ============================================================ */
@@ -174,30 +205,6 @@
     lastStepKey = '';
     lastStepType = '';
     clearFlips();
-    var prefsName = '';
-    try { prefsName = (JSON.parse(localStorage.getItem('mini-jubensha-prefs') || 'null') || {}).name || ''; } catch (e) {}
-    var all = S();
-    var order = [3, 4, 5, 6];
-    var groupSub = { 3: '轻量入坑 · 快速开局', 4: '主力人数 · 选择最多', 5: '进阶体量 · 台风夜', 6: '全员上桌 · 大戏开场' };
-    var showcase = order.map(function (n) {
-      var list = all.filter(function (s) { return s.players === n; });
-      if (!list.length) return '';
-      return '<div class="show-group" data-players="' + n + '">' +
-        '<div class="show-head">' +
-          '<div class="show-head-left"><span class="show-group-no">' + n + '</span><div><span class="show-count">' + n + ' 人本</span><span class="show-sub">' + groupSub[n] + '</span></div></div>' +
-          '<span class="show-num">' + list.length + ' 本可用</span>' +
-        '</div>' +
-        list.map(function (s, i) {
-          var story = G().isStory(s);
-          return '<article class="show-card' + (story ? ' is-story' : '') + '" data-index="' + pad2(i + 1) + '">' +
-            '<div class="show-title-row"><h4>' + esc(s.title) + '</h4><span class="pill">' + esc(s.category || s.genre || '推理') + '</span></div>' +
-            '<div class="show-meta">' + esc(s.duration || '') + ' · ' + esc(s.difficulty || '') + ' · ' + (story ? '情感还原' : (s.searchRounds > 1 ? '两轮搜证' : '一轮搜证')) + '</div>' +
-            '<p>' + esc(s.description || '') + '</p>' +
-            '<div class="show-tags">' + (s.tags || []).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' +
-            '</article>';
-        }).join('') +
-      '</div>';
-    }).join('');
 
     app.innerHTML =
       '<div class="landing">' +
@@ -213,25 +220,15 @@
           '<div class="landing-tag">' + svgIco('i-users') + '3~6 人 · 1 小时短本推理</div>' +
           '<p class="landing-sub">读本、翻线索、讨论、投票，<br>把散落的细节拼成<strong>唯一真相</strong>。</p>' +
           '<div class="hero-teasers" aria-hidden="true">' +
-            '<div class="hero-teaser">' + svgUse('mj-book', '0 0 100 80') + '<b>' + all.length + ' 本短本</b><span>3~6 人可选</span></div>' +
+            '<div class="hero-teaser">' + svgUse('mj-book', '0 0 100 80') + '<b>' + S().length + ' 本短本</b><span>3~6 人可选</span></div>' +
             '<div class="hero-teaser">' + svgUse('mj-magnifier', '0 0 80 80') + '<b>本地搜证</b><span>翻牌零延迟</span></div>' +
             '<div class="hero-teaser">' + svgUse('mj-envelope', '0 0 100 80') + '<b>情感还原</b><span>不止推凶</span></div>' +
           '</div>' +
         '</section>' +
-        '<section class="card enter-card">' +
-          '<div class="enter-head"><div><span class="eyebrow">START A CASE</span><h2>开一场推理局</h2></div></div>' +
-          '<label class="field"><span>你的昵称</span><input id="mmName" type="text" maxlength="12" autocomplete="off" placeholder="1~12 个字" value="' + esc(prefsName) + '"></label>' +
-          '<button class="btn primary big full" data-act="create-room">' + svgIco('i-arrow') + '创建房间 · 当房主</button>' +
-          '<div class="or-row"><span>或加入朋友的案卷</span></div>' +
-          '<div class="join-row">' +
-            '<label class="field grow"><span>已有房间号</span><input id="mmCode" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 位数字"></label>' +
-            '<button class="btn" data-act="join-room">加入</button>' +
-          '</div>' +
-        '</section>' +
-        '<section class="show-section">' +
-          '<div class="section-title"><div><span class="eyebrow">CASE ARCHIVE</span><h2>剧本架</h2></div><span class="shelf-count">' + all.length + ' 本已收录</span></div>' +
-          showcase +
-        '</section>' +
+        '<div class="landing-actions">' +
+          '<button class="btn primary big full" data-act="open-create">' + svgIco('i-arrow') + '创建房间</button>' +
+          '<button class="btn ghost big full" data-act="open-join">' + svgIco('i-users') + '加入房间</button>' +
+        '</div>' +
         '<div class="landing-strip" aria-hidden="true">' +
           svgUse('mj-book', '0 0 100 80', 'ls-book') +
           '<span class="ls-line"></span>' +
@@ -240,32 +237,28 @@
           '<span class="ls-line"></span>' +
           svgUse('mj-magnifier', '0 0 80 80', 'ls-glass') +
         '</div>' +
-        '<footer class="landing-foot">朋友间自用 · 线索与真相仅依赖本地静态数据，源码可见全部内容，请自觉不翻剧透。</footer>' +
+        '<footer class="landing-foot">朋友组局自用 · 线索在真相之前请自觉选择公开噢</footer>' +
         '<div class="credit">@imStar100</div>' +
       '</div>';
     window.scrollTo(0, 0);
+    if (URL_ROOM && !bootJoinUsed) {
+      bootJoinUsed = true;
+      setTimeout(function () {
+        if (screen !== 'landing' || state || waitingView) return;
+        if (sheetLayer && !sheetLayer.hidden) return;
+        if (modalLayer && !modalLayer.hidden) return;
+        openJoinSheet(URL_ROOM);
+      }, 160);
+    }
   }
 
   /* ============================================================
      等待室
      ============================================================ */
 
-  function renderWaiting(view) {
-    if (!view) return;
-    if (screen === 'game' && state && state.phase) return;
-    setLobby(true);
-    waitingView = view;
-    screen = 'waiting';
-    state = null;
-    votePick = '';
-    lastStepKey = '';
-    lastStepType = '';
-    if (!app) return;
-
+  function waitingSeatsHtml(view, mySeat) {
     var seats = view.seats || [];
-    var count = seats.length;
     var max = 6;
-    var mySeat = typeof view.seat === 'number' ? view.seat : -1;
     var seatHtml = '';
     for (var i = 0; i < max; i++) {
       var s = null;
@@ -293,78 +286,187 @@
           '</div>';
       }
     }
+    return seatHtml;
+  }
 
+  function waitingScriptListHtml(view) {
+    var count = (view.seats || []).length;
     var compat = view.compatible || [];
-    var sel = view.selected;
-    var scriptHtml = '';
-    if (compat.length) {
-      scriptHtml = '<div class="pick-list">' + compat.map(function (s) {
-        var active = sel && sel.id === s.id;
-        return '<button class="pick-card' + (active ? ' active' : '') + (G().isStory(s) ? ' is-story' : '') + '" data-act="pick-script" data-id="' + esc(s.id) + '"' + (view.isHost ? '' : ' disabled') + '>' +
-          '<span class="pick-main"><strong>' + esc(s.title) + '</strong><em>' + esc(s.duration) + ' · ' + esc(s.difficulty) + '</em></span>' +
-          '<span class="pick-cat">' + esc(s.category || '') + '</span>' +
-          '</button>';
-      }).join('') + '</div>';
-    } else {
-      scriptHtml = '<div class="empty-hint">' +
+    if (!compat.length) {
+      return '<div class="empty-hint">' +
         '<div class="empty-owl">' + svgUse('mj-owl', '0 0 120 120') + '</div>' +
         '<p>当前 ' + count + ' 人，暂无适配剧本。3~6 人成局，等待更多朋友加入吧。</p>' +
         '</div>';
     }
+    return '<div class="pick-list">' + compat.map(function (s) {
+      var active = view.selected && view.selected.id === s.id;
+      return '<button class="pick-card' + (active ? ' active' : '') + (G().isStory(s) ? ' is-story' : '') + '" data-act="pick-script" data-id="' + esc(s.id) + '"' + (view.isHost ? '' : ' disabled') + '>' +
+        '<span class="pick-main"><strong>' + esc(s.title) + '</strong><em>' + esc(s.duration) + ' · ' + esc(s.difficulty) + '</em></span>' +
+        '<span class="pick-cat">' + esc(s.category || '') + '</span>' +
+        '</button>';
+    }).join('') + '</div>';
+  }
 
-    var selHtml = '';
-    if (sel) {
-      var src = sel.source || {};
-      selHtml = '<div class="sel-detail">' +
-        '<div class="sel-label">案卷摘要</div>' +
-        '<p>' + esc(sel.description || '') + '</p>' +
-        (sel.story && sel.story.victim ? '<div class="show-meta">' + esc(sel.story.victim) + '</div>' : '') +
-        '<div class="sel-src">来源：' + esc(src.author || '未知') + (src.license ? ' · ' + esc(src.license) : '') + '</div>' +
-        '</div>';
-    } else {
-      selHtml = '<div class="empty-hint">' + (view.isHost ? '请选择一个适配当前人数的剧本。' : '等待房主选择剧本…') + '</div>';
+  function waitingSelHtml(view) {
+    var sel = view.selected;
+    if (!sel) {
+      return '<div class="empty-hint">' + (view.isHost ? '请选择一个适配当前人数的剧本。' : '等待房主选择剧本…') + '</div>';
     }
-
-    var need = sel ? sel.players : (count >= 3 && count <= 6 ? count : 0);
-    var startHint = '';
-    if (view.isHost) {
-      if (view.canStart) startHint = '人数与剧本匹配，可以开始对局';
-      else if (!sel) startHint = need ? '正在为 ' + count + ' 人匹配剧本…' : '需要 3~6 人才能开始';
-      else startHint = '《' + sel.title + '》需要 ' + sel.players + ' 人，当前 ' + count + ' 人';
-    } else {
-      startHint = view.canStart || (sel && sel.players === count) ? '等待房主开始对局…' : '等待房主选本 / 等人齐…';
-    }
-
-    app.innerHTML =
-      '<div class="waiting">' +
-        '<header class="w-top">' +
-          '<button class="icon-btn" data-act="leave-room" aria-label="离开房间">' + svgIco('i-exit') + '<span>离开</span></button>' +
-          '<div class="w-title"><span class="eyebrow">CASE ROOM</span><h1>等待入席</h1></div>' +
-          '<button class="icon-btn" data-act="copy-code" aria-label="复制房号">' + svgIco('i-copy') + '<span>复制</span></button>' +
-        '</header>' +
-        '<section class="card code-card room-card">' +
-          '<div class="room-top"><span class="eyebrow">案卷房间号</span><span class="room-live"><i class="net-dot"></i>等待中</span></div>' +
-          '<div class="code-row"><span class="code-big">' + esc(view.code) + '</span></div>' +
-          '<p>把 4 位房号发给朋友，在首页输入即可加入</p>' +
-          '<div class="room-actions"><button class="btn primary" data-act="copy-code">' + svgIco('i-copy') + '复制房号</button></div>' +
-          '<div class="room-stamp" aria-hidden="true">' + svgUse('mj-stamp', '0 0 140 140') + '</div>' +
-        '</section>' +
-        '<section class="card">' +
-          '<div class="card-head"><h2>入座玩家</h2><span class="count-badge">' + count + ' / ' + max + '</span></div>' +
-          '<div class="seat-grid">' + seatHtml + '</div>' +
-        '</section>' +
-        '<section class="card">' +
-          '<div class="card-head"><h2>选择剧本</h2><span class="count-badge">' + count + ' 人本</span></div>' +
-          scriptHtml + selHtml +
-        '</section>' +
-        '<div class="w-actions">' +
-          (view.isHost
-            ? '<p class="hint">' + svgIco(view.canStart ? 'i-check' : 'i-users') + '<span>' + esc(startHint) + '</span></p>' +
-              '<button class="btn primary big full" data-act="start-game"' + (view.canStart ? '' : ' disabled') + '>' + svgIco('i-arrow') + '开始对局</button>'
-            : '<div class="waiting-pulse"><span class="wait-owl">' + svgUse('mj-owl', '0 0 120 120') + '</span><span>' + esc(startHint) + '</span></div>') +
-        '</div>' +
+    var src = sel.source || {};
+    return '<div class="sel-detail">' +
+      '<div class="sel-label">案卷摘要</div>' +
+      '<p>' + esc(sel.description || '') + '</p>' +
+      (sel.story && sel.story.victim ? '<div class="show-meta">' + esc(sel.story.victim) + '</div>' : '') +
+      '<div class="sel-src">来源：' + esc(src.author || '未知') + (src.license ? ' · ' + esc(src.license) : '') + '</div>' +
       '</div>';
-    window.scrollTo(0, 0);
+  }
+
+  function waitingStartHint(view) {
+    var count = (view.seats || []).length;
+    var sel = view.selected;
+    var need = sel ? sel.players : (count >= 3 && count <= 6 ? count : 0);
+    if (view.isHost) {
+      if (view.canStart) return '人数与剧本匹配，可以开始对局';
+      if (!sel) return need ? '正在为 ' + count + ' 人匹配剧本…' : '需要 3~6 人才能开始';
+      return '《' + sel.title + '》需要 ' + sel.players + ' 人，当前 ' + count + ' 人';
+    }
+    return (view.canStart || (sel && sel.players === count)) ? '等待房主开始对局…' : '等待房主选本 / 等人齐…';
+  }
+
+  function waitingFooterHtml(view, hint) {
+    if (view.isHost) {
+      return '<p class="hint">' + svgIco(view.canStart ? 'i-check' : 'i-users') + '<span>' + esc(hint) + '</span></p>' +
+        '<button class="btn primary big full" data-act="start-game"' + (view.canStart ? '' : ' disabled') + '>' + svgIco('i-arrow') + '开始对局</button>';
+    }
+    return '<div class="waiting-pulse"><span class="wait-owl">' + svgUse('mj-owl', '0 0 120 120') + '</span><span>' + esc(hint) + '</span></div>';
+  }
+
+  function patchWaiting(view) {
+    var seats = view.seats || [];
+    var count = seats.length;
+    var mySeat = typeof view.seat === 'number' ? view.seat : -1;
+
+    var seatSig = seats.map(function (s) { return s.seatIndex + ':' + s.name; }).join(',');
+    if (seatSig !== waitSeatSig) {
+      waitSeatSig = seatSig;
+      var seatCountEl = $('waitSeatCount');
+      if (seatCountEl) seatCountEl.textContent = count + ' / 6';
+      var seatGrid = $('waitSeatGrid');
+      if (seatGrid) seatGrid.innerHTML = waitingSeatsHtml(view, mySeat);
+    }
+
+    var compat = view.compatible || [];
+    var selId = view.selected ? view.selected.id : '';
+    var compatSig = (view.isHost ? 1 : 0) + '|' + count + '|' + compat.map(function (s) { return s.id + ':' + s.players; }).join(',');
+    if (compatSig !== waitScriptSig) {
+      waitScriptSig = compatSig;
+      var scriptCountEl = $('waitScriptCount');
+      if (scriptCountEl) scriptCountEl.textContent = count + ' 人本';
+      var listEl = $('waitScriptList');
+      if (listEl) listEl.innerHTML = waitingScriptListHtml(view);
+    } else if (app) {
+      var cards = app.querySelectorAll('#waitScriptList .pick-card');
+      for (var i = 0; i < cards.length; i++) {
+        cards[i].classList.toggle('active', cards[i].getAttribute('data-id') === selId);
+      }
+    }
+
+    var selSig = selId + '|' + count;
+    if (selSig !== waitSelSig) {
+      waitSelSig = selSig;
+      var selEl = $('waitSelDetail');
+      if (selEl) selEl.innerHTML = waitingSelHtml(view);
+    }
+
+    var hint = waitingStartHint(view);
+    var footerSig = (view.isHost ? 1 : 0) + '|' + (view.canStart ? 1 : 0) + '|' + hint;
+    if (footerSig !== waitFooterSig) {
+      waitFooterSig = footerSig;
+      var footerEl = $('waitFooter');
+      if (footerEl) footerEl.innerHTML = waitingFooterHtml(view, hint);
+    }
+  }
+
+  function renderWaiting(view) {
+    if (!view) return;
+    if (screen === 'game' && state && state.phase && view.status !== 'waiting') return;
+    if (screen === 'game' && state && state.phase) {
+      closeModal();
+      closeSheet();
+      clearFlips();
+      backToRoomBusy = false;
+    }
+    setLobby(true);
+
+    if (waitPickDirty) {
+      if (view.pending && view.pending.scriptId === waitPickDirty) {
+        waitPickDirty = '';
+      } else {
+        var pick = G() && G().getScript ? G().getScript(waitPickDirty) : null;
+        var pickCount = (view.seats || []).length;
+        if (pick && pick.players === pickCount) {
+          view.pending = { scriptId: waitPickDirty };
+          view.selected = pick;
+          view.canStart = !!(view.isHost && pickCount >= 3 && pickCount <= 6);
+        } else {
+          waitPickDirty = '';
+        }
+      }
+    }
+
+    waitingView = view;
+    state = null;
+    votePick = '';
+    lastStepKey = '';
+    lastStepType = '';
+    if (!app) return;
+    closeJoinSheetIfOpen();
+
+    var mySeat = typeof view.seat === 'number' ? view.seat : -1;
+    var roomKey = String(view.code || '') + '|' + mySeat + '|' + (view.isHost ? 1 : 0);
+    var reuse = screen === 'waiting' && waitingRenderedKey === roomKey && !!app.querySelector('.waiting');
+    screen = 'waiting';
+
+    if (!reuse) {
+      waitingRenderedKey = roomKey;
+      waitSeatSig = '';
+      waitScriptSig = '';
+      waitSelSig = '';
+      waitFooterSig = '';
+      app.innerHTML =
+        '<div class="waiting">' +
+          '<header class="w-top">' +
+            '<button class="icon-btn" data-act="leave-room" aria-label="离开房间">' + svgIco('i-exit') + '<span>离开</span></button>' +
+            '<div class="w-title"><span class="eyebrow">CASE ROOM</span><h1>等待入席</h1></div>' +
+            '<button class="icon-btn" data-act="copy-invite" aria-label="复制邀请链接">' + svgIco('i-link') + '<span>复制链接</span></button>' +
+          '</header>' +
+          '<section class="card code-card room-card">' +
+            '<div class="room-top"><span class="eyebrow">案卷房间号</span><span class="room-live"><i class="net-dot"></i>等待中</span></div>' +
+            '<div class="code-row"><span class="code-big">' + esc(view.code) + '</span></div>' +
+            '<button type="button" class="invite-line" data-act="copy-invite" aria-label="复制邀请链接">' +
+              svgIco('i-link') + '<span class="invite-url">' + esc(inviteURL(view.code)) + '</span>' +
+            '</button>' +
+            '<p>复制链接发给朋友，打开即可直接加入房间</p>' +
+            '<div class="room-actions">' +
+              '<button class="btn primary" data-act="copy-invite">' + svgIco('i-link') + '复制链接</button>' +
+              '<button class="btn ghost" data-act="share-invite">' + svgIco('i-share') + '分享邀请</button>' +
+            '</div>' +
+            '<div class="room-stamp" aria-hidden="true">' + svgUse('mj-stamp', '0 0 140 140') + '</div>' +
+          '</section>' +
+          '<section class="card">' +
+            '<div class="card-head"><h2>入座玩家</h2><span class="count-badge" id="waitSeatCount"></span></div>' +
+            '<div class="seat-grid" id="waitSeatGrid"></div>' +
+          '</section>' +
+          '<section class="card">' +
+            '<div class="card-head"><h2>选择剧本</h2><span class="count-badge" id="waitScriptCount"></span></div>' +
+            '<div id="waitScriptList"></div>' +
+            '<div id="waitSelDetail"></div>' +
+          '</section>' +
+          '<div class="w-actions" id="waitFooter"></div>' +
+        '</div>';
+      window.scrollTo(0, 0);
+    }
+    patchWaiting(view);
   }
 
   /* ============================================================
@@ -376,17 +478,19 @@
     return G().getScript(state.scriptId);
   }
 
-  function topBar(script, info) {
+  function topBar(script, info, claiming) {
     var flow = G().flowOf(script);
     var idx = Math.max(0, Math.min(flow.length - 1, Number(state.step) || 0));
     var chips = flow.map(function (f, i) {
       var cls = i < idx ? 'done' : (i === idx ? 'cur' : '');
-      return '<span class="step-chip ' + cls + '">' + esc(f.label) + (f.round ? ' ' + f.round : '') + '</span>';
+      var label = claiming && i === 0 ? '认领角色' : f.label;
+      return '<span class="step-chip ' + cls + '">' + esc(label) + (f.round ? ' ' + f.round : '') + '</span>';
     }).join('');
+    var sub = claiming ? '角色认领' : (info.label + ' · ' + (idx + 1) + '/' + flow.length);
     return '<header class="g-top">' +
       '<div class="g-top-row">' +
         '<button class="icon-btn" data-act="open-menu" aria-label="菜单">' + svgIco('i-menu') + '</button>' +
-        '<div class="g-title"><strong>' + esc(script.title) + '</strong><span>' + esc(info.label) + ' · ' + (idx + 1) + '/' + flow.length + '</span></div>' +
+        '<div class="g-title"><strong>' + esc(script.title) + '</strong><span>' + esc(sub) + '</span></div>' +
         '<button class="code-chip" data-act="copy-code">' + esc((N() && N().getRoomCode()) || '') + '</button>' +
       '</div>' +
       '<div class="steps-strip">' + chips + '</div>' +
@@ -453,6 +557,40 @@
     '</section>';
   }
 
+  function renderClaiming(script, info, mySeat, isHost) {
+    var view = G().getClaimView(state, script, mySeat);
+    if (!view) return '';
+    var cards = view.roles.map(function (r) {
+      var cls = 'claim-card' + (r.mine ? ' mine' : '') + (r.claimedBy && !r.mine ? ' taken' : '');
+      var stateText = r.mine
+        ? '你已认领 · 点击取消'
+        : (r.claimedBy ? esc(r.claimedBy.name) + ' 已认领' : (view.myRoleId ? '点击改认领' : '点击认领'));
+      var tags = [r.gender, r.age ? r.age + ' 岁' : '', r.profession].filter(Boolean).join(' · ');
+      return '<button type="button" class="' + cls + '" data-act="claim-role" data-id="' + esc(r.id) + '"' + (r.canClaim ? '' : ' disabled') + '>' +
+        '<span class="claim-head"><strong>' + esc(r.name) + '</strong>' + (tags ? '<em>' + esc(tags) + '</em>' : '') + '</span>' +
+        (r.desc ? '<span class="claim-desc">' + esc(r.desc) + '</span>' : '') +
+        '<span class="claim-state' + (r.mine ? ' mine' : (r.claimedBy ? ' taken' : '')) + '">' + stateText + '</span>' +
+      '</button>';
+    }).join('');
+    var mineText = view.myRoleName ? '你已认领：' + view.myRoleName : '你还没有认领角色';
+    var all = view.allClaimed;
+    var hint;
+    if (isHost) hint = all ? '全部角色已认领，可以开始读本' : (view.myRoleId ? '等待其他玩家认领角色' : '请先点击一个角色完成认领');
+    else hint = all ? '全部角色已认领，等待房主开始读本…' : (view.myRoleId ? '已认领角色，等待其他玩家认领…' : '请先点击一个角色完成认领');
+    var actions = '<div class="action-bar claiming-actions">' +
+      '<div class="ab-row"><span class="ready-count">已认领 ' + view.claimedCount + ' / ' + view.total + '</span><span class="claim-mine">' + esc(mineText) + '</span></div>' +
+      (isHost
+        ? '<button class="btn primary big full" data-act="start-reading"' + (all ? '' : ' disabled') + '>' + svgIco('i-arrow') + '开始读本</button>'
+        : '') +
+      '<div class="ab-hint">' + esc(hint) + '</div>' +
+    '</div>';
+    return '<section class="card claiming-card">' +
+      '<div class="card-head"><h2>认领角色</h2><span class="count-badge">' + view.claimedCount + ' / ' + view.total + '</span></div>' +
+      '<p class="search-note">点击角色卡认领；点击自己已认领的角色可取消认领。全部认领后由房主开始读本。</p>' +
+      '<div class="claim-grid">' + cards + '</div>' +
+    '</section>' + actions;
+  }
+
   function renderReading(script, info, mySeat, isHost) {
     var st = script.story || {};
     var story = G().isStory(script);
@@ -481,51 +619,100 @@
       '<span class="clue-loc">' + esc(c.location || '现场') + '</span>' +
       (flipped
         ? '<span class="clue-title">' + esc(c.title) + '</span><span class="clue-text">' + esc(c.text) + '</span><span class="clue-foot">点击合上</span>'
-        : '<span class="clue-back-title">线索 ' + (owner ? '· 你负责' : '') + '</span><span class="clue-back-hint">点击翻看（仅本地，不联网）</span>') +
+        : '<span class="clue-back-title">线索 ' + (owner ? '· 你负责' : '') + '</span><span class="clue-back-hint">点击翻看（翻牌仅本地记录）</span>') +
     '</button>';
   }
 
+  function clueRowHtml(c, opts) {
+    opts = opts || {};
+    var cls = 'clue-row' + (opts.mine ? ' mine' : '') + (opts.showState && !opts.isPublic ? ' is-private' : '');
+    var ownerTag = opts.showState && opts.isPublic && !opts.mine && c.ownerName
+      ? '<span class="clue-owner">' + esc(c.ownerName) + ' 公开</span>' : '';
+    var flag = '';
+    if (opts.showState) {
+      flag = opts.isPublic
+        ? '<em class="clue-flag public">已公开</em>'
+        : '<em class="clue-flag private">仅你可见</em>';
+    }
+    var toggle = '';
+    if (opts.allowToggle && opts.mine) {
+      var r = opts.round || c.round || 1;
+      toggle = '<div class="clue-row-foot"><button class="clue-toggle' + (opts.isPublic ? ' on' : '') + '" data-act="toggle-clue" data-id="' + esc(c.clueId) + '" data-round="' + esc(r) + '" data-on="' + (opts.isPublic ? '0' : '1') + '">' +
+        (opts.isPublic ? '暂不公开' : '公开给全场') + '</button></div>';
+    }
+    return '<article class="' + cls + '">' +
+      '<div class="clue-row-head"><span class="clue-loc">' + esc(c.location || '现场') + '</span><strong>' + esc(c.title) + '</strong>' + ownerTag + flag + '</div>' +
+      '<p>' + esc(c.text) + '</p>' +
+      toggle +
+    '</article>';
+  }
+
+  function visibleClueListHtml(items, opts) {
+    opts = opts || {};
+    return '<div class="clue-list' + (opts.listClass ? ' ' + opts.listClass : '') + '">' + (items || []).map(function (item) {
+      return clueRowHtml(item, {
+        mine: item.mine,
+        isPublic: item.isPublic,
+        showState: true,
+        allowToggle: !!opts.allowToggle,
+        round: item.round
+      });
+    }).join('') + '</div>';
+  }
+
   function revealedClueList(script, round) {
-    return '<div class="clue-list">' + G().roundClues(script, round).map(function (c) {
-      return '<article class="clue-row">' +
-        '<div class="clue-row-head"><span class="clue-loc">' + esc(c.location || '现场') + '</span><strong>' + esc(c.title) + '</strong></div>' +
-        '<p>' + esc(c.text) + '</p>' +
-      '</article>';
+    return '<div class="clue-list revealed-clue-list">' + G().roundClues(script, round).map(function (c) {
+      return clueRowHtml({ clueId: c.id, title: c.title, location: c.location, text: c.text, round: round }, {});
     }).join('') + '</div>';
   }
 
   function renderSearch(script, info, mySeat, isHost) {
     var view = G().getSearchView(state, script, mySeat);
     if (!view) return '';
+    var isDeal = view.mode === 'deal';
     var flips = flippedSet(view.round);
     var cards = (view.cards || []).map(function (c) {
       var cc = Object.assign({ _round: view.round }, c);
-      return clueCardHtml(cc, !!flips[c.clueId], c.owner);
+      var card = clueCardHtml(cc, !!flips[c.clueId], c.owner);
+      if (!isDeal) return card;
+      return '<div class="clue-card-wrap' + (c.isPublic ? ' is-public' : '') + '">' + card +
+        '<div class="clue-card-bar">' +
+          '<span class="clue-state ' + (c.isPublic ? 'public' : 'private') + '">' + (c.isPublic ? '已公开 · 全场可见' : '暂不公开 · 仅你可见') + '</span>' +
+          '<button class="clue-toggle' + (c.isPublic ? ' on' : '') + '" data-act="toggle-clue" data-id="' + esc(c.clueId) + '" data-round="' + esc(view.round) + '" data-on="' + (c.isPublic ? '0' : '1') + '">' + (c.isPublic ? '暂不公开' : '公开给全场') + '</button>' +
+        '</div>' +
+      '</div>';
     }).join('');
     var flippedCount = (view.cards || []).filter(function (c) { return !!flips[c.clueId]; }).length;
-    var allFlipped = (view.cards || []).length > 0 && flippedCount >= view.cards.length;
     var ready = view.myReady;
     var actions = '<div class="action-bar">' +
       '<div class="ab-row"><span class="ready-count">已翻 ' + flippedCount + ' / ' + (view.cards || []).length + ' · 就绪 ' + view.readyCount + ' / ' + view.activeCount + '</span>' +
       (ready
         ? '<button class="btn done" disabled>' + svgIco('i-check') + ' 已翻完</button>'
-        : '<button class="btn primary" data-act="ready"' + (allFlipped ? '' : '') + '>我翻完了</button>') +
+        : '<button class="btn primary" data-act="ready">我翻完了</button>') +
       '</div>' +
       (isHost
         ? '<button class="btn ' + (view.allReady ? 'primary' : 'ghost') + ' big full" data-act="advance">' +
-            esc(view.allReady ? '进入讨论，公开本轮线索' : '不等了，进入讨论（' + view.readyCount + '/' + view.activeCount + '）') + '</button>'
-        : '<div class="ab-hint">房主进入讨论后，本轮全部线索会自动公开</div>') +
+            esc(view.allReady ? '进入讨论' : '不等了，进入讨论（' + view.readyCount + '/' + view.activeCount + '）') + '</button>'
+        : '<div class="ab-hint">房主进入讨论后自由交流；暂不公开的线索仍只有持有者可见</div>') +
     '</div>';
-    var others = view.mode === 'deal' && view.othersCount > 0
-      ? '<p class="search-note">其他玩家手中还有 ' + view.othersCount + ' 条线索，讨论阶段会全部公开。</p>'
+    var openBlock = isDeal && view.openCards && view.openCards.length
+      ? '<div class="sub-label">队友已公开线索（' + view.openCards.length + '）</div>' +
+        visibleClueListHtml(view.openCards, { listClass: 'public-clue-list' })
       : '';
+    var notes = [];
+    if (isDeal) {
+      if (view.privateOthersCount > 0) notes.push('其他玩家手中还有 ' + view.privateOthersCount + ' 条暂不公开线索，只有持有的玩家能看到');
+      if (view.openCards && view.openCards.length) notes.push('已公开的 ' + view.openCards.length + ' 条可在上方查看');
+    }
+    var others = notes.length ? '<p class="search-note">' + notes.join('；') + '。</p>' : '';
     return '<section class="card search-card">' +
       '<div class="card-head"><h2>' + esc(view.labels) + ' · ' + (view.mode === 'public' ? '公开线索' : '搜证') + '</h2>' +
         '<span class="count-badge">' + view.total + ' 条</span></div>' +
       '<p class="search-note">' + (view.mode === 'public'
         ? '本轮线索当场全部公开，点击卡片翻看即可；翻牌只记录在本地，不请求网络。'
-        : '本轮按座位分配线索，点开你自己的卡片查看内容；翻牌纯本地，不请求网络。') + '</p>' +
+        : '本轮按座位分配线索，默认只有持有者可见。你可以选择公开给全场，或暂不公开；公开状态会同步给其他玩家，翻牌只记在本地。') + '</p>' +
       '<div class="clue-grid">' + (cards || '<div class="empty-hint">本轮没有线索卡</div>') + '</div>' +
+      openBlock +
       others +
     '</section>' + actions;
   }
@@ -564,10 +751,25 @@
         ], 'dot-list') +
       '</section>' + actions;
     }
+    var roundView = G().getRoundCluesForSeat(state, script, round, mySeat);
+    var pubList = roundView.publicCards || [];
+    var privList = roundView.privateMine || [];
+    var pubBlock = '<div class="sub-label">本轮已公开线索（' + pubList.length + '）</div>' +
+      (pubList.length
+        ? visibleClueListHtml(pubList, { allowToggle: true, listClass: 'public-clue-list' })
+        : '<div class="empty-hint">本轮暂时没有公开的线索；持有者可在「搜证」页或下方把自己的线索公开给全场。</div>');
+    var privBlock = privList.length
+      ? '<div class="sub-label">你暂未公开的线索（仅你可见）</div>' +
+        visibleClueListHtml(privList, { allowToggle: true, listClass: 'private-clue-list' })
+      : '';
+    var discussNote = G().isPublicMode(script)
+      ? '本轮线索全部公开。结合各自的角色本交换信息、互相质询，讨论完由房主推进。'
+      : '本轮线索由持有者决定是否公开：已公开的大家都能看，暂不公开的仍只有持有者可见；讨论中也可随时调整公开状态，复盘时全部线索公开。讨论完由房主推进。';
     return '<section class="card discuss-card">' +
-      '<div class="card-head"><h2>第 ' + round + ' 轮 · 公开线索</h2><span class="pill">自由讨论</span></div>' +
-      '<p class="search-note">本轮所有线索已公开。结合各自的角色本交换信息、互相质询，讨论完由房主推进。</p>' +
-      revealedClueList(script, round) +
+      '<div class="card-head"><h2>第 ' + round + ' 轮 · 讨论</h2><span class="pill">自由讨论</span></div>' +
+      '<p class="search-note">' + discussNote + '</p>' +
+      pubBlock +
+      privBlock +
       (round > 1 ? '<p class="search-note">上一轮线索可在右上角菜单的「线索簿」里随时回看。</p>' : '') +
     '</section>' + actions;
   }
@@ -635,8 +837,10 @@
     '</div>';
 
     var actions = '<div class="action-bar">' +
-      '<button class="btn ' + (isHost ? 'danger' : 'primary') + ' big full" data-act="leave-room">' +
-        (isHost ? '解散房间并返回首页' : '离开房间，返回首页') + '</button>' +
+      (isHost
+        ? '<button class="btn primary big full" data-act="back-to-room">回到房间</button>' +
+          '<button class="btn danger big full" data-act="leave-room">解散房间</button>'
+        : '<button class="btn primary big full" data-act="leave-room">离开房间，返回首页</button>') +
     '</div>';
 
     return banner + truth + otherRolesCard(script, mySeat, true) + tools + actions;
@@ -697,8 +901,10 @@
     '</div>';
 
     var actions = '<div class="action-bar">' +
-      '<button class="btn ' + (isHost ? 'danger' : 'primary') + ' big full" data-act="leave-room">' +
-        (isHost ? '解散房间并返回首页' : '离开房间，返回首页') + '</button>' +
+      (isHost
+        ? '<button class="btn primary big full" data-act="back-to-room">回到房间</button>' +
+          '<button class="btn danger big full" data-act="leave-room">解散房间</button>'
+        : '<button class="btn primary big full" data-act="leave-room">离开房间，返回首页</button>') +
     '</div>';
 
     return banner + truth + otherRolesCard(script, mySeat, true) + cluesReview + tools + actions;
@@ -711,12 +917,13 @@
       toast('剧本数据缺失，无法继续');
       return;
     }
+    closeJoinSheetIfOpen();
     screen = 'game';
     setLobby(false);
     var info = G().stepInfo(state, script);
     var mySeat = N() && N().getSeat() !== null && N().getSeat() !== undefined ? N().getSeat() : 0;
     var isHost = N() ? N().isHost() : false;
-    var stepKey = state.scriptId + ':' + state.step + ':' + (state.gameNo || 1);
+    var stepKey = state.scriptId + ':' + state.step + ':' + (state.gameNo || 1) + ':' + (G().isClaiming(state) ? 'claim' : 'play');
     var stepChanged = stepKey !== lastStepKey;
     if (stepChanged) {
       lastStepKey = stepKey;
@@ -724,15 +931,17 @@
     }
     lastStepType = info.type;
 
+    var claiming = G().isClaiming(state);
     var body = '';
-    if (info.type === 'reading') body = renderReading(script, info, mySeat, isHost);
+    if (claiming) body = renderClaiming(script, info, mySeat, isHost);
+    else if (info.type === 'reading') body = renderReading(script, info, mySeat, isHost);
     else if (info.type === 'search') body = renderSearch(script, info, mySeat, isHost);
     else if (info.type === 'discuss') body = renderDiscuss(script, info, mySeat, isHost);
     else if (info.type === 'vote') body = renderVote(script, info, mySeat, isHost);
     else body = renderReveal(script, info, mySeat, isHost);
 
     var y = window.scrollY;
-    app.innerHTML = '<div class="game phase-' + info.type + '">' + topBar(script, info) + body + '</div>';
+    app.innerHTML = '<div class="game phase-' + (claiming ? 'claiming' : info.type) + '">' + topBar(script, info, claiming) + body + '</div>';
     if (resetScroll || stepChanged) window.scrollTo(0, 0);
     else window.scrollTo(0, y);
   }
@@ -747,19 +956,16 @@
       '<div class="modal-body rules-body">' +
         '<h4>一局怎么走</h4>' +
         '<ol class="chain-list">' +
+          '<li><b>认领角色</b>：开局展示本局全部角色，每人自行点击认领一个角色；点击自己已认领的角色可取消认领，全部认领后由房主开始读本。</li>' +
           '<li><b>读本</b>：阅读案件背景与仅你可见的角色本，记住自己的时间线和秘密。</li>' +
-          '<li><b>搜证</b>：每轮每人分到线索卡，点击翻看即可。翻牌只记录在本地浏览器，不发送网络请求。</li>' +
-          '<li><b>讨论</b>：进入讨论后本轮全部线索自动公开，自由交换信息、核对时间线。</li>' +
+          '<li><b>搜证</b>：每轮每人分到线索卡，点开自己的卡片查看。线索默认仅自己可见，可随时选择公开给全场或暂不公开；翻牌只记录在本地。</li>' +
+          '<li><b>讨论</b>：已公开的线索全员可看，暂不公开的仍只有持有的玩家能看到；搜证和讨论阶段都可调整公开状态，复盘时全部线索公开。</li>' +
           '<li><b>投票</b>：每人投一名最可疑的角色，可在揭晓前改票。</li>' +
           '<li><b>复盘</b>：揭晓真凶、投票结果、完整时间线与所有人的秘密。</li>' +
         '</ol>' +
         '<p class="search-note">情感还原本（如《没拆的那封信》）没有搜证与投票：读本后直接进入分享，再由房主推进到复盘。</p>' +
-        '<h4>为什么搜证不卡</h4>' +
-        '<p>全部剧本和线索静态打包在本地 JS 里；线索分配由随机种子确定性洗牌，各端算出的结果天然一致。只有「我准备好了」「投票」「房主推进阶段」才会同步状态。</p>' +
         '<h4>人数与剧本</h4>' +
         '<p>支持 3~6 人。等待室会按当前人数自动匹配同人数剧本；当前剧本人数与入座人数一致时房主才能开局。</p>' +
-        '<h4>朋友局约定</h4>' +
-        '<p>本游戏面向熟人自用。共享状态里不含真凶和真相，但源码中打包了全部剧本数据，请自觉不翻看别人的角色本与终局内容。</p>' +
       '</div>' +
       '<div class="modal-foot"><button class="btn primary full" data-act="modal-close">知道了</button></div>'
     );
@@ -780,13 +986,30 @@
     var script = getScriptOrNull();
     if (!script) return;
     var maxRound = revealedRound();
+    var info = G().stepInfo(state, script);
+    var showAll = info.type === 'reveal' || G().isPublicMode(script);
+    var mySeat = N() && N().getSeat() !== null && N().getSeat() !== undefined ? N().getSeat() : 0;
     var inner = '';
     for (var r = 1; r <= maxRound; r++) {
       var list = G().roundClues(script, r);
       if (!list.length) continue;
-      inner += '<div class="sheet-round"><h4>第 ' + r + ' 轮线索</h4>' + revealedClueList(script, r) + '</div>';
+      if (showAll) {
+        inner += '<div class="sheet-round"><h4>第 ' + r + ' 轮线索</h4>' + revealedClueList(script, r) + '</div>';
+        continue;
+      }
+      var rv = G().getRoundCluesForSeat(state, script, r, mySeat);
+      var block = '';
+      if (rv.publicCards.length) {
+        block += '<div class="sub-label">已公开（' + rv.publicCards.length + '）</div>' +
+          visibleClueListHtml(rv.publicCards, { listClass: 'public-clue-list' });
+      }
+      if (rv.privateMine.length) {
+        block += '<div class="sub-label">仅你可见（' + rv.privateMine.length + '）</div>' +
+          visibleClueListHtml(rv.privateMine, { listClass: 'private-clue-list' });
+      }
+      if (block) inner += '<div class="sheet-round"><h4>第 ' + r + ' 轮线索</h4>' + block + '</div>';
     }
-    if (!inner) inner = '<div class="empty-hint">还没有公开的线索。进入讨论阶段后，本轮线索会自动出现在这里。</div>';
+    if (!inner) inner = '<div class="empty-hint">还没有可查看的线索。进入讨论阶段后，已公开的线索和自己的线索会出现在这里。</div>';
     closeModal();
     openSheet(
       '<div class="sheet-head"><h3>线索簿</h3><button class="icon-btn" data-act="sheet-close" aria-label="关闭">' + svgIco('i-close') + '</button></div>' +
@@ -798,8 +1021,11 @@
     var script = getScriptOrNull();
     if (!script) return;
     var mySeat = N() ? N().getSeat() : 0;
+    var myRoleId = state && G().isClaiming(state)
+      ? G().claimedRoleOfSeat(state, script, mySeat)
+      : (state && state.roles && state.roles[mySeat]);
     var inner = (script.roles || []).map(function (r) {
-      var mine = state && state.roles && state.roles[mySeat] === r.id;
+      var mine = myRoleId === r.id;
       return '<article class="role-row' + (mine ? ' mine' : '') + '">' +
         '<div class="role-row-head"><strong>' + esc(r.name) + '</strong><span>' + esc(r.profession || '') + '</span>' + (mine ? '<em class="pill">你</em>' : '') + '</div>' +
         (r.desc ? '<p>' + esc(r.desc) + '</p>' : '') +
@@ -819,7 +1045,7 @@
     openModal(
       '<div class="modal-head"><h3>' + esc(script ? script.title : '菜单') + '</h3><button class="icon-btn" data-act="modal-close" aria-label="关闭">' + svgIco('i-close') + '</button></div>' +
       '<div class="menu-list">' +
-        (G().isStory(script) ? '' : '<button class="menu-item" data-act="open-clues">' + svgIco('i-book') + '<span>线索簿</span><em>查看已公开线索</em></button>') +
+        (G().isStory(script) ? '' : '<button class="menu-item" data-act="open-clues">' + svgIco('i-book') + '<span>线索簿</span><em>公开线索与自己的线索</em></button>') +
         '<button class="menu-item" data-act="open-roles">' + svgIco('i-users') + '<span>角色一览</span><em>同场角色公开信息</em></button>' +
         '<button class="menu-item" data-act="show-rules">' + svgIco('i-help') + '<span>玩法与规则</span><em>阶段流程说明</em></button>' +
         '<button class="menu-item danger" data-act="leave-room">' + svgIco('i-exit') + '<span>' + (isHost ? '解散房间' : '离开房间') + '</span><em>' + (isHost ? '全员将回到首页' : '退出当前对局') + '</em></button>' +
@@ -845,81 +1071,235 @@
      动作
      ============================================================ */
 
-  async function copyCode() {
-    var code = (waitingView && waitingView.code) || (N() && N().getRoomCode()) || '';
-    if (!code) return;
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.width = '2em';
+    ta.style.height = '2em';
+    ta.style.padding = '0';
+    ta.style.border = '0';
+    ta.style.outline = 'none';
+    ta.style.boxShadow = 'none';
+    ta.style.background = 'transparent';
+    ta.style.opacity = '0';
+    ta.style.fontSize = '16px';
+    document.body.appendChild(ta);
+    var ok = false;
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(code);
-        toast('房号 ' + code + ' 已复制');
-        return;
-      }
-    } catch (e) {}
-    try {
-      var ta = document.createElement('textarea');
-      ta.value = code;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
+      ta.focus({ preventScroll: true });
       ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      toast('房号 ' + code + ' 已复制');
-    } catch (e2) {
-      toast('复制失败，请手动记下房号 ' + code);
-    }
+      try { ta.setSelectionRange(0, text.length); } catch (e) {}
+      ok = document.execCommand('copy') === true;
+    } catch (e) { ok = false; }
+    if (ta.parentNode) ta.parentNode.removeChild(ta);
+    return ok;
   }
 
-  function readName() {
+  function showCopySheet(text) {
+    openSheet(
+      sheetHeadHTML('复制链接', '浏览器不允许自动复制，请长按下面的链接手动复制') +
+      '<div class="sheet-body">' +
+        '<label class="field"><span>邀请链接</span>' +
+          '<input id="copyFallbackInput" type="text" readonly value="' + esc(text) + '"></label>' +
+      '</div>' +
+      '<div class="sheet-actions"><button class="btn ghost big full" data-act="sheet-close">知道了</button></div>'
+    );
+    setTimeout(function () {
+      var input = $('copyFallbackInput');
+      if (!input) return;
+      try {
+        input.focus({ preventScroll: true });
+        input.select();
+        input.setSelectionRange(0, input.value.length);
+      } catch (e) {}
+    }, 80);
+  }
+
+  function copyText(text, okMsg) {
+    var value = String(text == null ? '' : text);
+    var settled = false;
+    function finish(ok) {
+      if (settled) return;
+      settled = true;
+      if (ok) toast(okMsg || '已复制，快发给朋友');
+      else showCopySheet(value);
+    }
+    var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIOS && navigator.clipboard && navigator.clipboard.writeText) {
+      var p = null;
+      try { p = navigator.clipboard.writeText(value); } catch (e) { p = null; }
+      if (p && typeof p.then === 'function') {
+        p.then(function () { finish(true); }, function () { finish(legacyCopy(value)); });
+        setTimeout(function () { if (!settled) finish(legacyCopy(value)); }, 600);
+        return;
+      }
+    }
+    if (legacyCopy(value)) { finish(true); return; }
+    finish(false);
+  }
+
+  function currentRoomCode() {
+    return (waitingView && waitingView.code) || (N() && N().getRoomCode()) || '';
+  }
+
+  function copyCode() {
+    var code = currentRoomCode();
+    if (!code) return;
+    copyText(code, '房号 ' + code + ' 已复制');
+  }
+
+  function copyInvite() {
+    var code = currentRoomCode();
+    if (!code) return;
+    copyText(inviteURL(code), '邀请链接已复制，快发给朋友');
+  }
+
+  async function shareInvite() {
+    var code = currentRoomCode();
+    if (!code) return;
+    var url = inviteURL(code);
+    var text = '来「迷你剧本杀」一起破案！房间号 ' + code;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: '迷你剧本杀', text: text, url: url });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        showCopySheet(url);
+        return;
+      }
+    }
+    copyText(url, '邀请链接已复制，快发给朋友');
+  }
+
+  function readPrefsName() {
+    try {
+      return (JSON.parse(localStorage.getItem('mini-jubensha-prefs') || 'null') || {}).name || '';
+    } catch (e) { return ''; }
+  }
+
+  function setEnterErr(id, msg) {
+    var el = $(id);
+    if (el) el.textContent = msg || '';
+  }
+
+  function setSubmitBusy(btn, on, label) {
+    if (!btn) return;
+    btn.disabled = !!on;
+    btn.classList.toggle('is-busy', !!on);
+    var lab = btn.querySelector('.btn-label');
+    if (lab && label) lab.textContent = label;
+  }
+
+  function sheetHeadHTML(title, sub) {
+    return '<div class="sheet-head">' +
+      '<div><h3>' + esc(title) + '</h3><span class="sheet-sub">' + esc(sub) + '</span></div>' +
+      '<button class="icon-btn" data-act="sheet-close" aria-label="关闭">' + svgIco('i-close') + '</button>' +
+      '</div>';
+  }
+
+  function openCreateSheet() {
+    closeModal();
+    openSheet(
+      sheetHeadHTML('创建房间', '填个昵称，开一份新案卷') +
+      '<div class="sheet-body">' +
+        '<label class="field"><span>你的昵称</span>' +
+          '<input id="mmName" type="text" maxlength="12" autocomplete="nickname" placeholder="1~12 个字" value="' + esc(readPrefsName()) + '"></label>' +
+        '<p class="form-err" id="enterErr" role="alert"></p>' +
+      '</div>' +
+      '<div class="sheet-actions">' +
+        '<button class="btn primary big full" data-act="create-submit">' + svgIco('i-arrow') + '<span class="btn-label">创建房间 · 当房主</span></button>' +
+      '</div>'
+    );
+    var input = $('mmName');
+    if (input) { try { input.focus(); } catch (e) {} }
+  }
+
+  function openJoinSheet(prefill) {
+    closeModal();
+    var code = String(prefill || '').replace(/\D/g, '').slice(0, 4);
+    openSheet(
+      sheetHeadHTML('加入房间', code ? '已填入邀请链接里的房间号，填个昵称就能入席' : '输入朋友发来的 4 位房间号') +
+      '<div class="sheet-body">' +
+        '<label class="field"><span>已有房间号</span>' +
+          '<input id="mmCode" type="text" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="4 位数字" value="' + esc(code) + '"></label>' +
+        '<label class="field"><span>你的昵称</span>' +
+          '<input id="mmName" type="text" maxlength="12" autocomplete="nickname" placeholder="1~12 个字" value="' + esc(readPrefsName()) + '"></label>' +
+        '<p class="form-err" id="enterErr" role="alert"></p>' +
+      '</div>' +
+      '<div class="sheet-actions">' +
+        '<button class="btn primary big full" data-act="join-submit">' + svgIco('i-arrow') + '<span class="btn-label">加入房间</span></button>' +
+      '</div>'
+    );
+    var input = code ? $('mmName') : $('mmCode');
+    if (input) { try { input.focus(); } catch (e) {} }
+  }
+
+  function readSheetName(errId) {
     var el = $('mmName');
     var Gx = G();
     var n = el ? Gx.validateName(el.value) : '';
     if (!n) {
-      toast('请输入 1~12 字昵称');
-      if (el) el.focus();
+      setEnterErr(errId, '昵称需要 1~12 个字');
+      if (el) { try { el.focus(); } catch (e) {} }
       return '';
     }
     return n;
   }
 
-  async function onCreate() {
+  async function onCreate(btn) {
     if (busy) return;
-    var name = readName();
+    setEnterErr('enterErr', '');
+    var name = readSheetName('enterErr');
     if (!name) return;
     busy = true;
+    setSubmitBusy(btn, true, '正在建档…');
     try {
       var res = await N().createRoom({ name: name });
+      clearRoomQuery();
+      closeSheet();
       if (res && res.code) toast('房间已创建：' + res.code);
       var view = N().getRoomView();
       if (view) renderWaiting(view);
     } catch (e) {
-      toast(netErr(e, '创建房间失败，请重试'));
+      setEnterErr('enterErr', netErr(e, '创建房间失败，请重试'));
+      setSubmitBusy(btn, false, '创建房间 · 当房主');
     } finally {
       busy = false;
     }
   }
 
-  async function onJoin() {
+  async function onJoin(btn) {
     if (busy) return;
-    var name = readName();
-    if (!name) return;
+    setEnterErr('enterErr', '');
     var codeEl = $('mmCode');
     var code = codeEl ? String(codeEl.value || '').replace(/\D/g, '') : '';
     if (!/^\d{4}$/.test(code)) {
-      toast('请输入 4 位数字房间号');
-      if (codeEl) codeEl.focus();
+      setEnterErr('enterErr', '请输入 4 位数字房间号');
+      if (codeEl) { try { codeEl.focus(); } catch (e) {} }
       return;
     }
+    var name = readSheetName('enterErr');
+    if (!name) return;
     busy = true;
+    setSubmitBusy(btn, true, '正在入席…');
     try {
       await N().joinRoom({ code: code, name: name });
+      clearRoomQuery();
+      closeSheet();
       var st = N().getStatus();
       if (st === 'waiting') {
         var view = N().getRoomView();
         if (view) renderWaiting(view);
       }
     } catch (e) {
-      toast(netErr(e, '加入失败，请检查房号或网络'));
+      setEnterErr('enterErr', netErr(e, '加入失败，请检查房号或网络'));
+      setSubmitBusy(btn, false, '加入房间');
     } finally {
       busy = false;
     }
@@ -935,7 +1315,26 @@
     var v = waitingView || N().getRoomView();
     if (!v || !v.isHost) return;
     if (v.pending && v.pending.scriptId === id) return;
-    N().setWaiting({ scriptId: id });
+    waitPickDirty = id;
+    var script = G() && G().getScript ? G().getScript(id) : null;
+    var count = (v.seats || []).length;
+    if (script && script.players === count) {
+      v.pending = { scriptId: id };
+      v.selected = script;
+      v.canStart = !!(v.isHost && count >= 3 && count <= 6);
+      renderWaiting(v);
+    }
+    var p = N().setWaiting({ scriptId: id });
+    if (p && typeof p.then === 'function') {
+      var rollback = function () {
+        if (waitPickDirty !== id) return;
+        waitPickDirty = '';
+        var vv = N().getRoomView();
+        if (vv) renderWaiting(vv);
+        toast('剧本切换没同步上，请重试');
+      };
+      p.then(function (ok) { if (ok === false) rollback(); }, rollback);
+    }
   }
 
   async function onStart() {
@@ -983,7 +1382,6 @@
     var next = G().markReady(state, seat, Date.now());
     state = next;
     renderGame(false);
-    if (N().isHost()) return; // 房主动作本地暂存，advance 时一次推送
     N().pushState(next).catch(function () {});
   }
 
@@ -992,6 +1390,19 @@
     round = Number(round) || (G().stepInfo(state, getScriptOrNull()).round || 1);
     setFlipped(round, id, !isFlipped(round, id));
     renderGame(false);
+  }
+
+  function onToggleClue(id, on) {
+    if (!state) return;
+    var script = getScriptOrNull();
+    if (!script) return;
+    var seat = N() && N().getSeat() !== null && N().getSeat() !== undefined ? N().getSeat() : 0;
+    var next = G().setCluePublic(state, script, seat, id, !!on, Date.now());
+    if (next === state) return;
+    state = next;
+    renderGame(false);
+    toast(on ? '已公开给全场' : '已设为暂不公开');
+    if (N()) N().pushState(next).catch(function () { toast('同步失败，请检查网络'); });
   }
 
   function onVoteSelect(id) {
@@ -1013,11 +1424,48 @@
     if (!state || !N().isHost()) return;
     var script = getScriptOrNull();
     if (!script) return;
+    if (G().isClaiming(state)) return;
     if (G().isFinalStep(state, script)) return;
     var next = G().advance(state);
     state = next;
     renderGame(true);
     N().pushState(next).catch(function () {});
+  }
+
+  function onClaimRole(roleId) {
+    if (!state || !G().isClaiming(state)) return;
+    var script = getScriptOrNull();
+    if (!script) return;
+    var seat = N() && N().getSeat() !== null && N().getSeat() !== undefined ? N().getSeat() : 0;
+    var wasMine = G().roleClaimSeat(state, script, roleId) === seat;
+    var next = G().toggleRoleClaim(state, script, seat, roleId, Date.now());
+    if (next === state) {
+      var owner = G().roleClaimSeat(state, script, roleId);
+      if (owner >= 0 && owner !== seat) toast('该角色已被其他玩家认领');
+      return;
+    }
+    state = next;
+    renderGame(false);
+    toast(wasMine ? '已取消认领' : '已认领角色');
+    if (N()) N().pushState(next).catch(function () { toast('同步失败，请检查网络'); });
+  }
+
+  function onStartReading() {
+    if (!state || !N().isHost()) return;
+    var script = getScriptOrNull();
+    if (!script || !G().isClaiming(state)) return;
+    if (!G().allRolesClaimed(state, script)) {
+      toast('还有角色未被认领');
+      return;
+    }
+    var next = G().startReading(state, script);
+    if (next === state) {
+      toast('还有角色未被认领');
+      return;
+    }
+    state = next;
+    renderGame(true);
+    N().pushState(next).catch(function () { toast('开始读本失败，请检查网络'); });
   }
 
   function doLeave() {
@@ -1027,10 +1475,33 @@
     resetToLanding();
   }
 
+  function onBackToRoom() {
+    if (!state || !N() || !N().isHost() || backToRoomBusy) return;
+    var script = getScriptOrNull();
+    if (!script || !G().isFinalStep(state, script)) return;
+    backToRoomBusy = true;
+    N().returnToWaiting().then(function (ok) {
+      backToRoomBusy = false;
+      if (!ok) {
+        toast('回到房间失败，请检查网络后重试');
+        return;
+      }
+      var view = N().getRoomView();
+      if (view) renderWaiting(view);
+    }, function () {
+      backToRoomBusy = false;
+      toast('回到房间失败，请检查网络后重试');
+    });
+  }
+
   function resetToLanding() {
+    clearRoomQuery();
     clearFlips();
+    backToRoomBusy = false;
     state = null;
     waitingView = null;
+    waitingRenderedKey = '';
+    waitPickDirty = '';
     screen = 'landing';
     lastStepKey = '';
     lastStepType = '';
@@ -1103,19 +1574,27 @@
     if (act === 'sheet-close') { closeSheet(); return; }
 
     if (act === 'show-rules') { closeModal(); showRules(); return; }
-    if (act === 'create-room') { onCreate(); return; }
-    if (act === 'join-room') { onJoin(); return; }
+    if (act === 'open-create') { openCreateSheet(); return; }
+    if (act === 'open-join') { openJoinSheet(URL_ROOM); return; }
+    if (act === 'create-submit') { onCreate(el); return; }
+    if (act === 'join-submit') { onJoin(el); return; }
     if (act === 'copy-code') { copyCode(); return; }
+    if (act === 'copy-invite') { copyInvite(); return; }
+    if (act === 'share-invite') { shareInvite(); return; }
     if (act === 'leave-room') { confirmLeave(); return; }
     if (act === 'confirm-leave') { doLeave(); return; }
 
     if (act === 'pick-script') { onPickScript(el.getAttribute('data-id')); return; }
     if (act === 'start-game') { onStart(); return; }
+    if (act === 'claim-role') { onClaimRole(el.getAttribute('data-id')); return; }
+    if (act === 'start-reading') { onStartReading(); return; }
     if (act === 'ready') { onReady(); return; }
     if (act === 'flip-clue') { onFlip(el.getAttribute('data-id'), el.getAttribute('data-round')); return; }
+    if (act === 'toggle-clue') { onToggleClue(el.getAttribute('data-id'), el.getAttribute('data-on') === '1'); return; }
     if (act === 'vote-select') { onVoteSelect(el.getAttribute('data-id')); return; }
     if (act === 'vote-confirm') { onVoteConfirm(); return; }
     if (act === 'advance') { onAdvance(); return; }
+    if (act === 'back-to-room') { onBackToRoom(); return; }
     if (act === 'open-menu') { openMenu(); return; }
     if (act === 'open-clues') { openCluesSheet(); return; }
     if (act === 'open-roles') { openRolesSheet(); return; }
@@ -1139,6 +1618,18 @@
     bootLoading = $('bootLoading');
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKeydown);
+    if (sheetPanel) {
+      sheetPanel.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || !e.target || e.target.tagName !== 'INPUT') return;
+        var btn = sheetPanel.querySelector('[data-act="create-submit"], [data-act="join-submit"]');
+        if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+      });
+    }
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var r = String(q.get('room') || '').replace(/\D/g, '').slice(0, 4);
+      if (r) URL_ROOM = r;
+    } catch (e) {}
     renderLanding();
     showBoot(false);
   }

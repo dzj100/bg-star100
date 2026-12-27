@@ -100,14 +100,64 @@ eq(G.autoPickScript(5).id, 'blackout-inn', 'autoPick 5p');
 eq(G.autoPickScript(6).id, 'night-show', 'autoPick 6p');
 ok(G.autoPickScript(2) === null, 'autoPick 2p none');
 
-const stA = G.createGameState(clock, ['甲', '乙', '丙'], 12345, 1000);
-const stB = G.createGameState(clock, ['甲', '乙', '丙'], 12345, 2000);
-eq(stA.roles, stB.roles, 'role assignment deterministic by seed');
-eq(stA.seats, ['甲', '乙', '丙'], 'seats kept');
-eq(stA.phase, 'playing', 'phase playing');
-eq(stA.step, 0, 'starts at reading step');
-eq(stA.games, undefined, 'no stray fields');
-ok(!('truth' in stA) && !('result' in stA) && !('culpritId' in stA), 'state contains no spoiler fields');
+function startedState(script, seats, seed, now, roleIds) {
+  let st = G.createGameState(script, seats, seed, now);
+  const ids = roleIds || script.roles.map(function (r) { return r.id; });
+  ids.forEach(function (rid, i) {
+    st = G.toggleRoleClaim(st, script, i, rid, now + i + 1);
+  });
+  return G.startReading(st, script);
+}
+
+const claim0 = G.createGameState(clock, ['甲', '乙', '丙'], 12345, 1000);
+ok(G.isClaiming(claim0), 'new game starts in claiming');
+eq(claim0.seats, ['甲', '乙', '丙'], 'seats kept');
+eq(claim0.phase, 'playing', 'phase playing');
+eq(claim0.step, 0, 'starts at reading step');
+eq(claim0.games, undefined, 'no stray fields');
+ok(claim0.roles.length === 0, 'roles empty before claiming');
+eq(claim0.claims, {}, 'claims empty before claiming');
+ok(!('truth' in claim0) && !('result' in claim0) && !('culpritId' in claim0), 'state contains no spoiler fields');
+
+let cv0 = G.getClaimView(claim0, clock, 0);
+ok(cv0 && cv0.roles.length === 3 && cv0.claimedCount === 0 && !cv0.allClaimed, 'initial claim view');
+ok(cv0.roles.every(function (r) { return r.canClaim && !r.claimedBy; }), 'all roles claimable initially');
+const claimA = G.setRoleClaim(claim0, clock, 0, 'gu', true, 100);
+eq(claimA.claims.gu, { by: 0, on: true, at: 100 }, 'claim entry recorded');
+eq(G.claimedRoleOfSeat(claimA, clock, 0), 'gu', 'claimed role of seat');
+eq(G.roleClaimSeat(claimA, clock, 'gu'), 0, 'role claim seat');
+const cvA = G.getClaimView(claimA, clock, 1);
+const guCard = cvA.roles.find(function (r) { return r.id === 'gu'; });
+ok(guCard.claimedBy && guCard.claimedBy.seat === 0 && !guCard.canClaim, 'other seat sees taken role');
+eq(G.setRoleClaim(claimA, clock, 1, 'gu', true, 110), claimA, 'taken role claim rejected');
+const claimCancel = G.toggleRoleClaim(claimA, clock, 0, 'gu', 120);
+eq(claimCancel.claims.gu, { by: 0, on: false, at: 120 }, 'owner cancels claim');
+eq(G.claimedRoleOfSeat(claimCancel, clock, 0), '', 'cancelled seat has no role');
+eq(G.setRoleClaim(claimCancel, clock, 1, 'gu', false, 130), claimCancel, 'non-owner cannot cancel');
+const claimSwitch = G.toggleRoleClaim(claimA, clock, 0, 'lu', 140);
+eq(G.claimedRoleOfSeat(claimSwitch, clock, 0), 'lu', 'seat switches role');
+ok(G.roleClaimSeat(claimSwitch, clock, 'gu') < 0, 'old role released on switch');
+ok(claimSwitch.claims.gu.on === false && claimSwitch.claims.lu.on === true, 'claim states after switch');
+
+let cAll = claim0;
+cAll = G.toggleRoleClaim(cAll, clock, 0, 'gu', 200);
+cAll = G.toggleRoleClaim(cAll, clock, 1, 'lu', 201);
+ok(!G.allRolesClaimed(cAll, clock), 'not all claimed yet');
+eq(G.startReading(cAll, clock), cAll, 'cannot start reading before all claimed');
+eq(G.advance(cAll), cAll, 'cannot advance while claiming');
+cAll = G.toggleRoleClaim(cAll, clock, 2, 'shen', 202);
+ok(G.allRolesClaimed(cAll, clock), 'all roles claimed');
+const cvAll = G.getClaimView(cAll, clock, 2);
+ok(cvAll.allClaimed && cvAll.myRoleName === '沈曼', 'claim view after all claimed');
+const started = G.startReading(cAll, clock);
+ok(!G.isClaiming(started), 'startReading leaves claiming');
+eq(started.roles, ['gu', 'lu', 'shen'], 'roles mapped by seat after startReading');
+ok(G.getClaimView(started, clock, 0) === null, 'no claim view after reading');
+eq(G.toggleRoleClaim(started, clock, 0, 'gu', 300), started, 'cannot change claims after reading');
+
+const stA = started;
+const stB = startedState(clock, ['甲', '乙', '丙'], 12345, 1000);
+eq(stA.roles, stB.roles, 'claim role mapping deterministic');
 eq(new Set(stA.roles).size, 3, 'all roles assigned once');
 
 /* ============ 流程 ============ */
@@ -118,7 +168,7 @@ const flow1 = G.flowOf(show).map(function (f) { return f.type + (f.round || '');
 eq(flow1, ['reading', 'search1', 'discuss1', 'vote', 'reveal'], '1-round flow');
 const letter = G.getScript('dsh-unopened-letter');
 eq(G.flowOf(letter).map(function (f) { return f.type + (f.round || ''); }), ['reading', 'discuss1', 'reveal'], 'story flow skips search and vote');
-const stStory = G.createGameState(letter, ['甲', '乙', '丙', '丁'], 4321, 1000);
+const stStory = startedState(letter, ['甲', '乙', '丙', '丁'], 4321, 1000);
 let advStory = G.advance(stStory);
 eq(G.stepInfo(advStory, letter).type, 'discuss', 'story advances to share');
 eq(G.stepInfo(advStory, letter).round, 1, 'story share round 1');
@@ -130,7 +180,7 @@ eq(G.advance(advStory).step, advStory.step, 'story advance caps at reveal');
 for (var sid of ['dsh-photo-studio', 'dsh-midnight-radio', 'dsh-three-medicines', 'dsh-vault-copper-tape', 'dsh-annual-party']) {
   const sc = G.getScript(sid);
   ok(sc && sc.searchMode === 'public' && sc.searchRounds === 1, sid + ' public 1-round');
-  const stSc = G.createGameState(sc, ['甲', '乙', '丙', '丁'], 42, 1000);
+  const stSc = startedState(sc, ['甲', '乙', '丙', '丁'], 42, 1000);
   stSc.step = 1;
   const sv = G.getSearchView(stSc, sc, 0);
   ok(sv && sv.mode === 'public' && sv.cards.length === sc.clues.length, sid + ' public view exposes all clues');
@@ -172,6 +222,80 @@ const svPub = G.getSearchView(stShow, show, 2);
 ok(svPub.mode === 'public' && svPub.cards.length === 5, 'public mode exposes all round clues');
 eq(svPub.othersCount, 0, 'public mode no others count');
 ok(G.roundClues(show, 1).every(function (c) { return svPub.cards.some(function (x) { return x.clueId === c.id; }); }), 'public clues complete');
+
+/* ============ 线索选择性公开 ============ */
+const hidA = h1[0][0], hidB = h1[1][0], hidC = h1[2][0];
+eq(sv0.openCards, [], 'deal clues default hidden from others');
+eq(sv0.privateOthersCount, 2, 'others clues private by default');
+ok(!sv0.cards[0].isPublic, 'own clue default private');
+ok(!G.isCluePublic(stDeal, clock, hidB), 'isCluePublic false by default');
+eq(G.clueOwnerSeat(stDeal, clock, hidB), 1, 'clueOwnerSeat matches dealt hand');
+eq(G.clueOwnerSeat(stDeal, clock, 'missing-clue'), -1, 'clueOwnerSeat unknown clue');
+eq(G.isPublicMode(clock), false, 'deal script not public mode');
+eq(G.isPublicMode(show), true, 'public script public mode');
+eq(G.setCluePublic(stDeal, clock, 0, hidB, true, 10), stDeal, 'non-owner cannot publish clue');
+eq(G.setCluePublic(stShow, show, 0, G.roundClues(show, 1)[0].id, true, 10), stShow, 'public mode has no toggle state');
+eq(Object.keys(stDeal.publicClues).length, 0, 'setCluePublic does not mutate original');
+
+const pubB = G.setCluePublic(stDeal, clock, 1, hidB, true, 100);
+ok(G.isCluePublic(pubB, clock, hidB), 'owner publishes clue');
+eq(G.isCluePublic(pubB, clock, hidA), false, 'other clue still private');
+eq(pubB.publicClues[hidB], { by: 1, on: true, at: 100 }, 'public clue entry recorded');
+eq(Object.keys(stDeal.publicClues).length, 0, 'publish cloned state');
+const svAfterPub = G.getSearchView(pubB, clock, 0);
+eq(svAfterPub.othersCount, 2, 'others total still counted');
+eq(svAfterPub.privateOthersCount, 1, 'published clue removed from private others');
+eq(svAfterPub.openCards.length, 1, 'published clue exposed in search view');
+eq(svAfterPub.openCards[0].clueId, hidB, 'published clue id');
+eq(svAfterPub.openCards[0].ownerSeat, 1, 'published clue owner seat');
+eq(svAfterPub.openCards[0].ownerName, '乙', 'published clue owner name');
+eq(svAfterPub.openCards[0].isPublic, true, 'published clue flag');
+eq(svAfterPub.openCards[0].mine, false, 'published clue not mine for viewer');
+const svOwnerB = G.getSearchView(pubB, clock, 1);
+ok(svOwnerB.cards[0].isPublic, 'owner sees own clue public');
+eq(G.getSearchView(pubB, clock, 1).openCards.length, 0, 'owner does not see own clue in openCards');
+
+const rv0 = G.getRoundCluesForSeat(pubB, clock, 1, 0);
+eq(rv0.publicCards.length, 1, 'round view exposes published clue to others');
+eq(rv0.privateMine.length, 1, 'seat0 still sees own private clue in round view');
+eq(rv0.privateMine[0].clueId, hidA, 'seat0 private clue is own hand');
+const rv1 = G.getRoundCluesForSeat(pubB, clock, 1, 1);
+eq(rv1.publicCards.length, 1, 'owner sees published clue in public list');
+eq(rv1.privateMine.length, 0, 'owner published has no private clues');
+const rv2 = G.getRoundCluesForSeat(pubB, clock, 1, 2);
+eq(rv2.publicCards.length, 1, 'third player sees published clue');
+eq(rv2.privateMine.length, 1, 'third player still sees own private clue');
+eq(rv2.privateMine[0].clueId, hidC, 'third player private clue is own hand');
+ok(rv2.privateMine[0].mine && !rv2.privateMine[0].isPublic, 'private mine flags');
+ok(G.setCluePublic(pubB, clock, 1, hidB, true, 101) === pubB, 'same state toggle is no-op');
+
+const unpubB = G.setCluePublic(pubB, clock, 1, hidB, false, 200);
+ok(!G.isCluePublic(unpubB, clock, hidB), 'owner can retract public clue');
+eq(unpubB.publicClues[hidB], { by: 1, on: false, at: 200 }, 'retract keeps newer timestamp');
+eq(G.getRoundCluesForSeat(unpubB, clock, 1, 0).publicCards.length, 0, 'retracted clue hidden from others');
+const repubB = G.toggleCluePublic(unpubB, clock, 1, hidB, 150);
+ok(G.isCluePublic(repubB, clock, hidB), 'toggleCluePublic republishes');
+eq(repubB.publicClues[hidB].at, 201, 'toggle timestamp monotonic');
+
+const pcLocal = G.setCluePublic(G.cloneState(stDeal), clock, 1, hidB, true, 300);
+const pcRemoteOld = G.setCluePublic(G.cloneState(stDeal), clock, 1, hidB, false, 200);
+const pcMergedNew = G.mergeState(pcLocal, pcRemoteOld, { seat: 1, isHost: false });
+eq(pcMergedNew.publicClues[hidB].on, true, 'newer member publish wins merge');
+eq(pcMergedNew.publicClues[hidB].at, 300, 'newer public timestamp kept');
+const pcMergedOld = G.mergeState(pcRemoteOld, pcLocal, { seat: 1, isHost: false });
+eq(pcMergedOld.publicClues[hidB].on, true, 'newer clue entry wins regardless side');
+const pcBothA = G.setCluePublic(G.cloneState(stDeal), clock, 0, hidA, true, 310);
+const pcBothB = G.setCluePublic(G.cloneState(stDeal), clock, 2, hidC, true, 320);
+const pcBoth = G.mergeState(pcBothA, pcBothB, { seat: 0, isHost: true });
+ok(G.isCluePublic(pcBoth, clock, hidA) && G.isCluePublic(pcBoth, clock, hidC), 'merge keeps different clue toggles');
+ok(G.checkOwnMismatch(pcMergedNew, pcRemoteOld, 1), 'own mismatch when remote older than merged public clue');
+ok(G.checkOwnMismatch(pcLocal, G.cloneState(stDeal), 1), 'own mismatch when remote missing own public clue');
+ok(!G.checkOwnMismatch(pcLocal, G.cloneState(stDeal), 0), 'other seat public clue does not count as own mismatch');
+const pcSameRemote = G.setCluePublic(G.cloneState(stDeal), clock, 1, hidB, true, 300);
+ok(!G.checkOwnMismatch(pcLocal, pcSameRemote, 1), 'no own mismatch when remote has equal public clue');
+ok(!G.checkOwnMismatch(pcMergedOld, pcLocal, 1), 'no own mismatch when remote has latest public clue');
+ok(!G.checkHostDrift(pcLocal, Object.assign({}, G.cloneState(pcLocal), { publicClues: pcRemoteOld.publicClues })), 'public clues not host authoritative');
+ok(G.sameValue(JSON.parse(JSON.stringify(pcBoth)).publicClues, pcBoth.publicClues), 'publicClues survive JSON roundtrip');
 
 eq(G.clueKey(stDeal, 1, 'c1'), 'mj:flip:stopped-clock:1:12345:1:c1', 'clueKey stable');
 
@@ -258,6 +382,20 @@ eq(G.mergeState(G.cloneState(stA), { schema: 1, pending: {} }, { seat: 1, isHost
 const voteMergeA = G.submitVote(G.cloneState(stA), 1, 'shen', 800);
 const voteMergeB = G.submitVote(G.cloneState(stA), 1, 'gu', 700);
 eq(G.mergeState(voteMergeA, voteMergeB, { seat: 1, isHost: false }).votes[1].target, 'shen', 'newer vote wins');
+
+const claimMergeA = G.setRoleClaim(claim0, clock, 0, 'gu', true, 400);
+const claimMergeB = G.setRoleClaim(claim0, clock, 1, 'lu', true, 410);
+const claimMergedBoth = G.mergeState(claimMergeA, claimMergeB, { seat: 0, isHost: true });
+ok(G.roleClaimSeat(claimMergedBoth, clock, 'gu') === 0 && G.roleClaimSeat(claimMergedBoth, clock, 'lu') === 1, 'merge keeps different seat claims');
+const claimOld = G.setRoleClaim(claim0, clock, 0, 'gu', true, 400);
+const claimNew = G.setRoleClaim(claimOld, clock, 0, 'gu', false, 450);
+const claimMergedNew = G.mergeState(claimNew, claimOld, { seat: 0, isHost: false });
+eq(claimMergedNew.claims.gu.on, false, 'newer claim cancel wins merge');
+eq(claimMergedNew.claims.gu.at, 450, 'claim timestamp kept');
+ok(G.checkOwnMismatch(claimNew, claimOld, 0), 'own mismatch when remote missing newer claim');
+ok(!G.checkOwnMismatch(claimNew, claimMergedNew, 0), 'no claim mismatch when remote has latest claim');
+ok(G.checkHostDrift(claimMergeA, Object.assign({}, G.cloneState(claimMergeA), { claiming: false })), 'host drift on claiming flag');
+ok(!G.checkHostDrift(claimMergeA, Object.assign({}, G.cloneState(claimMergeA), { claims: claimMergeB.claims })), 'claims not host authoritative');
 
 /* ============ 规则：不把结果写入 state ============ */
 const keys = Object.keys(v);

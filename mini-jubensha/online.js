@@ -5,7 +5,7 @@
  * 低延迟策略：
  *  - 搜证翻牌纯本地，不触发任何网络推送；
  *  - 每人每阶段 ready 最多推送一次；
- *  - 房主自己的 ready / vote 只存本地，等到 advance 时随状态一次推送；
+ *  - 房主自己的 vote 只存本地，等到 advance 时随状态一次推送；
  *  - 结果不写入 state，由 votes + 剧本静态数据实时推导。
  */
 (function () {
@@ -13,6 +13,7 @@
 
   const MAX_PLAYERS = 6;
   const PENDING_EMPTY = { scriptId: '' };
+  const TRACK_KEY = 'mini-jubensha-track';
 
   const _cfg = {
     sessionKey: 'mini-jubensha-online',
@@ -99,26 +100,62 @@
      埋点
      ============================================================ */
 
+  function _readTrack() {
+    try {
+      const v = JSON.parse(localStorage.getItem(TRACK_KEY) || 'null');
+      if (v && v.room && v.startedAt) return v;
+    } catch (e) {}
+    return null;
+  }
+
+  function _writeTrack(rec) {
+    try { localStorage.setItem(TRACK_KEY, JSON.stringify(rec)); } catch (e) {}
+  }
+
+  function _sameTrackRound(rec, state) {
+    if (!rec || !state) return false;
+    const room = sync.getRoomCode() || '';
+    const startedAt = Number(state.startedAt) || 0;
+    return !!startedAt && rec.room === room && Number(rec.startedAt) === startedAt;
+  }
+
   function _noteGameStart(state) {
-    if (_trackStarted || !sync.isHost() || !state || state.phase !== 'playing') return;
+    if (!sync.isHost() || !state || state.phase !== 'playing') return;
+    const startedAt = Number(state.startedAt) || 0;
+    if (!startedAt) return;
+    const rec = _readTrack();
+    if (_sameTrackRound(rec, state)) {
+      // 刷新恢复：沿用已上报的本局记录，避免重复记开局
+      _trackStarted = true;
+      _trackEnded = !!rec.ended;
+      return;
+    }
+    const room = sync.getRoomCode() || '';
     _trackStarted = true;
     _trackEnded = false;
+    _writeTrack({ room: room, startedAt: startedAt, ended: false, at: Date.now() });
     const G = _G();
     const players = G ? Math.max(1, G.activeSeats(state).length) : 1;
     try { if (window.BG && typeof BG.onlineStart === 'function') BG.onlineStart(players); } catch (e) {}
   }
 
   function _noteReveal(state) {
-    if (!_trackStarted || _trackEnded || !sync.isHost() || !state || state.phase !== 'playing') return;
+    if (!sync.isHost() || !state || state.phase !== 'playing') return;
+    const rec = _readTrack();
+    if (!_sameTrackRound(rec, state) || rec.ended) return;
     const G = _G();
     if (!G) return;
     const script = G.getScript(state.scriptId);
     if (!script) return;
     const info = G.stepInfo(state, script);
     if (info.type !== 'reveal') return;
+    rec.ended = true;
+    _writeTrack(rec);
+    _trackStarted = true;
     _trackEnded = true;
     const res = G.resultInfo(state, script);
-    try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd(res && res.solved ? 'solved' : 'unsolved'); } catch (e) {}
+    const result = G.isStory(script) ? 'done' : (res && res.solved ? 'solved' : 'unsolved');
+    try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd(result); } catch (e) {}
   }
 
   /* ============================================================
@@ -176,9 +213,13 @@
       onWaiting: function (row, info) {
         if (!row) return;
         if (info && (info.reset || info.statusChanged)) _waitingSig = '';
+        _trackStarted = false;
+        _trackEnded = false;
         _emitWaiting();
       },
       onWaitingSaved: function (row) {
+        _trackStarted = false;
+        _trackEnded = false;
         _waitingSig = '';
         _emitWaiting();
       },
@@ -218,7 +259,18 @@
         _waitingSig = '';
       },
       onBeforeLeave: function (ctx) {
-        if (ctx && ctx.wasHost && ctx.status === 'playing' && !_trackEnded) {
+        if (!ctx || !ctx.wasHost || ctx.status !== 'playing') return;
+        const st = _getLocalState();
+        const rec = _readTrack();
+        if (st && _sameTrackRound(rec, st)) {
+          if (rec.ended) return;
+          rec.ended = true;
+          _writeTrack(rec);
+          _trackEnded = true;
+          try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd('left'); } catch (e) {}
+          return;
+        }
+        if (_trackStarted && !_trackEnded) {
           _trackEnded = true;
           try { if (window.BG && typeof BG.onlineEnd === 'function') BG.onlineEnd('left'); } catch (e) {}
         }
@@ -394,6 +446,7 @@
     joinRoom: joinRoom,
     startGame: function (state) { return sync.startGame(state); },
     setWaiting: function (patch) { return sync.setWaiting(patch); },
+    returnToWaiting: function (pending) { return sync.returnToWaiting(pending); },
     pushState: function (state) { return sync.pushState(state); },
     pull: function () { return sync.pullNow(); },
     getRoomView: getRoomView,

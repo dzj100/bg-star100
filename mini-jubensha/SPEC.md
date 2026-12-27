@@ -10,16 +10,19 @@
 ### 1.1 流程
 
 ```
-reading（读本）
+claiming（认领角色，state.claiming = true）
+  → reading（读本）
   → [ search(round r) → discuss(round r) ] × searchRounds
   → vote（投票）
   → reveal（复盘）
 ```
 
+- 开局先进入认领角色阶段：展示本局全部角色，每位玩家点击认领一个角色；点击自己已认领的角色可取消认领，也可直接点击其他未认领角色换认领。全部角色被认领后，由房主点击「开始读本」才进入 `reading`（此时把认领结果写入 `state.roles` 并把 `claiming` 置为 `false`）。
 - 所有推凶本共用同一套流程；`searchRounds` 可取 1 或 2；DSH 4 人短本统一为 1 轮 `public` 公开线索。
 - 情感还原本（`kind: 'story'`，如 03《没拆的那封信》）走 `reading → discuss(1) 分享 → reveal`，跳过搜证与投票，复盘展示故事真相与信件原文。
-- `state.step` 指向流程数组下标，房主通过 `MMG.advance` 推进；到达 `reveal` 后封顶不再前进。
-- 进入 `discuss(round r)` 时，第 r 轮全部线索自动公开；`reveal` 阶段房间仍保持 `playing`，由房主主动离开来关闭房间。
+- `state.step` 指向流程数组下标，房主通过 `MMG.advance` 推进；认领阶段不可推进 `step`，到达 `reveal` 后封顶不再前进。
+- 进入 `discuss(round r)` 后线索不会自动全部公开：线索默认仅持有者可见，持有者可通过 `state.publicClues` 选择公开给全场或暂不公开；`reveal` 阶段 UI 才展示全部线索。
+- 一局结束（`reveal`）后，房主可选择「回到房间」或「解散房间」：回到房间会把房间行状态改回 `waiting`（保留原房号、座位与当前剧本），房主与所有成员一起回到房间大厅，可重新选本再开一局；解散房间则关闭房间并让全员回首页。
 - 每个阶段都有独立 ready 槽位（`ready[seat] = { step, at }`），推进到下一步后旧 ready 自动失效。
 
 ### 1.2 关键文件
@@ -33,7 +36,7 @@ reading（读本）
 | `render.js` | `window.MMR`：首页 / 等待室 / 对局各阶段 / 线索簿 / 角色一览 / 弹层 / 本地翻牌记录 |
 | `index.html` / `style.css` | 移动端优先页面与样式（390×844 基准，兼容 320px） |
 | `test-core.js` | Node 单测：数据校验、流程、发牌、ready/投票/结算、合并与补推判定 |
-| `test-e2e.js` | Playwright 端到端：真实 Supabase 建房/加入/开局/翻牌零写请求/刷新恢复/离席/投票/复盘 |
+| `test-e2e.js` | Playwright 端到端：真实 Supabase 建房/加入/开局/角色认领与取消/开始读本/翻牌零写请求/刷新恢复/离席/投票/复盘/回到房间 |
 
 ---
 
@@ -49,12 +52,15 @@ Supabase 有延迟，因此把搜证阶段尽量做成本地行为：
    - `searchMode: 'public'`（如 6 人本《夜场》）不做分配，本轮线索直接作为可翻牌卡片展示。
 3. **翻牌纯本地**：翻牌状态只写 `localStorage`（key 形如 `mj:flip:<scriptId>:<gameNo>:<seed>:<round>:<clueId>`），不触发任何网络请求；刷新后本地翻牌记录保留。
 4. **最少网络动作**：
-   - 每个阶段每人最多 1 次 `ready` 推送；
-   - 房主自己的 `ready` / `vote` 只存在本地 state，直到房主点「推进阶段」时随新状态一次推送；
-   - 成员 `ready` / `vote` 通过 `sync.pushState` 提交，按 `at` 时间戳合并，冲突自动重试；
-   - 房主点击推进阶段（`advance`）时一次性写入新 `step`（以及房主本地暂存的 ready/vote）。
+   - 每个阶段每人最多 1 次 `ready` 推送；所有玩家（含房主）点击「我读完本了」后立即通过 `sync.pushState` 提交，保证各端「已读」计数一致；
+   - 房主自己的 `vote` 只存在本地 state，直到房主点「推进阶段」时随新状态一次推送；
+   - 成员 `vote` 通过 `sync.pushState` 提交，按 `at` 时间戳合并，冲突自动重试；
+   - 持有者切换线索「公开给全场 / 暂不公开」时立即通过 `sync.pushState` 提交，按 `clueId` + `at` 合并；
+   - 玩家认领 / 取消认领 / 换认领角色时立即通过 `sync.pushState` 提交，按 `roleId` + `at` 合并；全部认领后房主点「开始读本」写入 `roles` 与 `claiming: false`；
+   - 房主点击推进阶段（`advance`）时一次性写入新 `step`（以及房主本地暂存的 vote）；
+   - 复盘页房主点击「回到房间」时通过 `sync.returnToWaiting` 把房间行改回 `waiting`（保留座位并预选本局剧本），所有成员收到等待室状态后自动回到大厅。
 5. **不把结算写入 state**：`reveal` 的结果由 `MMG.resultInfo(state, script)` 基于 `state.votes` 与静态剧本实时计算，避免揭晓先后竞态与额外写入。
-6. **讨论阶段自动公开**：进入 `discuss(round)` 后 UI 直接展示该轮全部线索；历史轮次可通过「线索簿」回看。
+6. **选择性公开**：`searchMode: 'deal'` 的线索默认仅持有者可见；持有者可在搜证或讨论阶段公开给全场、或收回为暂不公开，其他玩家看不到未公开线索内容与正文。`discuss(round)` 展示已公开线索与自己的暂不公开线索；「线索簿」同理，`reveal` 阶段才展示全部线索回顾。
 7. **公开线索短本**：DSH 01/02/04/05/06 原剧本线索仅 3~5 条，采用 `searchMode: 'public'` 单轮公开全部线索，不再拆分发牌；翻牌依然只写本地 `localStorage`，无任何网络请求。
 8. **情感还原本**：03《没拆的那封信》标记 `kind: 'story'`，流程为读本 → 分享 → 复盘，状态机与其他剧本一致（仅流程长度不同），不产生搜证、投票字段写入。
 
@@ -67,24 +73,28 @@ Supabase 有延迟，因此把搜证阶段尽量做成本地行为：
   schema: 1,
   scriptId: 'stopped-clock',
   phase: 'playing',
+  claiming: true,          // true = 认领角色中；房主开始读本后为 false
   step: 2,                 // 流程下标
   seed: 123456789,         // 发牌种子
   gameNo: 1,
   startedAt: 1766800000000,
   seats: ['甲', '乙', '丙'], // 下标 = 座位
-  roles: ['lu', 'shen', 'gu'], // 与座位对齐的角色 id
+  roles: ['lu', 'shen', 'gu'], // 认领完成后与座位对齐的角色 id
   departed: { 2: true },   // 离席座位
   ready: { 1: { step: 2, at: 1766800010000 } }, // 成员动作（房主本地可暂存自己的）
-  votes: { 0: { target: 'shen', at: 1766800020000 } }
+  votes: { 0: { target: 'shen', at: 1766800020000 } },
+  publicClues: { c2: { by: 1, on: true, at: 1766800030000 } }, // 线索公开状态，by 为持有座位
+  claims: { gu: { by: 0, on: true, at: 1766800005000 } } // 角色认领状态，by 为认领座位
 }
 ```
 
 - 共享 state 中**不包含** `truth` / `result` / `culpritId` 等剧透字段。
+- 认领阶段 `roles` 为空、`claiming: true`，所有角色展示给玩家自行认领；每人同时只能持有一个有效认领，取消认领保留 `on: false` 时间戳防止旧快照复活。
 - 等待室 state 只有 `{ schema: 1, pending: { scriptId } }`。
-- 合并规则：`MMG.mergeState` 主机字段以权威端为准（房主本地 / 成员远端）；`ready` / `votes` 按座位逐个取 `at` 较新者，相等时保留本地；`departed` 取并集。
+- 合并规则：`MMG.mergeState` 主机字段（含 `claiming` / `roles` / `step` 等）以权威端为准（房主本地 / 成员远端）；`ready` / `votes` 按座位、`publicClues` 按 `clueId`、`claims` 按 `roleId` 逐个取 `at` 较新者，相等时保留本地；`departed` 取并集。只有 `publicClues` 条目 `by` 与线索实际持有座位一致且 `on: true` 时才视为公开；只有 `claims` 条目 `on: true` 时才视为有效认领。
 - 补推判定：
   - 房主 `checkHostDrift` 对比 `HOST_FIELDS`（键顺序无关），远端被旧快照覆盖时自动补推；
-  - 成员 `checkOwnMismatch` 检查自己的 `ready` / `votes` 是否在远端丢失或更旧，必要时补推。
+  - 成员 `checkOwnMismatch` 检查自己的 `ready` / `votes` 以及 `publicClues` / `claims` 中 `by === 自己座位` 的条目是否在远端丢失或更旧，必要时补推。
 - 等待室保护：`beforeWaitingPush` 阻止等待室状态覆盖已 `phase: 'playing'` 的房间。
 
 ---
@@ -236,7 +246,7 @@ node mini-jubensha/test-e2e.js
 
 - `test-core.js` 全部通过（剧本字段完整性、流程、发牌确定性、ready/投票/结算、合并/漂移/补推判定、state 无剧透字段）；
 - `test-e2e.js` 所有场景通过，且 `pageerror = 0`、`console.error = 0`、无 `HTTP >= 400`；
-- e2e 明确验证：3 人本翻牌阶段**零网络写请求**、刷新后本地翻牌与座位恢复、讨论自动公开线索、离席后不计入投票、复盘揭示真凶、320px 无横向溢出、房主解散通知成员；4 人情感还原本（03）独立验证读本 → 分享 → 复盘、跳过投票与线索簿、复盘展示信件原文。
+- e2e 明确验证：3 人本翻牌阶段**零网络写请求**、刷新后本地翻牌与座位恢复、线索默认仅持有者可见、公开/收回同步给其他玩家、未公开线索不泄露、离席后不计入投票、复盘揭示真凶、320px 无横向溢出、房主回到房间后全员同步回等待室且保留房号与座位、房主解散通知成员；4 人情感还原本（03）独立验证读本 → 分享 → 复盘、跳过投票与线索簿、复盘展示信件原文与回到房间。
 - 截图输出在 `mini-jubensha/shots/`（已被 `.gitignore` 忽略，不提交）。
 
 ---
@@ -249,4 +259,4 @@ node mini-jubensha/test-e2e.js
 - `README.md`：项目一览表加行，联机对战版列表补条目并更新计数。
 - `admin.html`（本地文件，不在版本库）：`NAMES` 加 `'mini-jubensha': '迷你剧本杀OL'`。
 - `.gitignore`：追加 `mini-jubensha/shots/*`。
-- 页面已引入 `../track.js?v=YYYYMMDD` 并标记 `data-mode="online"`，开局/结算通过 `BG.onlineStart/onlineEnd/onlineState` 上报。
+- 页面已引入 `../track.js?v=YYYYMMDD` 并标记 `data-mode="online"`（`track.js` 仅在 `pages.dev` 域名真正发送请求）；房主端在真正开局时调用 `BG.onlineStart(玩家数)`、进入复盘时调用 `BG.onlineEnd(solved/unsolved/done)`、局中解散补报 `left`，并用 `mini-jubensha-track` 记录当前局 `room + startedAt + ended`，刷新恢复不重复上报，回到房间再开一局会重新上报。

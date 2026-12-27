@@ -4,8 +4,9 @@
  * 设计要点：
  *  - 搜证阶段不请求网络：每轮线索由 state.seed 确定性洗牌后分配给座位，
  *    各端本地计算结果一致，翻牌只记在本地。
- *  - 网络只同步极少量必要动作：ready（每阶段每人最多一次）、vote、房主 advance。
- *  - 进入讨论阶段后，该轮线索在 UI 上全部公开。
+ *  - 线索默认仅持有者可见；持有者可通过 state.publicClues 选择公开或暂不公开，
+ *    公开动作按 clueId + at 合并，直到复盘阶段才由 UI 统一展示全部线索。
+ *  - 网络只同步极少量必要动作：ready（每阶段每人最多一次）、vote、公开线索切换、房主 advance。
  *  - 真相与结算不写入 state，由 votes + 剧本静态数据实时推导，避免投票竞态。
  */
 (function (root) {
@@ -13,7 +14,7 @@
 
   var SCHEMA = 1;
   var MAX_NAME = 12;
-  var HOST_FIELDS = ['schema', 'scriptId', 'phase', 'step', 'seed', 'gameNo', 'startedAt', 'seats', 'roles', 'departed'];
+  var HOST_FIELDS = ['schema', 'scriptId', 'phase', 'claiming', 'step', 'seed', 'gameNo', 'startedAt', 'seats', 'roles', 'departed'];
 
   function scripts() {
     return root.MMJ_SCRIPTS || [];
@@ -177,21 +178,152 @@
     while (names.length < n) names.push('玩家' + (names.length + 1));
     names = names.slice(0, n);
     var s = (Number(seed) >>> 0) || (hashStr(script.id + ':' + (now || Date.now())) >>> 0) || 123456789;
-    var rand = mulberry32(hashStr('roles:' + script.id + ':' + s));
-    var roleIds = shuffleCopy(script.roles.map(function (r) { return r.id; }), rand);
     return {
       schema: SCHEMA,
       scriptId: script.id,
       phase: 'playing',
+      claiming: true,
       step: 0,
       seed: s,
       gameNo: 1,
       startedAt: now || Date.now(),
       seats: names,
-      roles: roleIds,
+      roles: [],
       departed: {},
       ready: {},
-      votes: {}
+      votes: {},
+      publicClues: {},
+      claims: {}
+    };
+  }
+
+  function isClaiming(state) {
+    return !!(state && state.claiming === true);
+  }
+
+  function claimEntry(state, roleId) {
+    var map = (state && state.claims) || {};
+    return map[roleId] || null;
+  }
+
+  function roleClaimSeat(state, script, roleId) {
+    if (!state || !script || !roleOf(script, roleId)) return -1;
+    var entry = claimEntry(state, roleId);
+    if (!entry || entry.on !== true) return -1;
+    var seat = Number(entry.by);
+    if (!(seat >= 0 && seat < script.players)) return -1;
+    return seat;
+  }
+
+  function claimedRoleOfSeat(state, script, seat) {
+    if (!state || !script || seat === null || seat === undefined) return '';
+    var mySeat = Number(seat);
+    var roles = script.roles || [];
+    for (var i = 0; i < roles.length; i++) {
+      if (roleClaimSeat(state, script, roles[i].id) === mySeat) return roles[i].id;
+    }
+    return '';
+  }
+
+  function setRoleClaim(state, script, seat, roleId, on, now) {
+    if (!state || !script || !isClaiming(state)) return state;
+    if (seat === null || seat === undefined) return state;
+    seat = Number(seat);
+    if (!(seat >= 0 && seat < script.players)) return state;
+    if (state.departed && state.departed[seat]) return state;
+    if (!roleOf(script, roleId)) return state;
+    on = !!on;
+    var curSeat = roleClaimSeat(state, script, roleId);
+    if (on) {
+      if (curSeat === seat) return state;
+      if (curSeat >= 0) return state;
+    } else if (curSeat !== seat) {
+      return state;
+    }
+    var ts = Number(now) || Date.now();
+    var out = cloneState(state);
+    out.claims = Object.assign({}, out.claims || {});
+    function stampRole(rid, seatNo, flag) {
+      var prev = out.claims[rid];
+      var t = ts;
+      if (prev) t = Math.max(t, (Number(prev.at) || 0) + 1);
+      out.claims[rid] = { by: seatNo, on: flag, at: t };
+    }
+    if (on) {
+      var oldRole = claimedRoleOfSeat(state, script, seat);
+      if (oldRole && oldRole !== roleId) stampRole(oldRole, seat, false);
+      stampRole(roleId, seat, true);
+    } else {
+      stampRole(roleId, seat, false);
+    }
+    return out;
+  }
+
+  function toggleRoleClaim(state, script, seat, roleId, now) {
+    if (!state || !script || !isClaiming(state)) return state;
+    if (roleClaimSeat(state, script, roleId) === Number(seat)) {
+      return setRoleClaim(state, script, seat, roleId, false, now);
+    }
+    return setRoleClaim(state, script, seat, roleId, true, now);
+  }
+
+  function allRolesClaimed(state, script) {
+    if (!state || !script || !isClaiming(state)) return false;
+    var roles = script.roles || [];
+    if (!roles.length) return false;
+    var seen = {};
+    for (var i = 0; i < roles.length; i++) {
+      var seat = roleClaimSeat(state, script, roles[i].id);
+      if (seat < 0 || seen[seat]) return false;
+      seen[seat] = true;
+    }
+    return true;
+  }
+
+  function startReading(state, script) {
+    if (!state || !script || !isClaiming(state)) return state;
+    if (!allRolesClaimed(state, script)) return state;
+    var n = script.players;
+    var roles = [];
+    for (var i = 0; i < n; i++) {
+      var rid = claimedRoleOfSeat(state, script, i);
+      if (!rid) return state;
+      roles.push(rid);
+    }
+    var out = cloneState(state);
+    out.claiming = false;
+    out.roles = roles;
+    return out;
+  }
+
+  function getClaimView(state, script, seat) {
+    if (!state || !script || !isClaiming(state)) return null;
+    var mySeat = seat === null || seat === undefined ? -1 : Number(seat);
+    var canAct = mySeat >= 0 && !(state.departed && state.departed[mySeat]);
+    var myRoleId = claimedRoleOfSeat(state, script, mySeat);
+    var claimedCount = 0;
+    var items = (script.roles || []).map(function (r) {
+      var s = roleClaimSeat(state, script, r.id);
+      if (s >= 0) claimedCount++;
+      return {
+        id: r.id,
+        name: r.name,
+        profession: r.profession || '',
+        gender: r.gender || '',
+        age: r.age || '',
+        desc: r.desc || '',
+        claimedBy: s >= 0 ? { seat: s, name: seatName(state, s) } : null,
+        mine: s === mySeat && mySeat >= 0,
+        canClaim: canAct && (s < 0 || s === mySeat)
+      };
+    });
+    return {
+      roles: items,
+      myRoleId: myRoleId,
+      myRoleName: myRoleId ? roleName(script, myRoleId) : '',
+      claimedCount: claimedCount,
+      total: items.length,
+      allClaimed: allRolesClaimed(state, script)
     };
   }
 
@@ -251,6 +383,97 @@
     return null;
   }
 
+  function isPublicMode(script) {
+    return !!(script && script.searchMode === 'public');
+  }
+
+  /** 线索的持有座位；公开模式或找不到时返回 -1 */
+  function clueOwnerSeat(state, script, clueId) {
+    if (!state || !script || isPublicMode(script)) return -1;
+    var c = clueById(script, clueId);
+    if (!c) return -1;
+    var round = Number(c.round) || 1;
+    var hands = dealForRound(state, script, round);
+    for (var s = 0; s < hands.length; s++) {
+      if (hands[s].indexOf(clueId) >= 0) return s;
+    }
+    return -1;
+  }
+
+  function cluePublicEntry(state, clueId) {
+    var map = (state && state.publicClues) || {};
+    return map[clueId] || null;
+  }
+
+  /** 只有持有者自己的公开标记才生效 */
+  function isCluePublic(state, script, clueId) {
+    if (!state || !script || isPublicMode(script)) return false;
+    var entry = cluePublicEntry(state, clueId);
+    if (!entry || entry.on !== true) return false;
+    var owner = clueOwnerSeat(state, script, clueId);
+    return owner >= 0 && Number(entry.by) === owner;
+  }
+
+  /** 持有者切换线索公开状态；非法操作返回原 state 引用 */
+  function setCluePublic(state, script, seat, clueId, on, now) {
+    if (!state || !script || isPublicMode(script)) return state;
+    if (seat === null || seat === undefined) return state;
+    seat = Number(seat);
+    if (clueOwnerSeat(state, script, clueId) !== seat) return state;
+    on = !!on;
+    if (isCluePublic(state, script, clueId) === on) return state;
+    var prev = cluePublicEntry(state, clueId);
+    var ts = Number(now) || Date.now();
+    if (prev) ts = Math.max(ts, (Number(prev.at) || 0) + 1);
+    var out = cloneState(state);
+    out.publicClues = Object.assign({}, out.publicClues || {});
+    out.publicClues[clueId] = { by: seat, on: on, at: ts };
+    return out;
+  }
+
+  function toggleCluePublic(state, script, seat, clueId, now) {
+    return setCluePublic(state, script, seat, clueId, !isCluePublic(state, script, clueId), now);
+  }
+
+  /**
+   * 某座位在某轮可见的线索：
+   *  - public 模式：全部线索；
+   *  - deal 模式：已公开线索 + 自己尚未公开的线索；其他玩家的未公开线索不返回。
+   */
+  function getRoundCluesForSeat(state, script, round, seat) {
+    var out = { round: round, mode: isPublicMode(script) ? 'public' : 'deal', publicCards: [], privateMine: [] };
+    if (!script) return out;
+    var list = roundClues(script, round);
+    var mySeat = seat === null || seat === undefined ? -1 : Number(seat);
+    if (out.mode === 'public') {
+      list.forEach(function (c) {
+        out.publicCards.push({
+          clueId: c.id, title: c.title, location: c.location, text: c.text,
+          round: round, ownerSeat: -1, ownerName: '', mine: false, isPublic: true
+        });
+      });
+      return out;
+    }
+    var ownerByClue = {};
+    var hands = dealForRound(state, script, round);
+    hands.forEach(function (hand, s) {
+      hand.forEach(function (id) { ownerByClue[id] = s; });
+    });
+    list.forEach(function (c) {
+      var owner = ownerByClue[c.id];
+      if (owner === undefined) return;
+      var pub = isCluePublic(state, script, c.id);
+      var item = {
+        clueId: c.id, title: c.title, location: c.location, text: c.text,
+        round: round, ownerSeat: owner, ownerName: seatName(state, owner),
+        mine: owner === mySeat, isPublic: pub
+      };
+      if (pub) out.publicCards.push(item);
+      else if (owner === mySeat) out.privateMine.push(item);
+    });
+    return out;
+  }
+
   function getSearchView(state, script, seat) {
     var info = stepInfo(state, script);
     if (info.type !== 'search') return null;
@@ -262,7 +485,7 @@
     active.forEach(function (s) { if (isReady(state, s)) readyCount++; });
     var view = {
       round: round,
-      mode: script.searchMode === 'public' ? 'public' : 'deal',
+      mode: isPublicMode(script) ? 'public' : 'deal',
       labels: ['第一轮', '第二轮', '第三轮'][round - 1] || ('第' + round + '轮'),
       total: total,
       myReady: myReady,
@@ -272,18 +495,32 @@
     };
     if (view.mode === 'public') {
       view.cards = roundClues(script, round).map(function (c) {
-        return { clueId: c.id, title: c.title, location: c.location, text: c.text, owner: false };
+        return { clueId: c.id, title: c.title, location: c.location, text: c.text, owner: false, isPublic: true };
       });
+      view.openCards = [];
       view.othersCount = 0;
+      view.privateOthersCount = 0;
     } else {
       var hands = dealForRound(state, script, round);
       var mine = hands[seat] || [];
       view.cards = mine.map(function (id) {
         var c = clueById(script, id);
-        return c ? { clueId: c.id, title: c.title, location: c.location, text: c.text, owner: true } : null;
+        return c ? {
+          clueId: c.id, title: c.title, location: c.location, text: c.text,
+          owner: true, isPublic: isCluePublic(state, script, c.id)
+        } : null;
       }).filter(Boolean);
+      var roundView = getRoundCluesForSeat(state, script, round, seat);
+      view.openCards = roundView.publicCards.filter(function (item) { return !item.mine; });
       view.othersCount = 0;
-      hands.forEach(function (h, i) { if (i !== seat) view.othersCount += h.length; });
+      view.privateOthersCount = 0;
+      hands.forEach(function (h, i) {
+        if (i === seat) return;
+        view.othersCount += h.length;
+        h.forEach(function (id) {
+          if (!isCluePublic(state, script, id)) view.privateOthersCount++;
+        });
+      });
     }
     return view;
   }
@@ -377,6 +614,7 @@
   }
 
   function advance(state) {
+    if (isClaiming(state)) return state;
     var out = cloneState(state);
     var maxStep = stepCount(getScript(state.scriptId)) - 1;
     out.step = Math.min(Math.max(0, (Number(state.step) || 0) + 1), Math.max(0, maxStep));
@@ -465,7 +703,7 @@
 
   /**
    * 主机字段以权威端为准（房主本地 / 成员远端）；
-   * 成员动作字段 ready / votes 按 at 取较新者，避免旧快照覆盖刚提交的动作。
+   * 动作字段 ready / votes / publicClues 按 at 取较新者，避免旧快照覆盖刚提交的动作。
    */
   function mergeState(local, remote, ctx) {
     var isHost = !!(ctx && ctx.isHost);
@@ -480,6 +718,7 @@
       schema: SCHEMA,
       scriptId: hostSrc.scriptId || otherSrc.scriptId || local.scriptId || remote.scriptId || '',
       phase: 'playing',
+      claiming: hostSrc.claiming === undefined ? false : !!hostSrc.claiming,
       step: Number(hostSrc.step) || 0,
       seed: Number(hostSrc.seed) || 0,
       gameNo: Number(hostSrc.gameNo) || 1,
@@ -488,7 +727,9 @@
       roles: (hostSrc.roles || otherSrc.roles || []).slice(),
       departed: {},
       ready: mergeSeatMap(local.ready, remote.ready),
-      votes: mergeSeatMap(local.votes, remote.votes)
+      votes: mergeSeatMap(local.votes, remote.votes),
+      publicClues: mergeSeatMap(local.publicClues, remote.publicClues),
+      claims: mergeSeatMap(local.claims, remote.claims)
     };
     var depA = local.departed || {};
     var depB = remote.departed || {};
@@ -518,6 +759,20 @@
       if (!rem) return true;
       if ((Number(mine.at) || 0) > (Number(rem.at) || 0)) return true;
     }
+    var maps = ['publicClues', 'claims'];
+    for (var m = 0; m < maps.length; m++) {
+      var mineMap = merged[maps[m]] || {};
+      var remMap = remote[maps[m]] || {};
+      var ids = Object.keys(mineMap);
+      for (var j = 0; j < ids.length; j++) {
+        var id = ids[j];
+        var mineEntry = mineMap[id];
+        if (!mineEntry || Number(mineEntry.by) !== Number(seat)) continue;
+        var remEntry = remMap[id];
+        if (!remEntry) return true;
+        if ((Number(mineEntry.at) || 0) > (Number(remEntry.at) || 0)) return true;
+      }
+    }
     return false;
   }
 
@@ -544,12 +799,27 @@
     stepCount: stepCount,
     isFinalStep: isFinalStep,
     createGameState: createGameState,
+    isClaiming: isClaiming,
+    claimEntry: claimEntry,
+    roleClaimSeat: roleClaimSeat,
+    claimedRoleOfSeat: claimedRoleOfSeat,
+    setRoleClaim: setRoleClaim,
+    toggleRoleClaim: toggleRoleClaim,
+    allRolesClaimed: allRolesClaimed,
+    startReading: startReading,
+    getClaimView: getClaimView,
     normalizePending: normalizePending,
     canStart: canStart,
     roundClues: roundClues,
     dealSeed: dealSeed,
     dealForRound: dealForRound,
     clueById: clueById,
+    isPublicMode: isPublicMode,
+    clueOwnerSeat: clueOwnerSeat,
+    isCluePublic: isCluePublic,
+    setCluePublic: setCluePublic,
+    toggleCluePublic: toggleCluePublic,
+    getRoundCluesForSeat: getRoundCluesForSeat,
     getSearchView: getSearchView,
     clueKey: clueKey,
     activeSeats: activeSeats,

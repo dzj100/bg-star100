@@ -81,8 +81,10 @@ async function assertNoOverflow(page, label) {
 
 async function createRoom(c, name, waitReady) {
   const p = c.page;
+  await p.click('[data-act="open-create"]');
+  await p.waitForSelector('#mmName', { timeout: 8000 });
   await p.fill('#mmName', name);
-  await p.click('[data-act="create-room"]');
+  await p.click('[data-act="create-submit"]');
   await p.waitForSelector('.waiting', { timeout: 25000 });
   const code = (await p.textContent('.code-big')).replace(/\s+/g, '');
   if (!/^\d{4}$/.test(code)) throw new Error('房间号异常: ' + code);
@@ -91,9 +93,11 @@ async function createRoom(c, name, waitReady) {
 
 async function joinRoom(c, code, name) {
   const p = c.page;
-  await p.fill('#mmName', name);
+  await p.click('[data-act="open-join"]');
+  await p.waitForSelector('#mmCode', { timeout: 8000 });
   await p.fill('#mmCode', code);
-  await p.click('[data-act="join-room"]');
+  await p.fill('#mmName', name);
+  await p.click('[data-act="join-submit"]');
   await p.waitForSelector('.waiting', { timeout: 25000 });
 }
 
@@ -110,10 +114,23 @@ async function waitText(c, selector, text, timeout) {
 
 async function clickReady(c) {
   const p = c.page;
-  const btn = await p.$('[data-act="ready"]:not([disabled])');
-  if (!btn) return;
-  await btn.click();
+  const clicked = await p.evaluate(function () {
+    const btn = document.querySelector('[data-act="ready"]:not([disabled])');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  });
+  if (!clicked) return;
   await p.waitForSelector('.btn.done', { timeout: 10000 });
+}
+
+async function waitWritesQuiet(clients, quietMs) {
+  for (let i = 0; i < 6; i++) {
+    const before = clients.reduce((a, c) => a + c.writes.length, 0);
+    await clients[0].page.waitForTimeout(quietMs || 700);
+    const after = clients.reduce((a, c) => a + c.writes.length, 0);
+    if (after === before) return;
+  }
 }
 
 async function flipAll(c) {
@@ -126,6 +143,12 @@ async function flipAll(c) {
     if (!txt || !txt.trim()) throw new Error(c.tag + ' 线索 ' + id + ' 翻牌后无正文');
   }
   return ids;
+}
+
+async function waitCount(c, selector, count, timeout) {
+  await c.page.waitForFunction(function (args) {
+    return document.querySelectorAll(args.sel).length === args.n;
+  }, { sel: selector, n: count }, { timeout: timeout || 30000 });
 }
 
 async function leaveAndConfirm(c) {
@@ -146,6 +169,35 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+async function claimRole(c, roleId) {
+  const p = c.page;
+  await p.waitForSelector('.game.phase-claiming', { timeout: 30000 });
+  await p.click('.claim-card[data-id="' + roleId + '"]:not([disabled])');
+  await p.waitForSelector('.claim-card.mine[data-id="' + roleId + '"]', { timeout: 15000 });
+}
+
+async function claimAllRoles(clients) {
+  const roleIds = await clients[0].page.evaluate(function () {
+    return Array.from(document.querySelectorAll('.claim-card')).map(function (el) {
+      return el.getAttribute('data-id');
+    });
+  });
+  assert(roleIds.length === clients.length, '认领页角色数量应等于玩家数: ' + roleIds.length);
+  for (let i = 0; i < clients.length; i++) {
+    await claimRole(clients[i], roleIds[i]);
+  }
+  return roleIds;
+}
+
+async function hostStartReading(host, clients) {
+  await host.page.waitForFunction(function () {
+    const btn = document.querySelector('[data-act="start-reading"]');
+    return btn && !btn.disabled;
+  }, null, { timeout: 25000 });
+  await host.page.click('[data-act="start-reading"]');
+  await Promise.all(clients.map(function (c) { return waitPhase(c, 'reading'); }));
+}
+
 const cleanup = [];
 let failures = [];
 
@@ -156,9 +208,13 @@ async function scenarioA(browser) {
   await assertNoOverflow(c.page, '首页 320px');
   const landingText = await c.page.textContent('.landing');
   assert(landingText.indexOf('迷你剧本杀') >= 0, '首页缺少标题');
-  assert(landingText.indexOf('停摆的钟表店') >= 0, '剧本架缺少 3 人本');
-  assert(landingText.indexOf('夜场') >= 0, '剧本架缺少 6 人本');
-  assert(landingText.indexOf('没拆的那封信') >= 0, '剧本架缺少情感还原本');
+  assert(landingText.indexOf('22 本短本') >= 0, '首页缺少剧本数量提示');
+  assert(landingText.indexOf('停摆的钟表店') < 0 && landingText.indexOf('剧本架') < 0, '首页不应展示剧本架');
+  assert(landingText.indexOf('创建房间') >= 0 && landingText.indexOf('加入房间') >= 0, '首页缺少建房/加房按钮');
+  await c.page.click('[data-act="open-create"]');
+  await c.page.waitForSelector('#sheetLayer:not([hidden]) #mmName', { timeout: 8000 });
+  await c.page.click('#sheetPanel [data-act="sheet-close"]');
+  await c.page.waitForSelector('#sheetLayer[hidden]', { state: 'hidden' });
   await c.page.click('[data-act="show-rules"]');
   await c.page.waitForSelector('#modalLayer:not([hidden]) .modal-card');
   const modalText = await c.page.textContent('#modalPanel');
@@ -166,6 +222,15 @@ async function scenarioA(browser) {
   await c.page.click('#modalPanel [data-act="modal-close"]');
   await c.page.waitForSelector('#modalLayer[hidden]', { state: 'hidden' });
   await shot(c.page, 'landing-320');
+
+  const linkC = await newClient(browser, '邀请链接');
+  cleanup.push(linkC);
+  await linkC.page.goto(BASE + '?room=1234', { waitUntil: 'domcontentloaded' });
+  await linkC.page.waitForSelector('.landing', { timeout: 25000 });
+  await linkC.page.waitForSelector('#sheetLayer:not([hidden]) #mmCode', { timeout: 10000 });
+  assert((await linkC.page.inputValue('#mmCode')) === '1234', '邀请链接应自动填入房间号');
+  await linkC.page.click('#sheetPanel [data-act="sheet-close"]');
+  await linkC.page.waitForSelector('#sheetLayer[hidden]', { state: 'hidden' });
 }
 
 async function scenarioB(browser) {
@@ -180,6 +245,11 @@ async function scenarioB(browser) {
   const nameD = randName('丙');
 
   const code = await createRoom(host, hostName);
+  const inviteLine = await host.page.textContent('.room-card .invite-line .invite-url');
+  assert(inviteLine.indexOf('?room=' + code) >= 0, '等待室应展示可直接复制的邀请链接: ' + inviteLine);
+  assert((await host.page.textContent('.w-top [data-act="copy-invite"]')).indexOf('复制链接') >= 0, '顶部按钮应复制邀请链接');
+  assert((await host.page.$$('.room-actions [data-act="copy-invite"]')).length === 1, '缺少复制链接按钮');
+  assert((await host.page.$$('.room-actions [data-act="share-invite"]')).length === 1, '缺少分享邀请按钮');
   await joinRoom(b, code, nameB);
   await joinRoom(d, code, nameD);
 
@@ -194,7 +264,22 @@ async function scenarioB(browser) {
   await shot(host.page, 'waiting-3p');
 
   await host.page.click('[data-act="start-game"]');
-  await Promise.all([waitPhase(host, 'reading'), waitPhase(b, 'reading'), waitPhase(d, 'reading')]);
+  await Promise.all([waitPhase(host, 'claiming'), waitPhase(b, 'claiming'), waitPhase(d, 'claiming')]);
+  const roleIds = await host.page.evaluate(() => Array.from(document.querySelectorAll('.claim-card')).map(e => e.getAttribute('data-id')));
+  assert(roleIds.length === 3, '认领页应展示本局 3 个角色');
+  assert(await host.page.$eval('[data-act="start-reading"]', el => el.disabled), '未全部认领前开始读本应禁用');
+  await claimRole(host, roleIds[0]);
+  await host.page.click('.claim-card.mine[data-id="' + roleIds[0] + '"]');
+  await host.page.waitForFunction(function (id) {
+    const el = document.querySelector('.claim-card[data-id="' + id + '"]');
+    return el && !el.classList.contains('mine') && !el.disabled;
+  }, roleIds[0], { timeout: 15000 });
+  await host.page.waitForTimeout(350);
+  await claimRole(host, roleIds[0]);
+  assert(await host.page.$eval('[data-act="start-reading"]', el => el.disabled), '仍有角色未认领时不能开始读本');
+  await claimRole(b, roleIds[1]);
+  await claimRole(d, roleIds[2]);
+  await hostStartReading(host, [host, b, d]);
   const hostRole = await host.page.textContent('.role-card.mine');
   assert(hostRole.indexOf('你的角色本') >= 0 && hostRole.indexOf('当晚经历') >= 0, '房主角色本渲染异常');
   const readText = await b.page.textContent('.game');
@@ -205,17 +290,26 @@ async function scenarioB(browser) {
   await clickReady(b);
   await clickReady(d);
   await waitText(host, '.ready-count', '2 / 3');
+  await waitText(b, '.ready-count', '2 / 3');
+  await waitText(d, '.ready-count', '2 / 3');
   await clickReady(host);
   await waitText(host, '.ready-count', '3 / 3');
+  await waitText(b, '.ready-count', '3 / 3');
+  await waitText(d, '.ready-count', '3 / 3');
+  await b.page.waitForSelector('.btn.done', { timeout: 15000 });
   await waitText(host, '[data-act="advance"]', '进入搜证');
   await host.page.click('[data-act="advance"]');
   await Promise.all([waitPhase(host, 'search'), waitPhase(b, 'search'), waitPhase(d, 'search')]);
+  await waitWritesQuiet([host, b, d], 700);
 
   // 第一轮搜证：每人 1 张卡，本地翻牌，不产生写请求
   const beforeWrites = [host, b, d].map(c => c.writes.length);
   const idsHost = await flipAll(host);
+  const hostTitle = await host.page.textContent('.clue-card.flipped .clue-title');
   const idsB = await flipAll(b);
+  const bTitle = await b.page.textContent('.clue-card.flipped .clue-title');
   const idsD = await flipAll(d);
+  const dTitle = await d.page.textContent('.clue-card.flipped .clue-title');
   assert(idsHost.length === 1 && idsB.length === 1 && idsD.length === 1, '3 人本第一轮每人应分到 1 条线索');
   const allIds = [idsHost[0], idsB[0], idsD[0]].sort().join(',');
   assert(allIds === 'c1,c2,c3', '第一轮线索分配应覆盖 c1,c2,c3，实际 ' + allIds);
@@ -223,6 +317,10 @@ async function scenarioB(browser) {
   [host, b, d].forEach((c, i) => {
     assert(c.writes.length === beforeWrites[i], c.tag + ' 翻牌阶段不应产生网络写请求: ' + c.writes.slice(beforeWrites[i]).join(' | '));
   });
+  for (const c of [host, b, d]) {
+    assert((await c.page.$$('.clue-state.private')).length === 1, c.tag + ' 线索应默认暂不公开');
+    assert((await c.page.$$('.search-card .public-clue-list .clue-row')).length === 0, c.tag + ' 默认不应出现公开线索列表');
+  }
   const flipKey = await host.page.evaluate(() => {
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -232,7 +330,6 @@ async function scenarioB(browser) {
     return keys;
   });
   assert(flipKey.length === 1 && flipKey[0].endsWith('=1'), '本地翻牌记录异常: ' + flipKey.join(','));
-  await shot(host.page, 'search-round1');
 
   // 丙刷新恢复：仍在搜证阶段，翻牌记录保留
   await d.page.reload({ waitUntil: 'domcontentloaded' });
@@ -240,6 +337,21 @@ async function scenarioB(browser) {
   await d.page.waitForSelector('.clue-card.flipped[data-id="' + idsD[0] + '"]', { timeout: 10000 });
   const restoredText = await d.page.textContent('.game');
   assert(restoredText.indexOf('停摆的钟表店') >= 0, '刷新恢复后剧本标题丢失');
+
+  // 房主公开自己的线索，乙丙立即可见；未公开的仍仅持有者可见
+  await host.page.click('.search-card [data-act="toggle-clue"][data-id="' + idsHost[0] + '"]');
+  await host.page.waitForSelector('.clue-card-wrap.is-public', { timeout: 10000 });
+  await Promise.all([
+    waitCount(b, '.search-card .public-clue-list .clue-row', 1),
+    waitCount(d, '.search-card .public-clue-list .clue-row', 1)
+  ]);
+  const bSearchText = await b.page.textContent('.game');
+  assert(bSearchText.indexOf(hostTitle) >= 0, '乙应看到房主公开的线索');
+  assert(bSearchText.indexOf(dTitle) < 0, '乙不应看到丙未公开的线索');
+  assert((await host.page.textContent('.game')).indexOf(bTitle) < 0, '房主不应看到乙未公开的线索');
+  assert((await d.page.textContent('.game')).indexOf(bTitle) < 0, '丙不应看到乙未公开的线索');
+  assert((await host.page.$$('.search-card .public-clue-list .clue-row')).length === 0, '房主自己的公开线索仍显示在卡片区');
+  await shot(host.page, 'search-round1');
 
   // 全员 ready → 进入讨论
   await clickReady(d);
@@ -250,23 +362,83 @@ async function scenarioB(browser) {
   await host.page.click('[data-act="advance"]');
   await Promise.all([waitPhase(host, 'discuss'), waitPhase(b, 'discuss'), waitPhase(d, 'discuss')]);
   for (const c of [host, b, d]) {
-    assert((await c.page.$$('.clue-row')).length === 3, c.tag + ' 讨论阶段应公开第一轮 3 条线索');
+    assert((await c.page.$$('.discuss-card .public-clue-list .clue-row')).length === 1, c.tag + ' 讨论阶段应只公开已公开的 1 条线索');
+    assert((await c.page.textContent('.discuss-card')).indexOf(hostTitle) >= 0, c.tag + ' 讨论阶段缺少已公开线索正文');
   }
-  const discussText = await b.page.textContent('.discuss-card');
-  assert(discussText.indexOf('慢了 25 分钟的座钟') >= 0, '讨论阶段缺少线索正文');
+  assert((await host.page.$$('.discuss-card .private-clue-list .clue-row')).length === 0, '房主已公开线索不应出现在私有列表');
+  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '乙讨论页应显示自己的暂不公开线索');
+  assert((await d.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '丙讨论页应显示自己的暂不公开线索');
+  const hostDisc = await host.page.textContent('.discuss-card');
+  assert(hostDisc.indexOf(bTitle) < 0 && hostDisc.indexOf(dTitle) < 0, '房主不应看到其他人未公开的线索');
+  const bDisc = await b.page.textContent('.discuss-card');
+  assert(bDisc.indexOf(bTitle) >= 0 && bDisc.indexOf(dTitle) < 0, '乙讨论页可见范围异常');
+  const dDisc = await d.page.textContent('.discuss-card');
+  assert(dDisc.indexOf(dTitle) >= 0 && dDisc.indexOf(bTitle) < 0, '丙讨论页可见范围异常');
+  await shot(b.page, 'discuss-private');
+
+  // 乙在讨论阶段公开自己的线索
+  await b.page.click('.discuss-card .private-clue-list [data-act="toggle-clue"][data-id="' + idsB[0] + '"]');
+  await Promise.all([
+    waitCount(host, '.discuss-card .public-clue-list .clue-row', 2),
+    waitCount(b, '.discuss-card .public-clue-list .clue-row', 2),
+    waitCount(d, '.discuss-card .public-clue-list .clue-row', 2)
+  ]);
+  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 0, '乙公开后私有列表应清空');
+  assert((await host.page.textContent('.discuss-card')).indexOf(bTitle) >= 0, '房主应看到乙新公开的线索');
+  assert((await host.page.textContent('.discuss-card')).indexOf(dTitle) < 0, '房主仍不应看到丙未公开线索');
+
+  // 房主在讨论阶段把线索收回为暂不公开
+  await host.page.click('.discuss-card .public-clue-list [data-act="toggle-clue"][data-id="' + idsHost[0] + '"]');
+  await Promise.all([
+    waitCount(host, '.discuss-card .public-clue-list .clue-row', 1),
+    waitCount(b, '.discuss-card .public-clue-list .clue-row', 1),
+    waitCount(d, '.discuss-card .public-clue-list .clue-row', 1)
+  ]);
+  await host.page.waitForSelector('.discuss-card .private-clue-list .clue-row', { timeout: 10000 });
+  assert((await host.page.textContent('.discuss-card')).indexOf(hostTitle) >= 0, '房主收回后应仍能看到自己的线索');
+  assert((await b.page.textContent('.discuss-card')).indexOf(hostTitle) < 0, '收回后乙不应再看到房主线索');
+  assert((await d.page.textContent('.discuss-card')).indexOf(hostTitle) < 0, '收回后丙不应再看到房主线索');
+  assert((await host.page.textContent('.discuss-card')).indexOf(dTitle) < 0, '房主始终不应看到丙未公开线索');
 
   // 第二轮搜证
   await host.page.click('[data-act="advance"]');
   await Promise.all([waitPhase(host, 'search'), waitPhase(b, 'search'), waitPhase(d, 'search')]);
+  const ids2Host = await flipAll(host);
+  const h2Title = await host.page.textContent('.clue-card.flipped .clue-title');
+  const ids2B = await flipAll(b);
+  const b2Title = await b.page.textContent('.clue-card.flipped .clue-title');
+  const ids2D = await flipAll(d);
+  const d2Title = await d.page.textContent('.clue-card.flipped .clue-title');
+  assert(ids2Host.length === 1 && ids2B.length === 1 && ids2D.length === 1, '第二轮每人应分到 1 条线索');
   for (const c of [host, b, d]) {
-    const ids = await flipAll(c);
-    assert(ids.length === 1, c.tag + ' 第二轮应分到 1 条线索');
-    await clickReady(c);
+    assert((await c.page.$$('.clue-state.private')).length === 1, c.tag + ' 第二轮线索应默认暂不公开');
+    assert((await c.page.$$('.search-card .public-clue-list .clue-row')).length === 0, c.tag + ' 第二轮默认不应公开线索');
   }
+  assert((await b.page.textContent('.game')).indexOf(h2Title) < 0, '乙不应看到房主第二轮未公开线索');
+  assert((await b.page.textContent('.game')).indexOf(d2Title) < 0, '乙不应看到丙第二轮未公开线索');
+
+  await host.page.click('.search-card [data-act="toggle-clue"][data-id="' + ids2Host[0] + '"]');
+  await host.page.waitForSelector('.clue-card-wrap.is-public', { timeout: 10000 });
+  await Promise.all([
+    waitCount(b, '.search-card .public-clue-list .clue-row', 1),
+    waitCount(d, '.search-card .public-clue-list .clue-row', 1)
+  ]);
+  assert((await b.page.textContent('.game')).indexOf(h2Title) >= 0, '乙应看到房主第二轮公开线索');
+  assert((await b.page.textContent('.game')).indexOf(b2Title) >= 0, '乙应始终看到自己的线索');
+
+  await clickReady(b);
+  await clickReady(d);
+  await waitText(host, '.ready-count', '2 / 3');
+  await clickReady(host);
   await waitText(host, '.ready-count', '3 / 3');
   await host.page.click('[data-act="advance"]');
   await Promise.all([waitPhase(host, 'discuss'), waitPhase(b, 'discuss'), waitPhase(d, 'discuss')]);
-  assert((await host.page.$$('.clue-row')).length === 3, '第二轮讨论应公开 3 条线索');
+  for (const c of [host, b, d]) {
+    assert((await c.page.$$('.discuss-card .public-clue-list .clue-row')).length === 1, c.tag + ' 第二轮讨论应只公开 1 条线索');
+  }
+  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '乙第二轮自有线索仍为私有');
+  assert((await d.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '丙第二轮自有线索仍为私有');
+  assert((await host.page.textContent('.discuss-card')).indexOf(d2Title) < 0, '第二轮房主不应看到丙未公开线索');
 
   // 进入投票，丙离席
   await host.page.click('[data-act="advance"]');
@@ -308,12 +480,26 @@ async function scenarioB(browser) {
   assert((await host.page.$$('#sheetPanel .role-row')).length === 3, '角色一览应显示 3 个角色');
   await host.page.click('#sheetPanel [data-act="sheet-close"]');
 
-  // 乙离开，房主解散
-  await b.page.click('[data-act="leave-room"]');
-  await b.page.waitForSelector('[data-act="confirm-leave"]');
-  await b.page.click('[data-act="confirm-leave"]');
-  await b.page.waitForSelector('.landing', { timeout: 25000 });
+  // 一局结束：房主回到房间，全员（含成员）回到等待室
+  assert((await host.page.$$('[data-act="back-to-room"]')).length === 1, '房主复盘页应提供【回到房间】');
+  assert((await host.page.textContent('[data-act="back-to-room"]')).indexOf('回到房间') >= 0, '回到房间按钮文案异常');
+  assert((await host.page.$$('.action-bar [data-act="leave-room"]')).length === 1, '房主复盘页应提供【解散房间】');
+  assert((await host.page.textContent('.action-bar [data-act="leave-room"]')).indexOf('解散房间') >= 0, '解散房间按钮文案异常');
+  assert((await b.page.$$('[data-act="back-to-room"]')).length === 0, '成员复盘页不应出现回到房间按钮');
+  await host.page.click('[data-act="back-to-room"]');
+  await Promise.all([
+    host.page.waitForSelector('.waiting', { timeout: 25000 }),
+    b.page.waitForSelector('.waiting', { timeout: 25000 })
+  ]);
+  assert((await host.page.textContent('.code-big')).replace(/\s+/g, '') === code, '回到房间后房号应保持不变');
+  assert((await b.page.textContent('.code-big')).replace(/\s+/g, '') === code, '成员回到房间后房号应与原房间一致');
+  assert((await host.page.$$('.seat.filled')).length === 2, '回到房间后应保留当前 2 个在座玩家');
+  assert((await b.page.$$('.seat.filled')).length === 2, '成员回到房间后应看到保留的座位');
+  await shot(host.page, 'back-to-room');
+
+  // 回到房间后房主可再次解散，全员回首页
   await leaveAndConfirm(host);
+  await b.page.waitForSelector('.landing', { timeout: 25000 });
 }
 
 async function scenarioC(browser) {
@@ -326,15 +512,35 @@ async function scenarioC(browser) {
   await assertNoOverflow(host.page, '首页 320px');
   const code = await createRoom(host, randName('主'));
   await assertNoOverflow(host.page, '等待室 320px');
+  await host.page.evaluate(() => { window.__waitRoot = document.querySelector('.waiting'); });
+  const m3Name = randName('三');
   await joinRoom(m1, code, randName('一'));
   await joinRoom(m2, code, randName('二'));
-  await joinRoom(m3, code, randName('三'));
+  await joinRoom(m3, code, m3Name);
+  await host.page.waitForFunction(() => document.querySelectorAll('.seat.filled').length === 4, null, { timeout: 25000 });
+  assert(await host.page.evaluate(() => document.querySelector('.waiting') === window.__waitRoot), '有人进入等待室时不应整页重绘');
+
+  await leaveAndConfirm(m3);
+  await host.page.waitForFunction(() => document.querySelectorAll('.seat.filled').length === 3, null, { timeout: 25000 });
+  assert(await host.page.evaluate(() => document.querySelector('.waiting') === window.__waitRoot), '有人退出等待室时不应整页重绘');
+  await joinRoom(m3, code, m3Name);
+  await host.page.waitForFunction(() => document.querySelectorAll('.seat.filled').length === 4, null, { timeout: 25000 });
 
   await host.page.waitForSelector('.pick-card[data-id="audit-midnight"]', { timeout: 25000 });
   assert((await host.page.$$('.pick-card')).length === 9, '4 人等待室应列出 9 个 4 人本');
   await host.page.waitForSelector('.pick-card[data-id="dsh-photo-studio"]', { timeout: 25000 });
-  await host.page.click('.pick-card[data-id="ash-locked-room"]');
+  const hostScrollBefore = await host.page.evaluate(() => {
+    window.scrollTo(0, 60);
+    document.querySelector('.pick-card[data-id="ash-locked-room"]').click();
+    return window.scrollY;
+  });
   await host.page.waitForSelector('.pick-card.active[data-id="ash-locked-room"]', { timeout: 15000 });
+  const hostSwitchState = await host.page.evaluate(() => ({
+    sameRoot: document.querySelector('.waiting') === window.__waitRoot,
+    y: window.scrollY
+  }));
+  assert(hostSwitchState.sameRoot, '房主切换剧本时不应整页重绘');
+  assert(Math.abs(hostSwitchState.y - hostScrollBefore) <= 2, '房主切换剧本时不应跳回顶部: ' + hostScrollBefore + ' -> ' + hostSwitchState.y);
   await m1.page.waitForSelector('.pick-card.active[data-id="ash-locked-room"]', { timeout: 25000 });
   await m2.page.waitForSelector('.pick-card.active[data-id="ash-locked-room"]', { timeout: 25000 });
   await m3.page.waitForSelector('.pick-card.active[data-id="ash-locked-room"]', { timeout: 25000 });
@@ -343,7 +549,9 @@ async function scenarioC(browser) {
     return btn && !btn.disabled;
   }, null, { timeout: 25000 });
   await host.page.click('[data-act="start-game"]');
-  await Promise.all([waitPhase(host, 'reading'), waitPhase(m1, 'reading'), waitPhase(m2, 'reading'), waitPhase(m3, 'reading')]);
+  await Promise.all([waitPhase(host, 'claiming'), waitPhase(m1, 'claiming'), waitPhase(m2, 'claiming'), waitPhase(m3, 'claiming')]);
+  await claimAllRoles([host, m1, m2, m3]);
+  await hostStartReading(host, [host, m1, m2, m3]);
   const title = await host.page.textContent('.g-title strong');
   assert(title.indexOf('灰烬密室') >= 0, '4 人本标题异常: ' + title);
   await assertNoOverflow(host.page, '读本页 320px');
@@ -365,6 +573,13 @@ async function scenarioD(browser) {
   const m3 = await newClient(browser, '情感丙');
   cleanup.push(host, m1, m2, m3);
   await Promise.all([boot(host), boot(m1), boot(m2), boot(m3)]);
+  await host.page.evaluate(function () {
+    window.__trackCalls = [];
+    const origStart = window.BG && window.BG.onlineStart;
+    const origEnd = window.BG && window.BG.onlineEnd;
+    if (origStart) window.BG.onlineStart = function (n) { window.__trackCalls.push(['start', n]); return origStart.apply(this, arguments); };
+    if (origEnd) window.BG.onlineEnd = function (r) { window.__trackCalls.push(['end', r]); return origEnd.apply(this, arguments); };
+  });
   const code = await createRoom(host, randName('故'));
   await joinRoom(m1, code, randName('一'));
   await joinRoom(m2, code, randName('二'));
@@ -384,7 +599,9 @@ async function scenarioD(browser) {
     return btn && !btn.disabled;
   }, null, { timeout: 25000 });
   await host.page.click('[data-act="start-game"]');
-  await Promise.all([waitPhase(host, 'reading'), waitPhase(m1, 'reading'), waitPhase(m2, 'reading'), waitPhase(m3, 'reading')]);
+  await Promise.all([waitPhase(host, 'claiming'), waitPhase(m1, 'claiming'), waitPhase(m2, 'claiming'), waitPhase(m3, 'claiming')]);
+  await claimAllRoles([host, m1, m2, m3]);
+  await hostStartReading(host, [host, m1, m2, m3]);
   const readText = await host.page.textContent('.game');
   assert(readText.indexOf('没拆的那封信') >= 0 && readText.indexOf('你的角色本') >= 0, '情感本读本页异常');
   await waitText(host, '[data-act="advance"]', '进入分享');
@@ -405,7 +622,57 @@ async function scenarioD(browser) {
   assert((await host.page.$$('.reveal-tools [data-act="open-clues"]')).length === 0, '情感本复盘不应出现线索簿按钮');
   await shot(host.page, 'story-reveal');
 
+  const track1 = await host.page.evaluate(function () {
+    return {
+      calls: window.__trackCalls.slice(),
+      rec: JSON.parse(localStorage.getItem('mini-jubensha-track') || 'null')
+    };
+  });
+  assert(track1.calls.length === 2 && track1.calls[0][0] === 'start' && track1.calls[0][1] === 4, '联机开局应上报 1 次且玩家数为 4: ' + JSON.stringify(track1.calls));
+  assert(track1.calls[1][0] === 'end' && track1.calls[1][1] === 'done', '情感本结算应上报 done: ' + JSON.stringify(track1.calls));
+  assert(track1.rec && track1.rec.ended === true, '本局结算记录未落盘');
+
+  // 情感本复盘同样支持房主回到房间，保留原剧本与 4 个座位
+  assert((await host.page.$$('[data-act="back-to-room"]')).length === 1, '情感本复盘页应提供【回到房间】');
+  await host.page.click('[data-act="back-to-room"]');
+  await Promise.all([
+    host.page.waitForSelector('.waiting', { timeout: 25000 }),
+    m1.page.waitForSelector('.waiting', { timeout: 25000 }),
+    m2.page.waitForSelector('.waiting', { timeout: 25000 }),
+    m3.page.waitForSelector('.waiting', { timeout: 25000 })
+  ]);
+  await Promise.all([
+    host.page.waitForSelector(pick + '.active', { timeout: 25000 }),
+    m1.page.waitForSelector(pick + '.active', { timeout: 25000 }),
+    m2.page.waitForSelector(pick + '.active', { timeout: 25000 }),
+    m3.page.waitForSelector(pick + '.active', { timeout: 25000 })
+  ]);
+  assert((await host.page.$$('.seat.filled')).length === 4, '情感本回到房间后应保留 4 个座位');
+
+  // 回到房间后重开第二局：应再次上报开局；中途解散房主端补报 left
+  await host.page.waitForFunction(() => {
+    const btn = document.querySelector('[data-act="start-game"]');
+    return btn && !btn.disabled;
+  }, null, { timeout: 25000 });
+  await host.page.click('[data-act="start-game"]');
+  await Promise.all([waitPhase(host, 'claiming'), waitPhase(m1, 'claiming'), waitPhase(m2, 'claiming'), waitPhase(m3, 'claiming')]);
+  const track2 = await host.page.evaluate(function () {
+    return {
+      calls: window.__trackCalls.slice(),
+      rec: JSON.parse(localStorage.getItem('mini-jubensha-track') || 'null')
+    };
+  });
+  assert(track2.calls.length === 3 && track2.calls[2][0] === 'start' && track2.calls[2][1] === 4, '回到房间再开一局应再次上报开局: ' + JSON.stringify(track2.calls));
+  assert(track2.rec && track2.rec.ended === false && track2.rec.startedAt !== track1.rec.startedAt, '第二局开局记录未更新');
+
   await leaveAndConfirm(host);
+  const track3 = await host.page.evaluate(function () {
+    return {
+      calls: window.__trackCalls.slice(),
+      rec: JSON.parse(localStorage.getItem('mini-jubensha-track') || 'null')
+    };
+  });
+  assert(track3.calls.length === 4 && track3.calls[3][0] === 'end' && track3.calls[3][1] === 'left', '局中解散应补报 left: ' + JSON.stringify(track3.calls));
   await Promise.all([
     m1.page.waitForSelector('.landing', { timeout: 20000 }),
     m2.page.waitForSelector('.landing', { timeout: 20000 }),

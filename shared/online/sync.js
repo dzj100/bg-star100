@@ -816,6 +816,52 @@
       return _waitFlush;
     }
 
+    /** 房主把已开局/已结束的房间重新放回等待室（保留座位与房间号） */
+    async function _returnToWaiting(pending) {
+      if (!_room || !_isHost) return false;
+      if (typeof hooks.getPending !== 'function'
+        || typeof hooks.normalizePending !== 'function'
+        || typeof hooks.makeWaitingState !== 'function') {
+        console.warn(logPrefix + ' returnToWaiting: waiting hooks missing');
+        return false;
+      }
+      const patch = pending || {};
+      for (let attempt = 0; attempt < config.pushAttempts; attempt++) {
+        if (attempt > 0) {
+          await _sleep(config.retryMs[Math.min(attempt - 1, config.retryMs.length - 1)]);
+        }
+        let roomRow;
+        try { roomRow = await _fetchRoom(); }
+        catch (e) { _setNet(false); continue; }
+        if (!roomRow || roomRow.status === 'finished') return false;
+
+        const cur = hooks.getPending(roomRow.state) || {};
+        const nextPending = hooks.normalizePending(cur, patch);
+        const expectRev = roomRow.state && typeof roomRow.state.rev === 'number' ? roomRow.state.rev : null;
+        const next = hooks.makeWaitingState(nextPending, (expectRev === null ? 0 : expectRev) + 1, _seat);
+
+        const res = await room.updateState(_room, next, 'waiting', expectRev);
+        if (res && res.ok) {
+          _clearRepush();
+          _waitQueued = null;
+          const newRow = Object.assign({}, roomRow, { status: 'waiting', state: next });
+          _lastRoom = newRow;
+          _trackApplied(next, 'waiting');
+          _callHook('onWaitingSaved', newRow, nextPending, next);
+          return true;
+        }
+        if (res && !res.conflict) console.warn(logPrefix + ' returnToWaiting error:', res.error);
+      }
+      return false;
+    }
+
+    function returnToWaiting(pending) {
+      const run = function () { return _returnToWaiting(pending); };
+      const p = _pushTail.then(run, run);
+      _pushTail = p.then(function () {}, function () {});
+      return p;
+    }
+
     async function _flushWaiting() {
       let ok = true;
       while (_waitQueued) {
@@ -934,6 +980,7 @@
       pushState: pushState,
       startGame: startGame,
       setWaiting: setWaiting,
+      returnToWaiting: returnToWaiting,
       pullNow: pullNow,
       pull: pullNow,
       leave: leave,
