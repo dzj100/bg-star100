@@ -94,6 +94,7 @@ button { font-family:inherit; }
 .card-icon .ico-svg.ico-fa { height:40px; }
 .card-icon .ico-svg.ico-cq { height:40px; }
 .card-icon .ico-svg.ico-jbs { height:46px; }
+.card-icon .ico-svg.ico-hy { height:46px; }
 .card-icon .ico-svg.ico-abraca { height:42px; }
 .card-icon .ico-svg.ico-som { height:42px; }
 .card-icon .ico-svg.ico-lvqiao { height:42px; }
@@ -701,7 +702,6 @@ var ICO_CQ = '<svg class="ico-svg ico-cq" viewBox="0 0 120 120" aria-hidden="tru
 /* 迷你剧本杀：米色案卷页 + 暗色墨线 + 金色放大镜，色值取游戏调色板 */
 var ICO_JBS = '<svg class="ico-svg ico-jbs" viewBox="0 0 120 120" aria-hidden="true">' +
   '<rect x="8" y="8" width="104" height="104" rx="26" fill="#f6efe2"/>' +
-  '<rect x="12.5" y="12.5" width="95" height="95" rx="22" fill="none" stroke="#e7b45f" stroke-width="2.4" stroke-dasharray="5 6"/>' +
   '<g transform="rotate(-4 58 60)">' +
     '<rect x="30" y="23" width="58" height="74" rx="8" fill="#11141c" opacity=".12"/>' +
     '<rect x="26" y="19" width="58" height="74" rx="8" fill="#fffaf0" stroke="#11141c" stroke-width="3.5"/>' +
@@ -713,6 +713,46 @@ var ICO_JBS = '<svg class="ico-svg ico-jbs" viewBox="0 0 120 120" aria-hidden="t
     '<circle cx="14" cy="14" r="15" fill="#fffaf0" stroke="#e7b45f" stroke-width="5"/>' +
     '<circle cx="14" cy="14" r="8.5" fill="none" stroke="#11141c" stroke-opacity=".55" stroke-width="2" stroke-dasharray="3 3"/>' +
     '<path d="M25 25l10 10" stroke="#11141c" stroke-width="6.5" stroke-linecap="round"/>' +
+  '</g>' +
+'</svg>';
+
+/* 合议侦探：米色卷宗底 + 紧闭的拱门 + 黄铜锁 + 门边三把钥匙串，色值取游戏调色板 */
+var ICO_HY = '<svg class="ico-svg ico-hy" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<defs>' +
+    '<linearGradient id="hyDoor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b97a46"/><stop offset="1" stop-color="#8a5633"/></linearGradient>' +
+    '<linearGradient id="hyFrame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6c99b"/><stop offset="1" stop-color="#c9a06f"/></linearGradient>' +
+  '</defs>' +
+  '<rect x="8" y="8" width="104" height="104" rx="26" fill="#f6efe2"/>' +
+  '<path d="M24 100V47a24 24 0 0 1 48 0v53z" fill="url(#hyFrame)" stroke="#3b2a1e" stroke-width="3.5" stroke-linejoin="round"/>' +
+  '<path d="M30 98V48a18 18 0 0 1 36 0v50z" fill="url(#hyDoor)" stroke="#3b2a1e" stroke-width="3" stroke-linejoin="round"/>' +
+  '<path d="M35 56h26M35 78h26" stroke="#3b2a1e" stroke-opacity=".38" stroke-width="2.6" stroke-linecap="round"/>' +
+  '<path d="M48 37v61" stroke="#3b2a1e" stroke-opacity=".28" stroke-width="2.2"/>' +
+  '<rect x="39" y="63" width="18" height="12" rx="3.5" fill="#e8b64c" stroke="#3b2a1e" stroke-width="2.2"/>' +
+  '<circle cx="48" cy="67.5" r="2.3" fill="#3b2a1e"/>' +
+  '<path d="M47 69h2l1 3.8h-4z" fill="#3b2a1e"/>' +
+  '<path d="M45 82h20" stroke="#3b2a1e" stroke-opacity=".5" stroke-width="2.4" stroke-linecap="round"/>' +
+  '<circle cx="93" cy="55" r="8.2" fill="none" stroke="#3b2a1e" stroke-width="4.2"/>' +
+  '<circle cx="93" cy="55" r="8.2" fill="none" stroke="#e8b64c" stroke-width="1.8"/>' +
+  '<g transform="translate(87.5 62.5) rotate(28)">' +
+    '<path d="M0 4.5v19.5" stroke="#3b2a1e" stroke-width="5.6" stroke-linecap="round"/>' +
+    '<path d="M0 5.5v17.5" stroke="#e8b64c" stroke-width="3" stroke-linecap="round"/>' +
+    '<path d="M0 15h4.8v3.8h-1.9v1.8h1.9v3H0z" fill="#e8b64c" stroke="#3b2a1e" stroke-width="1.7" stroke-linejoin="round"/>' +
+    '<circle cx="0" cy="0" r="4.7" fill="#e8b64c" stroke="#3b2a1e" stroke-width="2.2"/>' +
+    '<circle cx="0" cy="0" r="1.6" fill="#f6efe2"/>' +
+  '</g>' +
+  '<g transform="translate(93 64)">' +
+    '<path d="M0 4.5v19.5" stroke="#3b2a1e" stroke-width="5.6" stroke-linecap="round"/>' +
+    '<path d="M0 5.5v17.5" stroke="#f0c56a" stroke-width="3" stroke-linecap="round"/>' +
+    '<path d="M0 15h4.8v3.8h-1.9v1.8h1.9v3H0z" fill="#f0c56a" stroke="#3b2a1e" stroke-width="1.7" stroke-linejoin="round"/>' +
+    '<circle cx="0" cy="0" r="4.7" fill="#f0c56a" stroke="#3b2a1e" stroke-width="2.2"/>' +
+    '<circle cx="0" cy="0" r="1.6" fill="#f6efe2"/>' +
+  '</g>' +
+  '<g transform="translate(98.5 62.5) rotate(-28)">' +
+    '<path d="M0 4.5v19.5" stroke="#3b2a1e" stroke-width="5.6" stroke-linecap="round"/>' +
+    '<path d="M0 5.5v17.5" stroke="#d9924a" stroke-width="3" stroke-linecap="round"/>' +
+    '<path d="M0 15h4.8v3.8h-1.9v1.8h1.9v3H0z" fill="#d9924a" stroke="#3b2a1e" stroke-width="1.7" stroke-linejoin="round"/>' +
+    '<circle cx="0" cy="0" r="4.7" fill="#d9924a" stroke="#3b2a1e" stroke-width="2.2"/>' +
+    '<circle cx="0" cy="0" r="1.6" fill="#f6efe2"/>' +
   '</g>' +
 '</svg>';
 
@@ -742,6 +782,7 @@ var GAMES = [
   { mode:'solo',   name:'面具摔跤手', players:'1人', min:1, max:1,  type:'人机手牌博弈',   icon:ICO_MASK, url:'maskmen/index.html' },
   { mode:'solo',   name:'女巫的毒药', players:'2~4人', min:2, max:4,  type:'欢乐翻牌博弈',   icon:'🧪',    url:'witch-poison/index.html', released:'2026-12-08' },
   // { mode:'solo',   name:'方鸟',       players:'2~5人', min:2, max:5,  type:'3D卡牌收集',     icon:'🐦',    url:'cubirds/index.html', released:'2026-12-10' },
+  // { mode:'solo',   name:'合议侦探',   players:'1~4人', min:1, max:4,  type:'合作本格推理',   icon:ICO_HY,  url:'co-detectives/index.html', released:'2026-12-28' },
   /* —— 联机 —— */
   { mode:'online', name:'弑君者OL',   players:'2~4人',  min:2, max:4,  type:'合作扑克闯关', icon:'⚔️',    url:'regicide/index_ol.html' },
   { mode:'online', name:'月面探险OL', players:'2~5人',  min:2, max:5,  type:'合作角色扮演', icon:'🌕',    url:'moon-adventure/index_ol.html' },
@@ -759,6 +800,7 @@ var GAMES = [
   { mode:'online', name:'冒牌艺术家闯纽约OL', players:'3~10人', min:3, max:10, type:'聚会绘画推理', icon:ICO_FA, url:'fake-artist/index.html', released:'2026-12-25' },
   { mode:'online', name:'传情画意OL', players:'3~10人', min:3, max:10, type:'聚会绘画猜词', icon:ICO_CQ, url:'telestrations/index.html', released:'2026-12-26' },
   { mode:'online', name:'迷你剧本杀OL', players:'3~6人', min:3, max:6, type:'联机推理剧情', icon:ICO_JBS, url:'mini-jubensha/index.html', released:'2026-12-27' },
+  { mode:'online', name:'合议侦探OL', players:'1~4人', min:1, max:4, type:'联机合作推理', icon:ICO_HY, url:'co-detectives/index_ol.html', released:'2026-12-28' },
 ];
 
 /* 热度 = 站点统计里各游戏目录的 opens，仅用于【最热】排序，不在界面展示 */
