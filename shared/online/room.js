@@ -36,12 +36,12 @@
       maxPlayers: o.maxPlayers || (transport.config && transport.config.maxPlayers) || 4,
     };
 
-    function createRoom(hostName, initialState, status) {
-      return transport.createRoom(hostName, initialState, status);
+    function createRoom(hostName, initialState, status, opts) {
+      return transport.createRoom(hostName, initialState, status, opts);
     }
 
-    function joinRoom(shortId, playerName) {
-      return transport.joinRoom(shortId, playerName, { joinGuard: config.joinGuard });
+    function joinRoom(shortId, playerName, joinOpts) {
+      return transport.joinRoom(shortId, playerName, Object.assign({ joinGuard: config.joinGuard }, joinOpts || {}));
     }
 
     function leaveRoom(shortId, seatIndex) {

@@ -38,12 +38,21 @@ const NET_CONFIG = {
     joinGuard: transport.config.joinGuard,
   });
 
-  window.ONLINE_NET = { transport: transport, room: room, config: transport.config };
+  const account = OnlineSDK.createAccountClient({
+    transport: transport,
+    game: 'mini-jubensha',
+    storageKey: 'platform-account',
+    logTag: '[account]',
+  });
+
+  window.MMACCOUNT = account;
+  window.ONLINE_NET = { transport: transport, room: room, account: account, config: transport.config };
 })();
 
 const ONLINE_NET = window.ONLINE_NET;
 const _transport = ONLINE_NET.transport;
 const _roomClient = ONLINE_NET.room;
+const _accountClient = ONLINE_NET.account;
 
 function _fullId(shortId) { return _transport.fullId(shortId); }
 function _shortId(fullId) { return _transport.shortId(fullId); }
@@ -52,12 +61,12 @@ function _isMissingRpc(error) { return _transport.isMissingRpc(error); }
 function _isNetworkError(error) { return _transport.isNetworkError(error); }
 function netErrorText(error, fallback) { return _transport.errorText(error, fallback); }
 
-function netCreateRoom(hostName, initialState, status) {
-  return _roomClient.createRoom(hostName, initialState, status);
+function netCreateRoom(hostName, initialState, status, opts) {
+  return _roomClient.createRoom(hostName, initialState, status, opts);
 }
 
-function netJoinRoom(shortId, playerName) {
-  return _roomClient.joinRoom(shortId, playerName);
+function netJoinRoom(shortId, playerName, opts) {
+  return _roomClient.joinRoom(shortId, playerName, opts);
 }
 
 function netLeaveRoom(shortId, seatIndex) {

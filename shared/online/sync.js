@@ -25,7 +25,12 @@
   function sortedSeats(arr) {
     return (Array.isArray(arr) ? arr : [])
       .filter(function (s) { return s && typeof s.seatIndex === 'number'; })
-      .map(function (s) { return { seatIndex: s.seatIndex, name: s.name || '' }; })
+      .map(function (s) {
+        const out = { seatIndex: s.seatIndex, name: s.name || '' };
+        if (s.user) out.user = String(s.user);
+        if (s.joinedAt) out.joinedAt = s.joinedAt;
+        return out;
+      })
       .sort(function (a, b) { return a.seatIndex - b.seatIndex; });
   }
 

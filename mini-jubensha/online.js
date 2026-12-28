@@ -84,6 +84,11 @@
     return s ? s.slice(0, 12) : null;
   }
 
+  function _cleanUser(raw) {
+    const s = String(raw == null ? '' : raw).trim().toLowerCase();
+    return /^[a-z0-9_.+-]{6,20}$/.test(s) ? s : '';
+  }
+
   function _savePrefs(name) {
     try { localStorage.setItem(_cfg.prefsKey, JSON.stringify({ name: name || _name })); } catch (e) {}
   }
@@ -360,7 +365,7 @@
   function _viewSig(view) {
     return [
       view.code, view.seat, view.isHost ? 1 : 0, view.status, view.hostName,
-      view.seats.map(function (s) { return s.seatIndex + ':' + s.name; }).join(','),
+      view.seats.map(function (s) { return s.seatIndex + ':' + s.name + ':' + (s.user || ''); }).join(','),
       view.pending.scriptId,
       view.canStart ? 1 : 0,
     ].join('|');
@@ -398,14 +403,17 @@
     const o = opts || {};
     const name = _cleanName(o.name);
     if (!name) throw new Error('请输入1~12字的昵称');
+    const user = _cleanUser(o.user);
     const pending = { scriptId: '' };
     const waitingState = _makeWaitingState(pending, 1, 0);
-    const code = await ONLINE_NET.room.createRoom(name, waitingState, 'waiting');
+    const code = await ONLINE_NET.room.createRoom(name, waitingState, 'waiting', user ? { user: user } : null);
+    const seat0 = { name: name, seatIndex: 0 };
+    if (user) seat0.user = user;
     const row = {
       id: ONLINE_NET.room.fullId(code),
       host_name: name,
       status: 'waiting',
-      seats: [{ name: name, seatIndex: 0 }],
+      seats: [seat0],
       state: waitingState,
     };
     _savePrefs(name);
@@ -423,7 +431,8 @@
     if (!/^\d{4}$/.test(code)) throw new Error('请输入4位房间号');
     const name = _cleanName(o.name);
     if (!name) throw new Error('请输入1~12字的昵称');
-    const res = await ONLINE_NET.room.joinRoom(code, name);
+    const accountToken = typeof o.accountToken === 'string' ? o.accountToken.trim() : '';
+    const res = await ONLINE_NET.room.joinRoom(code, name, accountToken ? { accountToken: accountToken } : null);
     const row = res.room || {};
     const status = row.status === 'playing' ? 'playing'
       : (row.status === 'finished' ? 'finished' : 'waiting');

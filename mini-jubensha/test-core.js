@@ -335,7 +335,19 @@ eq(r.solved, true, 'majority solved');
 eq(r.correctCount, 2, 'correct count');
 eq(r.totalVoters, 3, 'total voters');
 eq(r.voters.find(function (x) { return x.seat === 2; }).correct, false, 'wrong voter flagged');
+eq(r.voters.find(function (x) { return x.seat === 2; }).win, false, 'caught culprit loses');
+eq(r.voters.find(function (x) { return x.seat === 0; }).win, true, 'correct voter wins');
 eq(r.voters.find(function (x) { return x.seat === 0; }).roleName, G.roleName(clock, stA.roles[0]), 'voter own role name');
+
+let vEscape = G.cloneState(stA);
+vEscape = G.submitVote(vEscape, 0, 'lu', 110);
+vEscape = G.submitVote(vEscape, 1, 'gu', 111);
+vEscape = G.submitVote(vEscape, 2, 'gu', 112);
+r = G.resultInfo(vEscape, clock);
+ok(!r.solved, 'culprit not top vote escapes');
+eq(r.voters.find(function (x) { return x.seat === 2; }).win, true, 'escaping culprit wins');
+eq(r.voters.find(function (x) { return x.seat === 0; }).win, false, 'wrong voter loses');
+eq(r.voters.find(function (x) { return x.seat === 1; }).win, false, 'wrong voter 1 loses');
 
 let vTie = G.cloneState(stA);
 vTie = G.submitVote(vTie, 0, 'shen', 1);

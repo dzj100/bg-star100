@@ -27,10 +27,143 @@
   var waitPickDirty = '';
   var backToRoomBusy = false;
   var reviewIdx = -1;
+  var profileMap = {};
+  var profileReqSig = '';
+  var reportedRounds = {};
+  var guestChosen = false;
+  var pendingEntry = null;
+  var authOpen = false;
+  var authDraft = { username: '', password: '' };
+
+  var GUEST_STATS_KEY = 'mini-jubensha-guest-stats';
 
   function G() { return window.MMG; }
   function N() { return window.MMN; }
   function S() { return window.MMJ_SCRIPTS || []; }
+  function A() { return window.MMACCOUNT || (window.ONLINE_NET && window.ONLINE_NET.account) || null; }
+  function accUser() {
+    var a = A();
+    return a && typeof a.getUser === 'function' ? a.getUser() : null;
+  }
+  function isLoggedIn() { return !!accUser(); }
+  function normUser(u) { return String(u == null ? '' : u).trim().toLowerCase(); }
+
+  function readGuestStats() {
+    try {
+      var v = JSON.parse(localStorage.getItem(GUEST_STATS_KEY) || 'null');
+      if (v && typeof v === 'object') {
+        return {
+          games: Math.max(0, Number(v.games) || 0),
+          wins: Math.max(0, Number(v.wins) || 0),
+          rounds: Array.isArray(v.rounds) ? v.rounds.slice(-200) : []
+        };
+      }
+    } catch (e) {}
+    return { games: 0, wins: 0, rounds: [] };
+  }
+
+  function recordGuestResult(roundId, result) {
+    var st = readGuestStats();
+    if (st.rounds.indexOf(roundId) >= 0) return st;
+    st.rounds.push(roundId);
+    if (st.rounds.length > 200) st.rounds = st.rounds.slice(-200);
+    st.games += 1;
+    if (result === 'win') st.wins += 1;
+    try { localStorage.setItem(GUEST_STATS_KEY, JSON.stringify(st)); } catch (e) {}
+    return st;
+  }
+
+  function statLine(stats) {
+    if (!stats || !stats.games) return '0场 · 新玩家';
+    return stats.games + '场 · 胜率 ' + Math.round((stats.wins / stats.games) * 100) + '%';
+  }
+
+  function seatStatLabel(s) {
+    if (!s || !s.user) return '游客';
+    var u = normUser(s.user);
+    var p = profileMap[u];
+    if (!p) {
+      var a = A();
+      if (a && typeof a.getCachedProfile === 'function') p = a.getCachedProfile(u);
+    }
+    return p ? statLine(p) : '—';
+  }
+
+  function renderAccountBarHtml() {
+    var u = accUser();
+    if (u) {
+      var p = profileMap[u.username] || (A() && A().getCachedProfile ? A().getCachedProfile(u.username) : null);
+      return '<span class="account-who">账户 <b>' + esc(u.username) + '</b></span>' +
+        '<span class="account-stat" id="landingAccStat">' + esc(p ? statLine(p) : '战绩同步中…') + '</span>' +
+        '<button type="button" class="account-link" data-act="logout-account">退出</button>';
+    }
+    var gs = readGuestStats();
+    return '<span class="account-who">当前：游客</span>' +
+      '<span class="account-stat" id="landingAccStat">' + esc(gs.games ? '本机战绩 ' + statLine(gs) : '本机暂无战绩') + '</span>' +
+      '<button type="button" class="account-link" data-act="open-auth">登录 / 注册</button>';
+  }
+
+  function updateLandingAccount() {
+    var el = $('landingAccount');
+    if (!el) return;
+    el.innerHTML = renderAccountBarHtml();
+    var u = accUser();
+    if (u) loadSelfProfile(u.username);
+  }
+
+  function loadSelfProfile(username) {
+    var u = normUser(username);
+    if (!u) return;
+    if (profileMap[u]) {
+      var statEl = $('landingAccStat');
+      if (statEl && screen === 'landing') statEl.textContent = statLine(profileMap[u]);
+    }
+    var a = A();
+    if (!a || typeof a.fetchProfiles !== 'function') return;
+    a.fetchProfiles([u]).then(function (map) {
+      if (map && map[u]) {
+        profileMap[u] = { games: map[u].games, wins: map[u].wins };
+        var el = $('landingAccStat');
+        if (el && screen === 'landing') el.textContent = statLine(profileMap[u]);
+      }
+    }, function () {});
+  }
+
+  function syncSeatProfiles(seats) {
+    var names = [];
+    (seats || []).forEach(function (s) {
+      var u = s && s.user ? normUser(s.user) : '';
+      if (u && names.indexOf(u) < 0) names.push(u);
+    });
+    if (!names.length) {
+      profileReqSig = '';
+      return;
+    }
+    var sig = names.slice().sort().join(',');
+    if (sig === profileReqSig) return;
+    profileReqSig = sig;
+    var a = A();
+    if (!a || typeof a.fetchProfiles !== 'function') return;
+    a.fetchProfiles(names).then(function (map) {
+      var changed = false;
+      names.forEach(function (u) {
+        var st = map && map[u];
+        if (st) {
+          var old = profileMap[u];
+          if (!old || old.games !== st.games || old.wins !== st.wins) {
+            profileMap[u] = { games: st.games, wins: st.wins };
+            changed = true;
+          }
+        }
+      });
+      if (changed && screen === 'waiting' && waitingView) {
+        waitSeatSig = '';
+        patchWaiting(waitingView);
+      }
+    }, function () {
+      if (profileReqSig === sig) profileReqSig = '';
+    });
+  }
 
   function inviteURL(code) {
     var c = String(code || '');
@@ -126,6 +259,10 @@
     modalLayer.hidden = true;
     if (modalPanel) modalPanel.innerHTML = '';
     if (!sheetLayer || sheetLayer.hidden) document.body.classList.remove('has-layer');
+    if (authOpen) {
+      authOpen = false;
+      pendingEntry = null;
+    }
   }
 
   function openSheet(html) {
@@ -227,6 +364,7 @@
             '<div class="hero-teaser">' + svgUse('mj-envelope', '0 0 100 80') + '<b>情感还原</b><span>不止推凶</span></div>' +
           '</div>' +
         '</section>' +
+        '<div class="account-bar" id="landingAccount">' + renderAccountBarHtml() + '</div>' +
         '<div class="landing-actions">' +
           '<button class="btn primary big full" data-act="open-create">' + svgIco('i-arrow') + '创建房间</button>' +
           '<button class="btn ghost big full" data-act="open-join">' + svgIco('i-users') + '加入房间</button>' +
@@ -243,13 +381,14 @@
         '<div class="credit">@imStar100</div>' +
       '</div>';
     window.scrollTo(0, 0);
+    if (isLoggedIn()) loadSelfProfile(accUser().username);
     if (URL_ROOM && !bootJoinUsed) {
       bootJoinUsed = true;
       setTimeout(function () {
         if (screen !== 'landing' || state || waitingView) return;
         if (sheetLayer && !sheetLayer.hidden) return;
         if (modalLayer && !modalLayer.hidden) return;
-        openJoinSheet(URL_ROOM);
+        requestEntry('join', URL_ROOM);
       }, 160);
     }
   }
@@ -259,36 +398,27 @@
      ============================================================ */
 
   function waitingSeatsHtml(view, mySeat) {
-    var seats = view.seats || [];
-    var max = 6;
-    var seatHtml = '';
-    for (var i = 0; i < max; i++) {
-      var s = null;
-      for (var j = 0; j < seats.length; j++) if (seats[j].seatIndex === i) { s = seats[j]; break; }
+    var seats = (view.seats || []).slice().sort(function (a, b) {
+      return (Number(a.seatIndex) || 0) - (Number(b.seatIndex) || 0);
+    });
+    return seats.map(function (s) {
+      var i = Number(s.seatIndex) || 0;
+      var host = i === 0;
+      var me = i === mySeat;
       var color = SEAT_COLORS[i % SEAT_COLORS.length];
-      if (s) {
-        var host = i === 0;
-        var me = i === mySeat;
-        seatHtml += '<div class="seat filled' + (host ? ' host' : '') + (me ? ' is-me' : '') + '" style="--seat:' + color + '">' +
-          '<div class="seat-ticket">' + svgUse('mj-ticket', '0 0 84 104') + '<span class="seat-bib-no">' + (i + 1) + '</span></div>' +
-          '<div class="seat-info">' +
-            '<span class="seat-no">' + (host ? '房主' : '座位 ' + (i + 1)) + '</span>' +
-            '<span class="seat-name">' + esc(s.name) + (me ? '<em>我</em>' : '') + '</span>' +
+      var stat = seatStatLabel(s);
+      return '<div class="seat filled' + (host ? ' host' : '') + (me ? ' is-me' : '') + '" style="--seat:' + color + '">' +
+        '<div class="seat-ticket">' + svgUse('mj-ticket', '0 0 84 104') + '<span class="seat-bib-no">' + (i + 1) + '</span></div>' +
+        '<div class="seat-info">' +
+          '<span class="seat-no">' + (host ? '房主' : '座位 ' + (i + 1)) + '</span>' +
+          '<span class="seat-name">' + esc(s.name) + (me ? '<em>我</em>' : '') + '</span>' +
+          '<span class="seat-meta">' +
             '<span class="seat-state' + (host ? ' host' : '') + '">' + svgIco(host ? 'i-crown' : 'i-check') + (host ? '已就位' : '已入座') + '</span>' +
-          '</div>' +
-          '</div>';
-      } else {
-        seatHtml += '<div class="seat empty" style="--seat:' + color + '">' +
-          '<div class="seat-empty-art">' + svgUse('mj-owl', '0 0 120 120') + '</div>' +
-          '<div class="seat-info">' +
-            '<span class="seat-no">座位 ' + (i + 1) + '</span>' +
-            '<span class="seat-name">等待加入</span>' +
-            '<span class="seat-state">号码票空着</span>' +
-          '</div>' +
-          '</div>';
-      }
-    }
-    return seatHtml;
+            '<span class="seat-stat' + (s.user ? '' : ' guest') + '">' + esc(stat) + '</span>' +
+          '</span>' +
+        '</div>' +
+        '</div>';
+    }).join('');
   }
 
   function waitingScriptListHtml(view) {
@@ -348,13 +478,22 @@
     var count = seats.length;
     var mySeat = typeof view.seat === 'number' ? view.seat : -1;
 
-    var seatSig = seats.map(function (s) { return s.seatIndex + ':' + s.name; }).join(',');
+    syncSeatProfiles(seats);
+    var seatSig = seats.map(function (s) {
+      return s.seatIndex + ':' + s.name + ':' + (s.user || '') + ':' + seatStatLabel(s);
+    }).sort().join(',');
     if (seatSig !== waitSeatSig) {
       waitSeatSig = seatSig;
       var seatCountEl = $('waitSeatCount');
       if (seatCountEl) seatCountEl.textContent = count + ' / 6';
       var seatGrid = $('waitSeatGrid');
       if (seatGrid) seatGrid.innerHTML = waitingSeatsHtml(view, mySeat);
+      var seatHintEl = $('waitSeatHint');
+      if (seatHintEl) {
+        seatHintEl.textContent = count >= 6
+          ? '已满 6 人，可以开始对局'
+          : (count >= 3 ? '当前 ' + count + ' 人，可开局，最多 6 人' : '还差 ' + (3 - count) + ' 人可开局（3~6 人）');
+      }
     }
 
     var compat = view.compatible || [];
@@ -459,6 +598,7 @@
           '<section class="card">' +
             '<div class="card-head"><h2>入座玩家</h2><span class="count-badge" id="waitSeatCount"></span></div>' +
             '<div class="seat-grid" id="waitSeatGrid"></div>' +
+            '<p class="seat-hint" id="waitSeatHint"></p>' +
           '</section>' +
           '<section class="card">' +
             '<div class="card-head"><h2>选择剧本</h2><span class="count-badge" id="waitScriptCount"></span></div>' +
@@ -981,6 +1121,43 @@
     return banner + truth + otherRolesCard(script, mySeat, true) + cluesReview + tools + actions;
   }
 
+  function noteRevealResult(script, info, mySeat) {
+    if (!state || !script || !info || info.type !== 'reveal') return;
+    if (G().isStory(script)) return;
+    var startedAt = Number(state.startedAt) || 0;
+    if (!startedAt) return;
+    var code = (N() && N().getRoomCode && N().getRoomCode()) || '';
+    if (!code) return;
+    var roundId = code + ':' + startedAt;
+    if (reportedRounds[roundId]) return;
+    var res = G().resultInfo(state, script);
+    if (!res || !res.voters) return;
+    var me = null;
+    for (var i = 0; i < res.voters.length; i++) {
+      if (res.voters[i].seat === mySeat) { me = res.voters[i]; break; }
+    }
+    if (!me) return;
+    reportedRounds[roundId] = true;
+    var result = me.win ? 'win' : 'lose';
+    var u = accUser();
+    var a = A();
+    if (u && a && typeof a.recordResult === 'function') {
+      a.recordResult(roundId, result).then(function (r) {
+        if (r && r.stats) {
+          var key = normUser(u.username);
+          profileMap[key] = { games: r.stats.games, wins: r.stats.wins };
+          profileReqSig = '';
+          if (screen === 'waiting' && waitingView) {
+            waitSeatSig = '';
+            patchWaiting(waitingView);
+          }
+        }
+      }, function () {});
+    } else {
+      recordGuestResult(roundId, result);
+    }
+  }
+
   function renderGame(resetScroll) {
     if (!app || !state || !state.phase) return;
     var script = getScriptOrNull();
@@ -994,6 +1171,7 @@
     var info = G().stepInfo(state, script);
     var mySeat = N() && N().getSeat() !== null && N().getSeat() !== undefined ? N().getSeat() : 0;
     var isHost = N() ? N().isHost() : false;
+    noteRevealResult(script, info, mySeat);
     var stepKey = state.scriptId + ':' + state.step + ':' + (state.gameNo || 1) + ':' + (G().isClaiming(state) ? 'claim' : 'play');
     var stepChanged = stepKey !== lastStepKey;
     if (stepChanged) {
@@ -1286,13 +1464,182 @@
       '</div>';
   }
 
+  function defaultNickname() {
+    var n = readPrefsName();
+    if (n) return n;
+    var u = accUser();
+    return u && u.username ? u.username.slice(0, 12) : '';
+  }
+
+  function openAuthModal() {
+    authOpen = true;
+    closeSheet();
+    openModal(
+      '<div class="modal-head"><h3>登录账户</h3><button class="icon-btn" data-act="modal-close" aria-label="关闭">' + svgIco('i-close') + '</button></div>' +
+      '<div class="modal-body auth-body">' +
+        '<p class="auth-tip">登录后会自动记录每局胜负；账户名不存在时会引导你创建新账户。密码无法找回，请牢记。</p>' +
+        '<label class="field"><span>账户名</span>' +
+          '<input id="accUser" type="text" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="6~20 位英文、数字或 . _ + -" value="' + esc(authDraft.username || '') + '"></label>' +
+        '<label class="field"><span>密码</span>' +
+          '<input id="accPass" type="password" maxlength="20" autocomplete="current-password" placeholder="6~20 位字母、数字或符号" value="' + esc(authDraft.password || '') + '"></label>' +
+        '<p class="form-err" id="authErr" role="alert"></p>' +
+      '</div>' +
+      '<div class="modal-foot auth-foot">' +
+        '<button class="btn primary big" data-act="auth-submit">' + svgIco('i-arrow') + '<span class="btn-label">登录 / 注册</span></button>' +
+        '<button class="btn ghost" data-act="auth-guest">以游客身份继续</button>' +
+      '</div>'
+    );
+    var input = $('accUser');
+    if (input) { try { input.focus(); } catch (e) {} }
+  }
+
+  function openRegisterConfirm(username, password) {
+    authOpen = true;
+    authDraft = { username: username, password: password };
+    openModal(
+      '<div class="modal-head"><h3>创建新账户？</h3><button class="icon-btn" data-act="modal-close" aria-label="关闭">' + svgIco('i-close') + '</button></div>' +
+      '<div class="modal-body">' +
+        '<p>账户 <b>' + esc(username) + '</b> 尚未注册，是否使用该账户名和密码创建？</p>' +
+        '<p class="auth-warn">密码忘记后无法找回，请确认后再创建。</p>' +
+      '</div>' +
+      '<div class="modal-foot two">' +
+        '<button class="btn ghost" data-act="auth-back">返回修改</button>' +
+        '<button class="btn primary" data-act="auth-register"><span class="btn-label">创建并登录</span></button>' +
+      '</div>'
+    );
+  }
+
+  function finishAuth(username, created) {
+    var pe = pendingEntry;
+    pendingEntry = null;
+    closeModal();
+    guestChosen = false;
+    profileReqSig = '';
+    toast(created ? '账户已创建：' + username : '已登录：' + username);
+    if (screen === 'landing') updateLandingAccount();
+    else loadSelfProfile(username);
+    if (pe) {
+      if (pe.action === 'create') openCreateSheet();
+      else openJoinSheet(pe.code || URL_ROOM);
+    }
+  }
+
+  async function onAuthSubmit(btn) {
+    if (busy) return;
+    setEnterErr('authErr', '');
+    var uEl = $('accUser');
+    var pEl = $('accPass');
+    var u = uEl ? String(uEl.value || '').trim().toLowerCase() : '';
+    var p = pEl ? String(pEl.value || '') : '';
+    var a = A();
+    if (!a) {
+      setEnterErr('authErr', '账户服务未加载，请选择游客进入');
+      return;
+    }
+    if (typeof a.validateUsername === 'function' && !a.validateUsername(u)) {
+      setEnterErr('authErr', '账户名需为 6~20 位英文、数字或 . _ + - 符号');
+      if (uEl) { try { uEl.focus(); } catch (e) {} }
+      return;
+    }
+    if (typeof a.validatePassword === 'function' && !a.validatePassword(p)) {
+      setEnterErr('authErr', '密码需为 6~20 位字母、数字或符号（不含空格）');
+      if (pEl) { try { pEl.focus(); } catch (e) {} }
+      return;
+    }
+    authDraft = { username: u, password: p };
+    busy = true;
+    setSubmitBusy(btn, true, '正在登录…');
+    try {
+      var res = await a.login(u, p, { autoRegister: false });
+      busy = false;
+      if (res && res.exists === false) {
+        openRegisterConfirm(u, p);
+        return;
+      }
+      finishAuth(u, false);
+    } catch (e) {
+      busy = false;
+      var btnNow = modalPanel && modalPanel.querySelector('[data-act="auth-submit"]');
+      setSubmitBusy(btnNow || btn, false, '登录 / 注册');
+      setEnterErr('authErr', (e && e.message) || '登录失败，请重试');
+    }
+  }
+
+  async function onAuthRegister(btn) {
+    if (busy) return;
+    var u = authDraft.username;
+    var p = authDraft.password;
+    var a = A();
+    if (!a || !u || !p) { openAuthModal(); return; }
+    busy = true;
+    setSubmitBusy(btn, true, '正在注册…');
+    try {
+      var res = await a.login(u, p, { autoRegister: true });
+      busy = false;
+      if (!res || !res.exists) throw new Error('注册失败，请重试');
+      finishAuth(u, true);
+    } catch (e) {
+      busy = false;
+      openAuthModal();
+      setEnterErr('authErr', (e && e.message) || '注册失败，请重试');
+    }
+  }
+
+  function continueAsGuest() {
+    var pe = pendingEntry;
+    pendingEntry = null;
+    closeModal();
+    guestChosen = true;
+    if (pe) {
+      if (pe.action === 'create') openCreateSheet();
+      else openJoinSheet(pe.code || URL_ROOM);
+    }
+  }
+
+  async function requestEntry(action, code) {
+    var a = A();
+    if (a && typeof a.ensureRestored === 'function') {
+      try { await a.ensureRestored(); } catch (e) {}
+    }
+    if (isLoggedIn() || guestChosen) {
+      if (action === 'create') openCreateSheet();
+      else openJoinSheet(code || URL_ROOM);
+      return;
+    }
+    pendingEntry = { action: action, code: code || '' };
+    authDraft = { username: authDraft.username || '', password: '' };
+    openAuthModal();
+  }
+
+  function openAuthFromBar() {
+    pendingEntry = null;
+    authDraft = { username: '', password: '' };
+    openAuthModal();
+  }
+
+  function onLogout() {
+    var a = A();
+    if (!a || typeof a.logout !== 'function') return;
+    Promise.resolve(a.logout()).then(function () {
+      profileMap = {};
+      profileReqSig = '';
+      waitSeatSig = '';
+      if (screen === 'landing') {
+        updateLandingAccount();
+        toast('已退出登录');
+      }
+    }, function () {});
+  }
+
   function openCreateSheet() {
     closeModal();
+    var acc = accUser();
     openSheet(
       sheetHeadHTML('创建房间', '填个昵称，开一份新案卷') +
       '<div class="sheet-body">' +
         '<label class="field"><span>你的昵称</span>' +
-          '<input id="mmName" type="text" maxlength="12" autocomplete="nickname" placeholder="1~12 个字" value="' + esc(readPrefsName()) + '"></label>' +
+          '<input id="mmName" type="text" maxlength="12" autocomplete="nickname" placeholder="1~12 个字" value="' + esc(defaultNickname()) + '"></label>' +
+        (acc ? '<p class="form-note">已登录账户 <b>' + esc(acc.username) + '</b>，本局战绩将记入该账户</p>' : '') +
         '<p class="form-err" id="enterErr" role="alert"></p>' +
       '</div>' +
       '<div class="sheet-actions">' +
@@ -1306,13 +1653,15 @@
   function openJoinSheet(prefill) {
     closeModal();
     var code = String(prefill || '').replace(/\D/g, '').slice(0, 4);
+    var acc = accUser();
     openSheet(
       sheetHeadHTML('加入房间', code ? '已填入邀请链接里的房间号，填个昵称就能入席' : '输入朋友发来的 4 位房间号') +
       '<div class="sheet-body">' +
         '<label class="field"><span>已有房间号</span>' +
           '<input id="mmCode" type="text" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="4 位数字" value="' + esc(code) + '"></label>' +
         '<label class="field"><span>你的昵称</span>' +
-          '<input id="mmName" type="text" maxlength="12" autocomplete="nickname" placeholder="1~12 个字" value="' + esc(readPrefsName()) + '"></label>' +
+          '<input id="mmName" type="text" maxlength="12" autocomplete="nickname" placeholder="1~12 个字" value="' + esc(defaultNickname()) + '"></label>' +
+        (acc ? '<p class="form-note">已登录账户 <b>' + esc(acc.username) + '</b>，本局战绩将记入该账户</p>' : '') +
         '<p class="form-err" id="enterErr" role="alert"></p>' +
       '</div>' +
       '<div class="sheet-actions">' +
@@ -1343,7 +1692,8 @@
     busy = true;
     setSubmitBusy(btn, true, '正在建档…');
     try {
-      var res = await N().createRoom({ name: name });
+      var acc = accUser();
+      var res = await N().createRoom({ name: name, user: acc ? acc.username : '' });
       clearRoomQuery();
       closeSheet();
       if (res && res.code) toast('房间已创建：' + res.code);
@@ -1372,7 +1722,10 @@
     busy = true;
     setSubmitBusy(btn, true, '正在入席…');
     try {
-      await N().joinRoom({ code: code, name: name });
+      var acc = accUser();
+      var a = A();
+      var token = acc && a && typeof a.getToken === 'function' ? a.getToken() : '';
+      await N().joinRoom({ code: code, name: name, accountToken: token });
       clearRoomQuery();
       closeSheet();
       var st = N().getStatus();
@@ -1381,6 +1734,14 @@
         if (view) renderWaiting(view);
       }
     } catch (e) {
+      var msg = e && e.message ? String(e.message) : '';
+      if (accUser() && /登录已失效/.test(msg)) {
+        var a2 = A();
+        if (a2 && typeof a2.logout === 'function') a2.logout();
+        profileMap = {};
+        profileReqSig = '';
+        if (screen === 'landing') updateLandingAccount();
+      }
       setEnterErr('enterErr', netErr(e, '加入失败，请检查房号或网络'));
       setSubmitBusy(btn, false, '加入房间');
     } finally {
@@ -1390,7 +1751,7 @@
 
   function netErr(e, fallback) {
     var msg = e && e.message ? String(e.message) : '';
-    if (msg && /房间|昵称|房号|已满|进行中|结束/.test(msg)) return msg;
+    if (msg && /房间|昵称|房号|已满|进行中|结束|登录|密码|账户/.test(msg)) return msg;
     return fallback;
   }
 
@@ -1686,8 +2047,14 @@
     if (act === 'sheet-close') { closeSheet(); return; }
 
     if (act === 'show-rules') { closeModal(); showRules(); return; }
-    if (act === 'open-create') { openCreateSheet(); return; }
-    if (act === 'open-join') { openJoinSheet(URL_ROOM); return; }
+    if (act === 'open-create') { requestEntry('create'); return; }
+    if (act === 'open-join') { requestEntry('join', URL_ROOM); return; }
+    if (act === 'open-auth') { openAuthFromBar(); return; }
+    if (act === 'logout-account') { onLogout(); return; }
+    if (act === 'auth-submit') { onAuthSubmit(el); return; }
+    if (act === 'auth-guest') { continueAsGuest(); return; }
+    if (act === 'auth-register') { onAuthRegister(el); return; }
+    if (act === 'auth-back') { openAuthModal(); return; }
     if (act === 'create-submit') { onCreate(el); return; }
     if (act === 'join-submit') { onJoin(el); return; }
     if (act === 'copy-code') { copyCode(); return; }
@@ -1740,6 +2107,13 @@
         if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
       });
     }
+    if (modalPanel) {
+      modalPanel.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || !e.target || e.target.tagName !== 'INPUT') return;
+        var btn = modalPanel.querySelector('[data-act="auth-submit"], [data-act="auth-register"]');
+        if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+      });
+    }
     try {
       var q = new URLSearchParams(window.location.search);
       var r = String(q.get('room') || '').replace(/\D/g, '').slice(0, 4);
@@ -1747,6 +2121,13 @@
     } catch (e) {}
     renderLanding();
     showBoot(false);
+    var a = A();
+    if (a && typeof a.restore === 'function') {
+      a.restore().then(function (res) {
+        if (screen === 'landing') updateLandingAccount();
+        else if (res && res.ok && res.username) loadSelfProfile(res.username);
+      }, function () {});
+    }
   }
 
   window.MMR = {

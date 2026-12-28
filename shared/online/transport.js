@@ -97,6 +97,7 @@
     let revFilterSupported = null;
     // join_room_free 未部署：本页只探测一次，之后直接走旧逻辑（部署 SQL 后刷新页面即恢复）
     let joinRpcMissing = false;
+    let joinUserRpcMissing = false;
 
     function fullId(shortId) {
       return config.roomPrefix + String(shortId || '').toUpperCase();
@@ -115,11 +116,14 @@
 
     /* ---------------- 房间 CRUD ---------------- */
 
-    async function createRoom(hostName, initialState, status) {
+    async function createRoom(hostName, initialState, status, opts) {
+      const opt = opts || {};
+      const hostSeat = { name: hostName, joinedAt: new Date().toISOString(), seatIndex: 0 };
+      if (opt.user) hostSeat.user = String(opt.user);
       const base = {
         host_name: hostName,
         status: status || 'waiting',
-        seats: [{ name: hostName, joinedAt: new Date().toISOString(), seatIndex: 0 }],
+        seats: [hostSeat],
       };
       if (initialState !== undefined && initialState !== null) base.state = initialState;
 
@@ -144,6 +148,31 @@
       const pendingId = fullId(id);
       const opt = joinOpts || {};
       const guard = typeof opt.joinGuard === 'function' ? opt.joinGuard : config.joinGuard;
+      const accountToken = typeof opt.accountToken === 'string' ? opt.accountToken.trim() : '';
+
+      if (accountToken && !joinUserRpcMissing) {
+        try {
+          const { data, error } = await client.rpc('join_room_free_user', {
+            p_room_id: pendingId,
+            p_name: playerName,
+            p_max_players: config.maxPlayers,
+            p_token: accountToken,
+          });
+          if (error) {
+            if (!isMissingRpc(error)) throw new Error(error.message || '加入房间失败');
+          } else {
+            if (!data || typeof data.seatIndex !== 'number' || !data.room || !Array.isArray(data.room.seats)) {
+              throw new Error('加入房间失败：服务端返回异常');
+            }
+            return { seatIndex: data.seatIndex, room: data.room };
+          }
+        } catch (e) {
+          if (!isMissingRpc(e)) throw e;
+        }
+        joinUserRpcMissing = true;
+        console.warn(config.logTag, 'join_room_free_user 未部署，回退到普通加入逻辑');
+      }
+
       if (joinRpcMissing) return legacyJoinRoom(pendingId, playerName, guard);
 
       try {

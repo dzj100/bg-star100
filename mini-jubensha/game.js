@@ -646,10 +646,12 @@
     });
     if (topCount <= 0) { top = null; topCount = 0; }
     var culpritId = script.truth && script.truth.culpritId;
+    var solved = !!top && top === culpritId;
     var voters = active.map(function (s) {
       var v = votes[s] || null;
       var ownRole = roleIdOfSeat(state, s);
       var target = v ? v.target : '';
+      var isCulprit = ownRole === culpritId;
       return {
         seat: s,
         name: seatName(state, s),
@@ -658,7 +660,8 @@
         voted: !!target,
         target: target,
         targetName: target ? roleName(script, target) : '',
-        correct: target === culpritId
+        correct: target === culpritId,
+        win: isCulprit ? !solved : target === culpritId
       };
     });
     var correctCount = voters.filter(function (x) { return x.correct; }).length;
@@ -672,7 +675,7 @@
       topName: topRole ? topRole.name : '',
       topCount: topCount,
       tie: tie,
-      solved: !!top && top === culpritId,
+      solved: solved,
       voters: voters,
       correctCount: correctCount,
       totalVoters: active.length,

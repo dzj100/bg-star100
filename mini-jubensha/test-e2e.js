@@ -79,9 +79,19 @@ async function assertNoOverflow(page, label) {
   }
 }
 
+async function passLoginGate(p, nextSelector) {
+  await p.waitForSelector('#mmName, #mmCode, #modalPanel [data-act="auth-guest"]', { timeout: 8000 });
+  const guestBtn = await p.$('#modalPanel [data-act="auth-guest"]');
+  if (guestBtn) {
+    await guestBtn.click();
+    await p.waitForSelector(nextSelector, { timeout: 8000 });
+  }
+}
+
 async function createRoom(c, name, waitReady) {
   const p = c.page;
   await p.click('[data-act="open-create"]');
+  await passLoginGate(p, '#mmName');
   await p.waitForSelector('#mmName', { timeout: 8000 });
   await p.fill('#mmName', name);
   await p.click('[data-act="create-submit"]');
@@ -94,6 +104,7 @@ async function createRoom(c, name, waitReady) {
 async function joinRoom(c, code, name) {
   const p = c.page;
   await p.click('[data-act="open-join"]');
+  await passLoginGate(p, '#mmCode');
   await p.waitForSelector('#mmCode', { timeout: 8000 });
   await p.fill('#mmCode', code);
   await p.fill('#mmName', name);
@@ -211,7 +222,11 @@ async function scenarioA(browser) {
   assert(landingText.indexOf('22 本短本') >= 0, '首页缺少剧本数量提示');
   assert(landingText.indexOf('停摆的钟表店') < 0 && landingText.indexOf('剧本架') < 0, '首页不应展示剧本架');
   assert(landingText.indexOf('创建房间') >= 0 && landingText.indexOf('加入房间') >= 0, '首页缺少建房/加房按钮');
+  assert(landingText.indexOf('游客') >= 0, '首页应显示当前游客状态');
   await c.page.click('[data-act="open-create"]');
+  await c.page.waitForSelector('#modalLayer:not([hidden]) #modalPanel [data-act="auth-guest"]', { timeout: 8000 });
+  assert((await c.page.$$('#modalPanel #accUser')).length === 1, '未登录点击创建房间应先提示登录');
+  await c.page.click('#modalPanel [data-act="auth-guest"]');
   await c.page.waitForSelector('#sheetLayer:not([hidden]) #mmName', { timeout: 8000 });
   await c.page.click('#sheetPanel [data-act="sheet-close"]');
   await c.page.waitForSelector('#sheetLayer[hidden]', { state: 'hidden' });
@@ -227,6 +242,8 @@ async function scenarioA(browser) {
   cleanup.push(linkC);
   await linkC.page.goto(BASE + '?room=1234', { waitUntil: 'domcontentloaded' });
   await linkC.page.waitForSelector('.landing', { timeout: 25000 });
+  await linkC.page.waitForSelector('#modalLayer:not([hidden]) #modalPanel [data-act="auth-guest"]', { timeout: 10000 });
+  await linkC.page.click('#modalPanel [data-act="auth-guest"]');
   await linkC.page.waitForSelector('#sheetLayer:not([hidden]) #mmCode', { timeout: 10000 });
   assert((await linkC.page.inputValue('#mmCode')) === '1234', '邀请链接应自动填入房间号');
   await linkC.page.click('#sheetPanel [data-act="sheet-close"]');
@@ -261,6 +278,10 @@ async function scenarioB(browser) {
   }, null, { timeout: 25000 });
   await b.page.waitForSelector('.pick-card.active[data-id="stopped-clock"]', { timeout: 25000 });
   assert((await b.page.$$('.seat.filled')).length === 3, '等待室应显示 3 个已入座玩家');
+  assert((await b.page.$$('.seat.empty')).length === 0, '入座玩家不应展示空位占位符');
+  assert((await b.page.textContent('.seat-grid')).indexOf('游客') >= 0, '游客席位应展示游客标记');
+  assert((await b.page.textContent('.seat-grid')).indexOf('房主') >= 0, '房主席位应标注房主');
+  assert((await b.page.$$('.seat-grid .seat-stat')).length === 3, '每个入座玩家都应展示战绩或游客标记');
   await shot(host.page, 'waiting-3p');
 
   await host.page.click('[data-act="start-game"]');
