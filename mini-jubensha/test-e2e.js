@@ -318,15 +318,15 @@ async function scenarioB(browser) {
   const bTitle = await b.page.textContent('.clue-card.flipped .clue-title');
   const idsD = await flipAll(d);
   const dTitle = await d.page.textContent('.clue-card.flipped .clue-title');
-  assert(idsHost.length === 1 && idsB.length === 1 && idsD.length === 1, '3 人本第一轮每人应分到 1 条线索');
-  const allIds = [idsHost[0], idsB[0], idsD[0]].sort().join(',');
-  assert(allIds === 'c1,c2,c3', '第一轮线索分配应覆盖 c1,c2,c3，实际 ' + allIds);
+  assert(idsHost.length === 2 && idsB.length === 2 && idsD.length === 2, '3 人本第一轮每人应分到 2 条线索');
+  const allIds = idsHost.concat(idsB, idsD).sort().join(',');
+  assert(allIds === 'c1,c2,c3,c4,c5,c6', '第一轮线索分配应覆盖 c1~c6，实际 ' + allIds);
   await host.page.waitForTimeout(400);
   [host, b, d].forEach((c, i) => {
     assert(c.writes.length === beforeWrites[i], c.tag + ' 翻牌阶段不应产生网络写请求: ' + c.writes.slice(beforeWrites[i]).join(' | '));
   });
   for (const c of [host, b, d]) {
-    assert((await c.page.$$('.clue-state.private')).length === 1, c.tag + ' 线索应默认暂不公开');
+    assert((await c.page.$$('.clue-state.private')).length === 2, c.tag + ' 第一轮线索应默认暂不公开');
     assert((await c.page.$$('.search-card .public-clue-list .clue-row')).length === 0, c.tag + ' 默认不应出现公开线索列表');
   }
   const flipKey = await host.page.evaluate(() => {
@@ -337,7 +337,7 @@ async function scenarioB(browser) {
     }
     return keys;
   });
-  assert(flipKey.length === 1 && flipKey[0].endsWith('=1'), '本地翻牌记录异常: ' + flipKey.join(','));
+  assert(flipKey.length === 2 && flipKey.every(k => k.endsWith('=1')), '本地翻牌记录异常: ' + flipKey.join(','));
 
   // 丙刷新恢复：仍在搜证阶段，翻牌记录保留
   await d.page.reload({ waitUntil: 'domcontentloaded' });
@@ -373,9 +373,9 @@ async function scenarioB(browser) {
     assert((await c.page.$$('.discuss-card .public-clue-list .clue-row')).length === 1, c.tag + ' 讨论阶段应只公开已公开的 1 条线索');
     assert((await c.page.textContent('.discuss-card')).indexOf(hostTitle) >= 0, c.tag + ' 讨论阶段缺少已公开线索正文');
   }
-  assert((await host.page.$$('.discuss-card .private-clue-list .clue-row')).length === 0, '房主已公开线索不应出现在私有列表');
-  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '乙讨论页应显示自己的暂不公开线索');
-  assert((await d.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '丙讨论页应显示自己的暂不公开线索');
+  assert((await host.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '房主未公开的另一条线索应留在私有列表');
+  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 2, '乙讨论页应显示自己的 2 条暂不公开线索');
+  assert((await d.page.$$('.discuss-card .private-clue-list .clue-row')).length === 2, '丙讨论页应显示自己的 2 条暂不公开线索');
   const hostDisc = await host.page.textContent('.discuss-card');
   assert(hostDisc.indexOf(bTitle) < 0 && hostDisc.indexOf(dTitle) < 0, '房主不应看到其他人未公开的线索');
   const bDisc = await b.page.textContent('.discuss-card');
@@ -391,7 +391,9 @@ async function scenarioB(browser) {
     waitCount(b, '.discuss-card .public-clue-list .clue-row', 2),
     waitCount(d, '.discuss-card .public-clue-list .clue-row', 2)
   ]);
-  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 0, '乙公开后私有列表应清空');
+  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '乙公开一条后仍应保留 1 条私有线索');
+  assert((await host.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '乙公开不应改变房主私有线索数');
+  assert((await d.page.$$('.discuss-card .private-clue-list .clue-row')).length === 2, '乙公开不应改变丙私有线索数');
   assert((await host.page.textContent('.discuss-card')).indexOf(bTitle) >= 0, '房主应看到乙新公开的线索');
   assert((await host.page.textContent('.discuss-card')).indexOf(dTitle) < 0, '房主仍不应看到丙未公开线索');
 
@@ -403,6 +405,7 @@ async function scenarioB(browser) {
     waitCount(d, '.discuss-card .public-clue-list .clue-row', 1)
   ]);
   await host.page.waitForSelector('.discuss-card .private-clue-list .clue-row', { timeout: 10000 });
+  assert((await host.page.$$('.discuss-card .private-clue-list .clue-row')).length === 2, '房主收回后两条线索都应在私有列表');
   assert((await host.page.textContent('.discuss-card')).indexOf(hostTitle) >= 0, '房主收回后应仍能看到自己的线索');
   assert((await b.page.textContent('.discuss-card')).indexOf(hostTitle) < 0, '收回后乙不应再看到房主线索');
   assert((await d.page.textContent('.discuss-card')).indexOf(hostTitle) < 0, '收回后丙不应再看到房主线索');
@@ -425,9 +428,11 @@ async function scenarioB(browser) {
   const b2Title = await b.page.textContent('.clue-card.flipped .clue-title');
   const ids2D = await flipAll(d);
   const d2Title = await d.page.textContent('.clue-card.flipped .clue-title');
-  assert(ids2Host.length === 1 && ids2B.length === 1 && ids2D.length === 1, '第二轮每人应分到 1 条线索');
+  assert(ids2Host.length === 2 && ids2B.length === 2 && ids2D.length === 2, '第二轮每人应分到 2 条线索');
+  const allIds2 = ids2Host.concat(ids2B, ids2D).sort().join(',');
+  assert(allIds2 === 'c10,c11,c12,c7,c8,c9', '第二轮线索分配应覆盖 c7~c12，实际 ' + allIds2);
   for (const c of [host, b, d]) {
-    assert((await c.page.$$('.clue-state.private')).length === 1, c.tag + ' 第二轮线索应默认暂不公开');
+    assert((await c.page.$$('.clue-state.private')).length === 2, c.tag + ' 第二轮线索应默认暂不公开');
     assert((await c.page.$$('.search-card .public-clue-list .clue-row')).length === 0, c.tag + ' 第二轮默认不应公开线索');
   }
   assert((await b.page.textContent('.game')).indexOf(h2Title) < 0, '乙不应看到房主第二轮未公开线索');
@@ -452,8 +457,9 @@ async function scenarioB(browser) {
   for (const c of [host, b, d]) {
     assert((await c.page.$$('.discuss-card .public-clue-list .clue-row')).length === 1, c.tag + ' 第二轮讨论应只公开 1 条线索');
   }
-  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '乙第二轮自有线索仍为私有');
-  assert((await d.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '丙第二轮自有线索仍为私有');
+  assert((await b.page.$$('.discuss-card .private-clue-list .clue-row')).length === 2, '乙第二轮自有线索仍为私有');
+  assert((await d.page.$$('.discuss-card .private-clue-list .clue-row')).length === 2, '丙第二轮自有线索仍为私有');
+  assert((await host.page.$$('.discuss-card .private-clue-list .clue-row')).length === 1, '房主第二轮公开一条后应保留 1 条私有线索');
   assert((await host.page.textContent('.discuss-card')).indexOf(d2Title) < 0, '第二轮房主不应看到丙未公开线索');
 
   // 进入投票，丙离席
@@ -486,7 +492,7 @@ async function scenarioB(browser) {
   // 线索簿 / 角色一览
   await host.page.click('.reveal-tools [data-act="open-clues"]');
   await host.page.waitForSelector('#sheetLayer:not([hidden])');
-  assert((await host.page.$$('#sheetPanel .clue-row')).length === 6, '线索簿应列出全部 6 条线索');
+  assert((await host.page.$$('#sheetPanel .clue-row')).length === 12, '线索簿应列出全部 12 条线索');
   await host.page.click('#sheetPanel [data-act="sheet-close"]');
   await host.page.waitForSelector('#sheetLayer[hidden]', { state: 'hidden' });
   await host.page.click('[data-act="open-menu"]');

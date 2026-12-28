@@ -528,7 +528,6 @@
       '<div class="story-body">' + paras(st.background) + '</div>' +
       (st.incident ? '<div class="info-line"><b>事件</b><span>' + esc(st.incident) + '</span></div>' : '') +
       (st.victim ? '<div class="info-line"><b>' + (story ? '故事中心' : '死者') + '</b><span>' + esc(st.victim) + '</span></div>' : '') +
-      (st.scope ? '<div class="info-line"><b>' + (story ? '分享说明' : '搜证范围') + '</b><span>' + esc(st.scope) + '</span></div>' : '') +
       (st.rules ? '<div class="info-line"><b>说明</b><span>' + esc(st.rules) + '</span></div>' : '') +
     '</section>';
   }

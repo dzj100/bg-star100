@@ -199,7 +199,9 @@ const h1 = G.dealForRound(stA, clock, 1);
 const h2 = G.dealForRound(stA, clock, 1);
 eq(h1, h2, 'deal deterministic');
 eq(h1.length, 3, 'deal per seat');
-h1.forEach(function (h, i) { eq(h.length, 1, 'seat ' + i + ' gets 1 clue'); });
+const cpp = clock.cluesPerPlayer;
+ok(cpp >= 2, 'stopped-clock has expanded clue count');
+h1.forEach(function (h, i) { eq(h.length, cpp, 'seat ' + i + ' gets ' + cpp + ' clues'); });
 const flat = h1.reduce(function (a, b) { return a.concat(b); }, []).sort();
 const expectIds = G.roundClues(clock, 1).map(function (c) { return c.id; }).sort();
 eq(flat, expectIds, 'all round clues dealt exactly once');
@@ -210,9 +212,9 @@ ok(JSON.stringify(h1) !== JSON.stringify(hSeed2), 'different seed changes deal (
 const stDeal = G.cloneState(stA);
 stDeal.step = 1;
 const sv0 = G.getSearchView(stDeal, clock, 0);
-ok(sv0 && sv0.mode === 'deal' && sv0.cards.length === 1, 'search view own cards');
+ok(sv0 && sv0.mode === 'deal' && sv0.cards.length === cpp, 'search view own cards');
 eq(sv0.cards[0].clueId, h1[0][0], 'search view matches hand');
-eq(sv0.othersCount, 2, 'others clue count');
+eq(sv0.othersCount, (3 - 1) * cpp, 'others clue count');
 ok(!sv0.myReady && sv0.readyCount === 0 && sv0.activeCount === 3, 'initial ready status');
 eq(G.getSearchView(G.cloneState(stA), clock, 0), null, 'no search view during reading');
 
@@ -226,7 +228,7 @@ ok(G.roundClues(show, 1).every(function (c) { return svPub.cards.some(function (
 /* ============ 线索选择性公开 ============ */
 const hidA = h1[0][0], hidB = h1[1][0], hidC = h1[2][0];
 eq(sv0.openCards, [], 'deal clues default hidden from others');
-eq(sv0.privateOthersCount, 2, 'others clues private by default');
+eq(sv0.privateOthersCount, (3 - 1) * cpp, 'others clues private by default');
 ok(!sv0.cards[0].isPublic, 'own clue default private');
 ok(!G.isCluePublic(stDeal, clock, hidB), 'isCluePublic false by default');
 eq(G.clueOwnerSeat(stDeal, clock, hidB), 1, 'clueOwnerSeat matches dealt hand');
@@ -243,8 +245,8 @@ eq(G.isCluePublic(pubB, clock, hidA), false, 'other clue still private');
 eq(pubB.publicClues[hidB], { by: 1, on: true, at: 100 }, 'public clue entry recorded');
 eq(Object.keys(stDeal.publicClues).length, 0, 'publish cloned state');
 const svAfterPub = G.getSearchView(pubB, clock, 0);
-eq(svAfterPub.othersCount, 2, 'others total still counted');
-eq(svAfterPub.privateOthersCount, 1, 'published clue removed from private others');
+eq(svAfterPub.othersCount, (3 - 1) * cpp, 'others total still counted');
+eq(svAfterPub.privateOthersCount, (3 - 1) * cpp - 1, 'published clue removed from private others');
 eq(svAfterPub.openCards.length, 1, 'published clue exposed in search view');
 eq(svAfterPub.openCards[0].clueId, hidB, 'published clue id');
 eq(svAfterPub.openCards[0].ownerSeat, 1, 'published clue owner seat');
@@ -257,14 +259,15 @@ eq(G.getSearchView(pubB, clock, 1).openCards.length, 0, 'owner does not see own 
 
 const rv0 = G.getRoundCluesForSeat(pubB, clock, 1, 0);
 eq(rv0.publicCards.length, 1, 'round view exposes published clue to others');
-eq(rv0.privateMine.length, 1, 'seat0 still sees own private clue in round view');
+eq(rv0.privateMine.length, cpp, 'seat0 still sees own private clues in round view');
 eq(rv0.privateMine[0].clueId, hidA, 'seat0 private clue is own hand');
 const rv1 = G.getRoundCluesForSeat(pubB, clock, 1, 1);
 eq(rv1.publicCards.length, 1, 'owner sees published clue in public list');
-eq(rv1.privateMine.length, 0, 'owner published has no private clues');
+eq(rv1.privateMine.length, cpp - 1, 'owner published leaves other own clue private');
+eq(rv1.privateMine[0].clueId, h1[1][1], 'owner private clue is other hand clue');
 const rv2 = G.getRoundCluesForSeat(pubB, clock, 1, 2);
 eq(rv2.publicCards.length, 1, 'third player sees published clue');
-eq(rv2.privateMine.length, 1, 'third player still sees own private clue');
+eq(rv2.privateMine.length, cpp, 'third player still sees own private clues');
 eq(rv2.privateMine[0].clueId, hidC, 'third player private clue is own hand');
 ok(rv2.privateMine[0].mine && !rv2.privateMine[0].isPublic, 'private mine flags');
 ok(G.setCluePublic(pubB, clock, 1, hidB, true, 101) === pubB, 'same state toggle is no-op');
