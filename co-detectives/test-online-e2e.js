@@ -866,7 +866,14 @@ async function main() {
     check((await H.locator('.landing-title').innerText()).trim() === '零号避难所', '联机首页标题为零号避难所');
     check(await H.locator('.landing-roles .landing-role').count() === 4, '零号避难所联机首页展示 4 种身份');
     check((await H.locator('.meta-chip').allInnerTexts()).join('|').indexOf('1~4 人联机') >= 0, '零号避难所联机首页展示联机人数标签');
-    check(await H.locator('.online-landing [data-act="toggle-music"]').count() === 0, '零号避难所未配置 BGM 时不显示音乐按钮');
+    check(await H.locator('.online-landing [data-act="toggle-music"]').count() === 1, '零号避难所联机大厅显示音乐开关按钮');
+    const bgm2State = await H.evaluate(function () {
+      const a = document.getElementById('case-bgm');
+      return a ? { loop: a.loop, src: decodeURI(a.src || ''), paused: a.paused } : null;
+    });
+    check(!!bgm2State && bgm2State.loop === true, '进入零号避难所联机大厅自动创建循环背景音乐');
+    check(!!bgm2State && bgm2State.src.indexOf('assets/case-002/Zero Shelter.m4a') >= 0, '零号避难所联机大厅加载对应 BGM');
+    check(!!bgm2State && bgm2State.paused === false, '进入零号避难所联机大厅自动播放背景音乐');
     await noOverflow(H, '零号避难所联机首页（390px）');
     await H.screenshot({ path: path.join(SHOTS, 'online-zero-landing.png') });
 

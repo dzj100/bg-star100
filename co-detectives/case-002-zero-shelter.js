@@ -17,6 +17,7 @@
     durationMin: { min: 45, max: 75 },
     era: '大灾变后 · 地下 60 米',
     cover: 'assets/case-002/cover.jpg',
+    bgm: 'assets/case-002/Zero Shelter.m4a',
     mode: 'escape',
     startLocation: 'control',
     intro: '大灾变后，零号避难所。凌晨一点，总管陆衡被发现死在从内锁闭的物资库——内闩从里面落下，气闸记录显示当晚无人进出。两小时后，通风总阀又被手动切向早已封死的废弃区，储备氧气开始加速流失。四名幸存者组成的临时调查组，必须在供氧耗尽前查明：谁杀了总管，又是谁，在等所有人一起陪葬。',

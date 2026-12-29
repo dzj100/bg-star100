@@ -499,6 +499,20 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(base + '?case=zero-shelter&room3d=0&pano=0', { waitUntil: 'load' });
     await page.waitForSelector('.landing');
+    await settleAudio(page);
+    const bgm2State = await page.evaluate(function () {
+      const a = document.getElementById('case-bgm');
+      return a ? { loop: a.loop, src: decodeURI(a.src || ''), paused: a.paused } : null;
+    });
+    check(!!bgm2State && bgm2State.loop === true, '零号避难所落地大厅自动创建循环背景音乐');
+    check(!!bgm2State && bgm2State.src.indexOf('assets/case-002/Zero Shelter.m4a') >= 0, '落地大厅加载零号避难所 BGM');
+    check(await page.locator('.landing [data-act="toggle-music"]').count() === 1, '零号避难所落地大厅显示音乐开关');
+    await page.click('.landing-title');
+    await page.waitForFunction(function () {
+      const a = document.getElementById('case-bgm');
+      return a && a.paused === false;
+    }, null, { timeout: 4000 }).catch(function () {});
+    check(await page.evaluate(function () { return document.getElementById('case-bgm').paused; }) === false, '进入零号避难所落地大厅自动播放背景音乐');
     check(page.url().indexOf('case=zero-shelter') >= 0, '直达链接保留 case=zero-shelter');
     check(page.url().indexOf('pano=0') >= 0, '2D 测试用例保留 pano=0 参数');
     check((await page.title()).indexOf('零号避难所') >= 0, '零号避难所页面标题正确');
