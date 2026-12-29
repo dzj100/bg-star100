@@ -221,7 +221,7 @@ eq(G.getSearchView(G.cloneState(stA), clock, 0), null, 'no search view during re
 const stShow = G.createGameState(show, ['a', 'b', 'c', 'd', 'e', 'f'], 777, 1000);
 stShow.step = 1;
 const svPub = G.getSearchView(stShow, show, 2);
-ok(svPub.mode === 'public' && svPub.cards.length === 5, 'public mode exposes all round clues');
+ok(svPub.mode === 'public' && svPub.cards.length === 18, 'public mode exposes all round clues');
 eq(svPub.othersCount, 0, 'public mode no others count');
 ok(G.roundClues(show, 1).every(function (c) { return svPub.cards.some(function (x) { return x.clueId === c.id; }); }), 'public clues complete');
 
