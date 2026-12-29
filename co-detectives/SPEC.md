@@ -475,6 +475,9 @@ requireFlags: ['oxygen-restored']
 - **移动与门禁**：沿用现有 `propose-move` 共享移动提案；目标地点未解锁时主机/成员端均拒绝发起；门禁打开后所有人可移动。`abandoned-valve` 写入 `oxygen-restored` 后，所有端倒计时压力解除。
 - **超时判定**：所有端由共享 `timeOps` + `flags` 本地推导 `isTimedOut`，不单独写结果字段，避免竞态。
 - **不共享**：相机朝向、pano 节点、拖拽/惯性状态、道具栏选中态、热点高亮等纯本地状态。
+- **推送完成回写（快速连续操作）**：`onPushApplied(next, status)` 的 `next` 是推送发起时的快照，不能直接覆盖当前本地 `state`。推送飞行期间本地可能已产生更新动作（例如快速 A→B→C 换场）；必须先用 `OS.mergeState(state, next, ...)` 合并后再交给 `applyServerState`，若合并结果比 `next` 更新则 `schedulePush` 补推。否则旧 B 推送完成会把本地回退到 B：若 C 的防抖推送尚未发出，之后会再次推出 B，最终停在 B；即使 C 已排队也会先闪回 B 再跳回 C。实时回调 `onState` 已有合并，问题点在 `onPushApplied`。
+- **过渡遮罩不拦截操作**：`.scene-transition` 固定覆盖层使用 `pointer-events: none`，避免约 1.08 秒淡出期间吞掉点击（快速连续换场场景）。
+- **竞态回归**：`test-online-e2e.js` 第 15 节通过假房间阻塞某次 `updateState`，阻塞期间继续移动到下一场景，再释放旧推送，断言界面不回退到上一场景且服务端终态为最新地点。
 
 ---
 
@@ -544,3 +547,40 @@ requireFlags: ['oxygen-restored']
 7. **版本号**：`index.html` / `index_ol.html` 增加 `case-002-zero-shelter.js`、`pano.js` 脚本引用并递增 `?v=YYYYMMDDx`。
 8. **3D 房间默认视图**：`room3d.js` 通用模块 + 五套地点场景 + `app.js` 接入（默认开启、`?room3d=0` 关闭、3D→360° 全景→2D 降级链）+ `test-e2e.js` 第 18~22 节烟测。
 9. **3D 房间全地点覆盖**：`room3d-medbay.js` 医疗舱 + `room3d-depot.js` 物资库 + `room3d-abandoned.js` 废弃区 B2，入口 HTML 引入脚本 + `SPEC.md` 6.4 节更新 + `test-e2e.js` 第 20/21/22 节烟测；`index.html` / `index_ol.html` 同步递增脚本版本查询串。
+
+---
+
+## 12. 新案件制作复盘与 SOP（Case 2 之后）
+
+目标：后续只给一个主题，就能低返工地做出可上线的新 case。详细操作清单见本地 skill `.qoder/skills/co-detectives-case-author/SKILL.md`（随 `.qoder/*` 忽略，不随仓库分发），本条记录需要长期随仓库保留的原则。
+
+### 12.1 返工最多的环节与对策
+
+| 环节 | 本次踩坑 | 固化做法 |
+| --- | --- | --- |
+| 真相设计 | 先写数据后补推理，导致证物/问话与结案题对不上、红鲱鱼无排除链 | 动笔写 JS 前先产出“真相矩阵”：`热点/谜题 → 证物 → 推理配对 → 问话 requires → 结案题答案`，每列闭合且每条证物至少被一处消费 |
+| 新玩法侵入旧案 | 道具/门禁/flag/倒计时直接写进共享逻辑，容易让《雨夜书房》回归 | 新字段全部可选并给默认值；`STATE_VERSION` 不升、`normalizeState` 兜底；引擎顺序固定为 `check-case` 校验 → `game.js` → `test-core`，再动 UI |
+| 倒计时与存档 | 直接存 `timedOut` 结果，联机各端推导不一致 | 只同步共享 `timeOps` 与恢复 flag，截止状态由 `clock.deadline + deadlineFlag` 本地推导；所有动作入口统一检查超时 |
+| 联机合并/漂移 | 新共享字段漏进 `online-state.js`，主机补推或成员丢进度 | 每加一个共享字段同步更新 `mergeState`、`checkHostDrift`、必要的 hooks，并补 `test-online.js`；联机回写必须合并当前本地状态（见 8 节） |
+| 热点坐标 | 美术图与全景/3D 坐标最后才对，反复调热点 | 先定 hotspot id 与文案，2D `x/y` 与 `pano.node/yaw/pitch` 逐地点校准；3D 锚点 id 必须与热点 id 完全一致 |
+| 答案泄露 | 结案题标题/选项、谜题 hint、门禁面板直接写出凶手/密码 | 文案审计作为独立步骤：标题用“哪些证据指向凶手”等中性表述，选项只描述事实，hint 只复述规则/便签，门禁面板不显示密码 |
+| 测试后补 | 纯逻辑、联机、E2E 最后才凑，回归定位慢 | 五件套随功能同步扩：`check-case` / `test-core` / `test-online` / `test-e2e` / `test-online-e2e`；新案件在 E2E 里走完整通关与失败路径 |
+| 缓存与登记 | 漏改 `index_ol.html` 或 `?v=`，旧脚本缓存导致线上表现不一致 | 每次改 JS/CSS 同步递增两个入口 HTML 的 `?v=YYYYMMDDx`；案件属于同一游戏内扩展，不改根 `index.html`/`rooms.html` 登记 |
+
+### 12.2 从主题到上线的固定顺序
+
+1. **主题 → 案件简报**：标题、`id`、难度/人数/时长、4 个固定身份（`inspector/forensic/expert/reporter`，只换名称/门禁）、死者与嫌疑人、地点、一句话真相、时间线、诡计、红鲱鱼、结案题、时钟预算与评分档。
+2. **真相矩阵**：证物/问话/推理/结案题相互引用闭合；推理配对固定 2 证物、不卡进度不计分；身份门禁分布保证 1~4 人都有持有者且关键线索有替代路径。
+3. **数据与契约**：写 `case-00N-<slug>.js`，跑 `node co-detectives/check-case.js` 到 0 error。
+4. **引擎（如需要）**：可选项 schema → `game.js` → `test-core.js`，保证旧案不回归。
+5. **UI 与美术**：2D 场景/封面/证物/道具/BGM，再补全景与 3D（如需），逐热点校准坐标；`?v=` 同步。
+6. **文案审计**：专门一遍排查答案泄露与可达性。
+7. **测试五件套**：全绿、无 `pageerror`/`console.error`/HTTP≥400，`shots/` 不入库。
+8. **文档收尾**：更新本文件对应章节；仅当对外目录变化时才改根 `README.md`。
+
+### 12.3 可直接复用的资产
+
+- 标准案样板：`case-001-rainy-study.js`；密室/道具/门禁/倒计时/全景/3D 样板：`case-002-zero-shelter.js`。
+- 数据契约：`check-case.js`（自动扫描 `case-*.js`）。
+- 3D 房间规范：`.qoder/skills/room3d-escape-room/SKILL.md` 与 6.4 节。
+- 联机同步约束：本文件第 8 节与 `online-boilerplate` skill。

@@ -2531,6 +2531,17 @@
     updateProposalUI();
   }
 
+  function mergeAppliedPushState(next) {
+    if (!isOnlineGame() || !OS || !state || !next || !state.phase || !next.phase) return next;
+    if (state.caseId && next.caseId && state.caseId !== next.caseId) return next;
+    try {
+      return OS.mergeState(state, next, onlineCtx(), CD, G);
+    } catch (e) {
+      console.warn('[CD] merge applied push failed:', e);
+      return next;
+    }
+  }
+
   function applyServerState(next, status) {
     if (!next || next.phase === undefined) return;
     if (online.starting && status === 'waiting') return;
@@ -3430,7 +3441,11 @@
       getState: function () { return isOnlineGame() ? state : null; },
       onWaiting: function (view) { handleWaiting(view); },
       onState: function (merged, meta) { applyServerState(merged, meta && meta.status); },
-      onPushApplied: function (next, status) { applyServerState(next, status); },
+      onPushApplied: function (next, status) {
+        const merged = mergeAppliedPushState(next);
+        applyServerState(merged, status);
+        if (merged !== next && sharedContentKey(merged) !== sharedContentKey(next)) schedulePush(60);
+      },
       onClosed: function (reason) { handleClosed(reason); },
       onNet: function (isOnline) {
         online.netOnline = isOnline !== false;

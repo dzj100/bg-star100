@@ -95,6 +95,7 @@ function createFakeServer() {
   const stats = {};
   const clients = [];
   let seq = 0;
+  let updateDelay = null;
 
   function statsFor(tag) {
     if (!stats[tag]) {
@@ -128,10 +129,18 @@ function createFakeServer() {
     const st = statsFor(tag);
     if (method in st && typeof st[method] === 'number') st[method]++;
 
-    const latency = method === 'updateState' ? 18 : (method === 'getRoom' ? 6 : 8);
-    await sleep(latency);
-
     const a = args || [];
+    let latency = method === 'updateState' ? 18 : (method === 'getRoom' ? 6 : 8);
+    if (method === 'updateState' && typeof updateDelay === 'function') {
+      const custom = updateDelay(a, tag);
+      if (custom && typeof custom.then === 'function') {
+        await custom;
+        latency = 0;
+      } else if (typeof custom === 'number') {
+        latency = custom;
+      }
+    }
+    await sleep(latency);
     if (method === 'createRoom') {
       const hostName = a[0];
       const state = a[1];
@@ -233,7 +242,8 @@ function createFakeServer() {
     rooms: rooms,
     stats: stats,
     registerClient: registerClient,
-    handle: handle
+    handle: handle,
+    setUpdateDelay: function (fn) { updateDelay = typeof fn === 'function' ? fn : null; }
   };
 }
 
@@ -1141,8 +1151,85 @@ async function main() {
     await noOverflow(G, '零号避难所联机现场（320px）');
     await G.setViewportSize({ width: 390, height: 844 });
 
-    /* ---------- 15. 页面问题检查 ---------- */
-    section('15. 页面错误与资源检查');
+    /* ---------- 15. 延迟推送不覆盖快速连续移动 ---------- */
+    section('15. 延迟推送不覆盖快速连续移动');
+    const S = invitee.page;
+    await S.goto(base, { waitUntil: 'domcontentloaded' });
+    await S.waitForSelector('.cases-page', { timeout: 6000 });
+    await S.click('.case-card[data-case="rainy-study"]');
+    await S.waitForSelector('.online-landing [data-act="online-open-entry"]', { timeout: 6000 });
+    await S.click('[data-act="online-open-entry"]');
+    await S.waitForSelector('.online-entry', { timeout: 6000 });
+    await S.fill('#onlineCreateName', '丙');
+    await S.click('form[data-form="online-create"] button[type="submit"]');
+    await S.waitForSelector('.room-code', { timeout: 6000 });
+    const code3 = (await S.locator('.room-code').textContent()).trim();
+    await S.click('[data-act="online-start"]');
+    await S.waitForSelector('.online-strip', { timeout: 6000 });
+    await waitLocation(S, '书房', 6000);
+
+    let gateSeenResolve;
+    const gateSeen = new Promise(function (resolve) { gateSeenResolve = resolve; });
+    let gateRelease;
+    const gate = new Promise(function (resolve) { gateRelease = resolve; });
+    let gateArmed = true;
+    fake.setUpdateDelay(function (args) {
+      const st = args && args[1];
+      if (gateArmed && st && st.location === 'corridor' && st.online && st.online.moveSeq === 1) {
+        gateArmed = false;
+        gateSeenResolve();
+        return gate;
+      }
+      return null;
+    });
+
+    await S.click('.loc-tab[data-location="corridor"]');
+    await S.waitForSelector('#modal-root [data-act="propose-move"]');
+    await S.click('#modal-root [data-act="propose-move"]');
+    await waitLocation(S, '二楼走廊', 6000);
+    await Promise.race([
+      gateSeen,
+      sleep(3000).then(function () { throw new Error('gated updateState not reached'); })
+    ]);
+    check(await S.evaluate(function () {
+      const el = document.querySelector('.scene-transition');
+      return !el || getComputedStyle(el).pointerEvents === 'none';
+    }), '换场过渡层不拦截点击');
+
+    await S.evaluate(function () {
+      window.__locSeen = [];
+      const read = function () {
+        const el = document.querySelector('.loc-tab.active .loc-tab-name');
+        const v = el ? el.textContent.trim() : '';
+        if (v && window.__locSeen[window.__locSeen.length - 1] !== v) window.__locSeen.push(v);
+      };
+      new MutationObserver(read).observe(document.getElementById('app'), {
+        subtree: true, childList: true, attributes: true, characterData: true
+      });
+      read();
+    });
+    await S.click('.loc-tab[data-location="parlor"]');
+    await S.waitForSelector('#modal-root [data-act="propose-move"]');
+    await S.click('#modal-root [data-act="propose-move"]');
+    await waitLocation(S, '客厅', 6000);
+    await sleep(220);
+    gateRelease();
+    await sleep(900);
+    fake.setUpdateDelay(null);
+    await waitLocation(S, '客厅', 4000);
+    const seenLocs = await S.evaluate(function () { return window.__locSeen || []; });
+    check(seenLocs[seenLocs.length - 1] === '客厅' && seenLocs.lastIndexOf('二楼走廊') <= 0,
+      '旧推送晚到后界面不回退到上一场景（实际：' + seenLocs.join('>') + '）');
+    let serverLoc = '';
+    for (let i = 0; i < 80; i++) {
+      serverLoc = fake.rooms[code3] && fake.rooms[code3].state ? fake.rooms[code3].state.location : '';
+      if (serverLoc === 'parlor') break;
+      await sleep(50);
+    }
+    check(serverLoc === 'parlor', '延迟推送后服务端最终地点为客厅（实际：' + serverLoc + '）');
+
+    /* ---------- 16. 页面问题检查 ---------- */
+    section('16. 页面错误与资源检查');
     check(host.problems.length === 0, '房主页面无 pageerror/console.error/HTTP≥400：' + host.problems.join('; '));
     check(guest.problems.length === 0, '成员页面无 pageerror/console.error/HTTP≥400：' + guest.problems.join('; '));
     check(!invitee || invitee.problems.length === 0, '分享链接页面无 pageerror/console.error/HTTP≥400：' + (invitee ? invitee.problems.join('; ') : ''));

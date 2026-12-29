@@ -2107,6 +2107,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   position: fixed;
   inset: 0;
   z-index: 90;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
