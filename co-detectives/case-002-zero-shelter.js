@@ -982,7 +982,7 @@
           title: '物资库为何会形成“从内锁闭”的密室？',
           type: 'single',
           options: [
-            { key: 'shaft', label: '何工从废弃区经旧管井竖井进出物资库，内闩是陆衡按惯例自己落下的' },
+            { key: 'shaft', label: '凶手从废弃区经旧管井竖井进出物资库，内闩是陆衡按惯例自己落下的' },
             { key: 'key', label: '凶手用阿贵的 B2 门禁卡从气闸离开，再伪造内闩' },
             { key: 'vent', label: '凶手从通风口伸入长杆拨上内闩' },
             { key: 'fake', label: '陆衡自杀后自己落闩，伪装成他杀' }
@@ -1015,7 +1015,7 @@
         },
         {
           id: 'keyEvidence',
-          title: '哪些证据指向何工？（多选）',
+          title: '哪些证据指向凶手？（多选）',
           type: 'multi',
           options: [
             { key: 'E03', label: '物资库地板下的检修竖井' },

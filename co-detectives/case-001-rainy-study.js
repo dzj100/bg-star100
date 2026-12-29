@@ -857,7 +857,7 @@
         },
         {
           id: 'keyEvidence',
-          title: '哪些证据指向顾怀之？（多选）',
+          title: '哪些证据指向凶手？（多选）',
           type: 'multi',
           options: [
             { key: 'E06', label: '青铜镇纸上的血迹与指纹' },
