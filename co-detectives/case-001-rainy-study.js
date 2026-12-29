@@ -13,6 +13,7 @@
     durationMin: { min: 30, max: 60 },
     era: '民国二十三年·深秋',
     cover: 'assets/case-001/cover.jpg',
+    bgm: 'assets/case-001/Rain in the Old Study.m4a',
     intro: '民国二十三年深秋，暴雨夜。梧桐山庄庄主沈万卿被发现死于二楼书房——门从内侧反锁，窗户内插，是一间密室。暴雨冲断了进山木桥，巡捕天亮前赶不到。你们是恰在山庄做客的调查组：警探、法医、鉴证、走访，必须在今夜查明真相。',
 
     victim: {
