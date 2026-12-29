@@ -258,6 +258,20 @@
     const loc = engine && engine.getLocation(cd, to);
     if (!loc) return { ok: false, error: '地点不存在' };
     if (to === state.location) return { ok: false, error: '已在当前地点' };
+    if (engine && typeof engine.moveTo === 'function') {
+      const probe = clone(state);
+      const check = engine.moveTo(probe, cd, to);
+      if (!check.ok) {
+        if (check.locked) {
+          return {
+            ok: false, locked: true, door: check.door, doorId: check.doorId,
+            message: check.message || (loc.name + '尚未解锁')
+          };
+        }
+        if (check.timeout) return { ok: false, error: check.error || '供氧耗尽', timeout: true };
+        return { ok: false, error: check.error || '无法前往' };
+      }
+    }
     const cur = activeProposal(state);
     if (cur) {
       const target = engine.getLocation(cd, cur.to);
@@ -462,6 +476,102 @@
     return out;
   }
 
+  function mergeFirstRecord(a, b) {
+    if (a == null) return b == null ? null : clone(b);
+    if (b == null) return clone(a);
+    const at = Number(a && a.t) || 0;
+    const bt = Number(b && b.t) || 0;
+    if (at !== bt) return at < bt ? clone(a) : clone(b);
+    const av = valueKey(a);
+    const bv = valueKey(b);
+    return av <= bv ? clone(a) : clone(b);
+  }
+
+  function mergeFirstRecordMap(a, b) {
+    const out = {};
+    const am = cloneMap(a);
+    const bm = cloneMap(b);
+    const keys = {};
+    Object.keys(am).forEach(function (k) { keys[k] = true; });
+    Object.keys(bm).forEach(function (k) { keys[k] = true; });
+    Object.keys(keys).forEach(function (k) {
+      const x = am[k];
+      const y = bm[k];
+      if (x == null && y == null) return;
+      if (x == null) { if (y) out[k] = clone(y); return; }
+      if (y == null) { if (x) out[k] = clone(x); return; }
+      if (!x && !y) return;
+      const rec = mergeFirstRecord(x, y);
+      if (rec) out[k] = rec;
+    });
+    return out;
+  }
+
+  function mergeDoorStates(a, b) {
+    const out = {};
+    const am = cloneMap(a);
+    const bm = cloneMap(b);
+    const keys = {};
+    Object.keys(am).forEach(function (k) { keys[k] = true; });
+    Object.keys(bm).forEach(function (k) { keys[k] = true; });
+    Object.keys(keys).forEach(function (k) {
+      const da = isObj(am[k]) ? am[k] : {};
+      const db = isObj(bm[k]) ? bm[k] : {};
+      const steps = mergeFirstRecordMap(da.steps, db.steps);
+      const failures = Math.max(Number(da.failures) || 0, Number(db.failures) || 0);
+      const entry = { steps: steps, failures: failures > 0 ? Math.floor(failures) : 0 };
+      const open = mergeFirstRecord(da.open || null, db.open || null);
+      if (open) entry.open = open;
+      out[k] = entry;
+    });
+    return out;
+  }
+
+  function pruneConsumedInventory(out, cd) {
+    if (!out || !isObj(out.inventory) || !cd || !Array.isArray(cd.doors)) return;
+    const doors = isObj(out.doors) ? out.doors : {};
+    cd.doors.forEach(function (d) {
+      if (!d) return;
+      const ds = doors[d.id];
+      if (!ds || !isObj(ds.steps)) return;
+      (d.steps || []).forEach(function (step) {
+        if (step && step.type === 'useItem' && step.consume === true && step.item && ds.steps[step.flag]) {
+          delete out.inventory[step.item];
+        }
+      });
+    });
+  }
+
+  function stableKey(v) {
+    if (v === undefined) return 'undefined';
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return '[' + v.map(stableKey).join(',') + ']';
+    return '{' + Object.keys(v).sort().map(function (k) {
+      return JSON.stringify(k) + ':' + stableKey(v[k]);
+    }).join(',') + '}';
+  }
+
+  function sharedSig(s, cd, engine) {
+    if (!s) return '';
+    return stableKey({
+      phase: s.phase,
+      location: s.location,
+      visitedLocations: (Array.isArray(s.visitedLocations) ? s.visitedLocations : []).slice().sort(),
+      timeOps: s.timeOps || {},
+      clock: engine ? engine.getClock(s) : (Number(s.clock) || 0),
+      searched: s.searched || {},
+      evidences: s.evidences || {},
+      interrogations: s.interrogations || {},
+      inferences: s.inferences || {},
+      puzzleFailures: s.puzzleFailures || {},
+      inventory: s.inventory || {},
+      flags: s.flags || {},
+      doors: s.doors || {},
+      reportDraft: s.reportDraft || {},
+      result: s.result || null
+    });
+  }
+
   function mergeProposals(a, b) {
     const out = {};
     const am = cloneMap(a);
@@ -604,10 +714,14 @@
       interrogations: mergeBoolMap(local.interrogations, remote.interrogations),
       inferences: mergeAnyMap(local.inferences, remote.inferences),
       puzzleFailures: mergeMapMax(local.puzzleFailures, remote.puzzleFailures),
+      inventory: mergeFirstRecordMap(local.inventory, remote.inventory),
+      flags: mergeFirstRecordMap(local.flags, remote.flags),
+      doors: mergeDoorStates(local.doors, remote.doors),
       reportDraft: {},
       result: null,
       online: {}
     };
+    pruneConsumedInventory(out, cd);
 
     // 换场：已提交的 moveSeq 更高的一方决定地点
     const rows = [{ s: local, o: lo, seq: Number(lo.moveSeq) || 0 }, { s: remote, o: ro, seq: Number(ro.moveSeq) || 0 }];
@@ -672,8 +786,23 @@
     return out;
   }
 
-  function checkHostDrift() { return false; }
-  function checkOwnMismatch() { return false; }
+  function checkHostDrift(local, remote, cd, G) {
+    if (!local || !remote || !local.phase) return false;
+    const engine = resolveG(G);
+    if (!engine || !cd) return false;
+    let merged = null;
+    try { merged = mergeState(local, remote, {}, cd, engine); }
+    catch (e) { return false; }
+    if (!merged) return false;
+    return sharedSig(merged, cd, engine) !== sharedSig(remote, cd, engine);
+  }
+
+  function checkOwnMismatch(merged, remote, seat, cd, G) {
+    if (!merged || !remote || !merged.phase) return false;
+    if (seat === null || seat === undefined || !isFinite(Number(seat))) return false;
+    const engine = resolveG(G);
+    return sharedSig(merged, cd, engine || null) !== sharedSig(remote, cd, engine || null);
+  }
 
   const api = {
     SCHEMA: SCHEMA,

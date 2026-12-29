@@ -2,7 +2,9 @@
 'use strict';
 
 require('./case-001-rainy-study.js');
+require('./case-002-zero-shelter.js');
 const CD = globalThis.CD_CASES['rainy-study'];
+const CD2 = globalThis.CD_CASES['zero-shelter'];
 const G = require('./game.js');
 const OS = require('./online-state.js');
 
@@ -26,6 +28,18 @@ function section(name) { console.log('\n' + name); }
 
 function makeState(seats) {
   return OS.createOnlineState(CD, G, seats, function () { return 0; });
+}
+function makeState2(seats) {
+  return OS.createOnlineState(CD2, G, seats, function () { return 0; });
+}
+function canon(v) {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === 'object') {
+    const o = {};
+    Object.keys(v).sort().forEach(function (k) { o[k] = canon(v[k]); });
+    return o;
+  }
+  return v;
 }
 function twoSeats() {
   return [
@@ -604,6 +618,301 @@ section('12. 4 人完整流程');
   ok(OS.rolesForSeat(onlyForensic, 2).indexOf('forensic') >= 0, '离席成员身份由剩余成员接管');
   ok(OS.rolesForSeat(onlyForensic, 2).indexOf('reporter') >= 0, '离席成员身份由剩余成员接管 2');
   eq(OS.rolesForSeat(onlyForensic, 2).length, 4, '剩余成员持有全部身份');
+}
+
+/* ============================================================ */
+section('13. 零号避难所：共享道具、标记与计时合并');
+{
+  const base = makeState2(twoSeats());
+  eq(base.caseId, 'zero-shelter', '联机状态绑定零号避难所案卷');
+  eq(base.location, 'control', '零号避难所起点为中央控制室');
+  eq(G.hasItem(base, 'crowbar'), false, '初始不持有短撬棍');
+
+  // 同一道具并发拾取：只保留一份、只计一次耗时
+  const a = clone(base);
+  const b = clone(base);
+  const ra = G.searchHotspot(a, CD2, 'control', 'control-toolbox');
+  const rb = G.searchHotspot(b, CD2, 'control', 'control-toolbox');
+  ok(ra.ok && ra.itemAdded && ra.item && ra.item.id === 'crowbar', '甲在应急工具箱取得短撬棍');
+  ok(rb.ok && rb.itemAdded && rb.item && rb.item.id === 'crowbar', '乙并发取得同一把短撬棍');
+  const ab = OS.mergeState(a, b, {}, CD2, G);
+  const ba = OS.mergeState(b, a, {}, CD2, G);
+  eq(sortedKeys(ab.inventory).join(','), 'crowbar', '同一道具并发拾取合并为一份');
+  eq(ab.inventory.crowbar.t, 3, '道具记录获得时的时间');
+  eq(ab.clock, 3, '同一热点并发搜查只计一次耗时');
+  eq(JSON.stringify(canon(ab.inventory)), JSON.stringify(canon(ba.inventory)), '道具合并与左右顺序无关');
+
+  // 不同地点并发取得不同道具
+  const c = clone(base);
+  const d = clone(base);
+  G.searchHotspot(c, CD2, 'control', 'control-toolbox');
+  const mvD = G.moveTo(d, CD2, 'quarters');
+  ok(mvD.ok && mvD.firstVisit, '成员首次前往生活舱计时');
+  const rd = G.searchHotspot(d, CD2, 'quarters', 'quarters-powerbox');
+  ok(rd.ok && rd.itemAdded && rd.item && rd.item.id === 'fuse', '成员在生活舱取得备用保险丝');
+  const cd1 = OS.mergeState(c, d, {}, CD2, G);
+  const dc1 = OS.mergeState(d, c, {}, CD2, G);
+  eq(sortedKeys(cd1.inventory).join(','), 'crowbar,fuse', '并发道具合并取并集');
+  eq(cd1.clock, 9, '并发道具与首次移动耗时相加（3+3+3）');
+  eq(dc1.clock, 9, '道具耗时合并与顺序无关');
+  eq(sortedKeys(cd1.timeOps).join(','), 'move:quarters,search:control-toolbox,search:quarters-powerbox', '道具相关计时操作合并');
+  eq(JSON.stringify(canon(cd1.inventory)), JSON.stringify(canon(dc1.inventory)), '双道具合并记录顺序稳定');
+
+  // 更早获得记录优先，同时间冲突顺序稳定
+  const e1 = clone(base);
+  const e2 = clone(base);
+  e1.inventory.crowbar = { by: 'seat0', t: 5 };
+  e2.inventory.crowbar = { by: 'seat1', t: 2 };
+  eq(OS.mergeState(e1, e2, {}, CD2, G).inventory.crowbar.by, 'seat1', '更早获得的道具记录优先');
+  eq(OS.mergeState(e2, e1, {}, CD2, G).inventory.crowbar.by, 'seat1', '道具记录冲突与顺序无关');
+  const f1 = clone(base);
+  const f2 = clone(base);
+  f1.inventory.fuse = { by: 'x', t: 4 };
+  f2.inventory.fuse = { by: 'y', t: 4 };
+  const f12 = OS.mergeState(f1, f2, {}, CD2, G);
+  const f21 = OS.mergeState(f2, f1, {}, CD2, G);
+  eq(JSON.stringify(canon(f12.inventory)), JSON.stringify(canon(f21.inventory)), '同时间道具记录冲突与顺序无关');
+}
+
+/* ============================================================ */
+section('14. 零号避难所：B2 门禁步骤、保险丝消耗与失败合并');
+{
+  function collectDoorKit() {
+    const s = clone(makeState2(twoSeats()));
+    G.moveTo(s, CD2, 'quarters');
+    G.searchHotspot(s, CD2, 'quarters', 'quarters-powerbox');
+    G.moveTo(s, CD2, 'depot');
+    G.searchHotspot(s, CD2, 'depot', 'depot-belt');
+    G.searchHotspot(s, CD2, 'depot', 'depot-parts');
+    return s;
+  }
+  const a = collectDoorKit();
+  const b = collectDoorKit();
+  eq(sortedKeys(a.inventory).join(','), 'card-b2,fuse,valve-handle', '门禁套件道具齐备');
+  eq(a.clock, 15, '收集门禁道具合计 15 分钟');
+
+  const af = G.applyDoorItem(a, CD2, 'b2-door', 'fuse', { actor: 0 });
+  ok(af.ok && !af.already && af.step && af.step.flag === 'fuse', '甲为 B2 门禁装入保险丝');
+  ok(!G.hasItem(a, 'fuse'), '保险丝使用后立即消耗');
+  eq(a.doors['b2-door'].steps.fuse.by, '0', '门禁步骤记录操作者座位');
+
+  const bWrong = G.applyDoorItem(b, CD2, 'b2-door', 'card-b2', { actor: 1 });
+  ok(!bWrong.ok && bWrong.wrongItem, '门禁步骤顺序受保护：未通电不能刷卡');
+  const bf = G.applyDoorItem(b, CD2, 'b2-door', 'fuse', { actor: 1 });
+  const bc = G.applyDoorItem(b, CD2, 'b2-door', 'card-b2', { actor: 1 });
+  ok(bf.ok && bc.ok && !!b.doors['b2-door'].steps.card, '乙完成通电与刷卡步骤');
+  const ac = G.applyDoorItem(a, CD2, 'b2-door', 'card-b2', { actor: 0 });
+  ok(ac.ok && !ac.already, '甲刷 B2 门禁卡');
+
+  const wrongA = G.solveDoorCode(a, CD2, 'b2-door', '1234', { actor: 0 });
+  ok(wrongA.wrong && wrongA.cost === 4, '甲输错权限码耗时 4 分钟');
+  const wrongB1 = G.solveDoorCode(b, CD2, 'b2-door', '1111', { actor: 1 });
+  const wrongB2 = G.solveDoorCode(b, CD2, 'b2-door', '2222', { actor: 1 });
+  ok(wrongB1.wrong && wrongB2.wrong, '乙连续输错两次权限码');
+  eq(b.doors['b2-door'].failures, 2, '乙本地门禁失败次数为 2');
+  const openA = G.solveDoorCode(a, CD2, 'b2-door', '0400', { actor: 0 });
+  ok(openA.ok && openA.open, '甲输入正确权限码 0400 解锁门禁');
+  eq(a.clock, 19, '甲：套件 15 + 错码 4 = 19 分钟');
+  eq(b.clock, 23, '乙：套件 15 + 两次错码 8 = 23 分钟');
+
+  a.location = 'control';
+  b.location = 'control';
+  const ab = OS.mergeState(a, b, {}, CD2, G);
+  const ba = OS.mergeState(b, a, {}, CD2, G);
+  eq(ab.clock, 27, '门禁失败计时合并（15 + 4 + 4 + 4）');
+  eq(ba.clock, 27, '门禁合并时钟与顺序无关');
+  eq(ab.doors['b2-door'].failures, 2, '门禁失败次数合并取最大值');
+  eq(sortedKeys(ab.doors['b2-door'].steps).join(','), 'card,fuse', '门禁步骤合并取并集');
+  ok(!!ab.doors['b2-door'].open, '门禁解锁状态合并保留');
+  eq(ab.doors['b2-door'].open.by, '0', '门禁解锁记录操作者座位');
+  ok(!('fuse' in ab.inventory), '已消耗的保险丝不会被远端旧快照复活');
+  ok('card-b2' in ab.inventory && 'valve-handle' in ab.inventory, '非消耗门禁卡与其它道具保留');
+  eq(JSON.stringify(canon(ab.doors)), JSON.stringify(canon(ba.doors)), '门禁状态合并与顺序无关');
+  eq(sortedKeys(ab.timeOps).join(','), 'move:depot,move:quarters,search:depot-belt,search:depot-parts,search:quarters-powerbox,wrong:door:b2-door:s0:1,wrong:door:b2-door:s1:1,wrong:door:b2-door:s1:2', '门禁相关计时操作合并');
+  ok(G.doorStatus(ab, CD2, 'b2-door').open, '合并后 B2 门禁已解锁');
+  const moveAb = G.moveTo(ab, CD2, 'abandoned');
+  ok(moveAb.ok && ab.location === 'abandoned', '门禁解锁后可以进入废弃区');
+  eq(ab.clock, 30, '首次进入废弃区加 3 分钟');
+
+  const ab2 = OS.mergeState(ab, b, {}, CD2, G);
+  eq(ab2.clock, 30, '重复合并幂等（时钟）');
+  ok(!('fuse' in ab2.inventory), '重复合并仍保持保险丝已消耗');
+  ok(!!ab2.doors['b2-door'].open, '重复合并保持门禁解锁');
+
+  const p = collectDoorKit();
+  const q = collectDoorKit();
+  G.applyDoorItem(p, CD2, 'b2-door', 'fuse', { actor: 0 });
+  G.applyDoorItem(q, CD2, 'b2-door', 'fuse', { actor: 1 });
+  G.applyDoorItem(q, CD2, 'b2-door', 'card-b2', { actor: 1 });
+  const pq = OS.mergeState(p, q, {}, CD2, G);
+  eq(sortedKeys(pq.doors['b2-door'].steps).join(','), 'card,fuse', '部分步骤合并补齐');
+  ok(!G.doorStatus(pq, CD2, 'b2-door').open, '未输入权限码前门禁仍锁定');
+  ok(!G.hasItem(pq, 'fuse'), '部分步骤合并也清理已消耗保险丝');
+  ok(G.hasItem(pq, 'card-b2'), '刷卡不消耗门禁卡');
+
+  pq.location = 'control';
+  const blocked = G.moveTo(pq, CD2, 'abandoned');
+  ok(!blocked.ok && blocked.locked && blocked.doorId === 'b2-door', '门禁未解锁时引擎拒绝进入废弃区');
+}
+
+/* ============================================================ */
+section('15. 零号避难所：供氧标记、超时一致性与角色话题');
+{
+  const base = makeState2(twoSeats());
+  const seed = clone(base);
+  seed.location = 'abandoned';
+  seed.visitedLocations = ['control', 'abandoned'];
+  seed.inventory['valve-handle'] = { by: 'expert', t: 0 };
+  const a = clone(seed);
+  const b = clone(seed);
+  const va = G.searchHotspot(a, CD2, 'abandoned', 'abandoned-valve', { roles: ['expert'] });
+  ok(va.ok && va.flagAdded && va.flag === 'oxygen-restored', '专家使用阀轮手柄关闭总阀并恢复供氧');
+  ok(G.hasFlag(a, 'oxygen-restored'), '恢复供氧写入共享标记');
+  eq(a.clock, 3, '关闭总阀搜查耗时 3 分钟');
+  const rb = G.searchHotspot(b, CD2, 'abandoned', 'abandoned-cryo');
+  ok(rb.ok && rb.evidence && rb.evidence.id === 'E09', '成员搜查休眠舱获得 E09');
+
+  const ab = OS.mergeState(a, b, {}, CD2, G);
+  const ba = OS.mergeState(b, a, {}, CD2, G);
+  ok(G.hasFlag(ab, 'oxygen-restored') && G.hasFlag(ba, 'oxygen-restored'), '供氧恢复标记合并保留');
+  ok(G.hasItem(ab, 'valve-handle'), '阀轮手柄不因关闭总阀被消耗');
+  eq(ab.clock, 6, '总阀与休眠舱并发搜查耗时相加（3+3）');
+  eq(sortedKeys(ab.evidences).join(','), 'E09,E11', '并发证物合并');
+  eq(sortedKeys(ab.flags).join(','), 'oxygen-restored', '共享标记取并集');
+  eq(sortedKeys(ba.flags).join(','), 'oxygen-restored', '标记合并与顺序无关');
+  eq(JSON.stringify(canon(ab.inventory)), JSON.stringify(canon(ba.inventory)), '带标记合并道具记录与顺序无关');
+
+  const f1 = clone(base);
+  const f2 = clone(base);
+  f1.flags['oxygen-restored'] = { by: 'seat0', t: 10 };
+  f2.flags['oxygen-restored'] = { by: 'seat1', t: 7 };
+  eq(OS.mergeState(f1, f2, {}, CD2, G).flags['oxygen-restored'].by, 'seat1', '更早写入的共享标记记录优先');
+  eq(OS.mergeState(f2, f1, {}, CD2, G).flags['oxygen-restored'].by, 'seat1', '标记记录冲突与顺序无关');
+
+  const c = clone(seed);
+  const d = clone(seed);
+  G.searchHotspot(c, CD2, 'abandoned', 'abandoned-valve', { roles: ['expert'] });
+  G.searchHotspot(d, CD2, 'abandoned', 'abandoned-valve', { roles: ['expert'] });
+  const cdm = OS.mergeState(c, d, {}, CD2, G);
+  eq(cdm.clock, 3, '同一总阀并发搜查只计一次耗时');
+  eq(sortedKeys(cdm.evidences).join(','), 'E11', '同一证物只保留一份');
+  ok(G.hasFlag(cdm, 'oxygen-restored'), '并发关闭总阀仍保留恢复供氧标记');
+
+  // 角色话题：需 E09 + 走访身份
+  const noEv = clone(seed);
+  const noEvRes = G.askQuestion(noEv, CD2, 'zhou-zero', { roles: OS.rolesForSeat(noEv, 1) });
+  ok(!noEvRes.ok && Array.isArray(noEvRes.missing) && noEvRes.missing.indexOf('E09') >= 0, '未获得 E09 时无法询问零号计划话题');
+  const wrongRole = G.askQuestion(clone(ab), CD2, 'zhou-zero', { roles: OS.rolesForSeat(ab, 0) });
+  ok(!wrongRole.ok && wrongRole.error.indexOf(G.roleName(CD2, 'reporter')) >= 0, '非记录员身份无法询问专属话题');
+  const asked = clone(ab);
+  const reporterAsk = G.askQuestion(asked, CD2, 'zhou-zero', { roles: OS.rolesForSeat(asked, 1) });
+  ok(reporterAsk.ok && reporterAsk.interrogation && reporterAsk.interrogation.id === 'zhou-zero', '走访身份在 E09 共享后可询问零号计划话题');
+  eq(asked.clock, 8, '询问专属话题加 2 分钟');
+  const mergedAsk = OS.mergeState(asked, ab, {}, CD2, G);
+  eq(mergedAsk.interrogations['zhou-zero'], true, '共享问话记录合并保留');
+  eq(mergedAsk.clock, 8, '问话计时合并后为 8 分钟');
+
+  // 超时：由共享 timeOps 与 flags 本地推导，不写入结案结果
+  const t1 = clone(base);
+  const t2 = clone(base);
+  t1.timeOps = { delayA: 80 };
+  t1.clock = 80;
+  t2.timeOps = { delayB: 50 };
+  t2.clock = 50;
+  const t12 = OS.mergeState(t1, t2, {}, CD2, G);
+  const t21 = OS.mergeState(t2, t1, {}, CD2, G);
+  eq(t12.clock, 130, '超时边界合并时钟为 130');
+  eq(t21.clock, 130, '超时合并时钟与顺序无关');
+  ok(G.isTimedOut(t12, CD2) && G.isTimedOut(t21, CD2), '达到 130 分钟且未恢复供氧时双端均判定超时');
+  eq(t12.phase, 'investigate', '超时只影响本地判定，不写入结案态');
+  eq(t12.result, null, '超时不会写入结果字段');
+  eq(t21.result, null, '反向合并超时同样不写入结果字段');
+  const tProp = OS.proposeMove(t12, CD2, { seat: 0, name: '甲', at: 500 }, 'quarters', G);
+  ok(!tProp.ok && tProp.timeout, '超时状态下拒绝发起换场提议');
+  eq(OS.activeProposal(t12), null, '超时拒绝提议后不产生待确认提议');
+  eq(t12.location, 'control', '超时拒绝提议后地点不变');
+
+  const t1r = clone(t1);
+  t1r.flags['oxygen-restored'] = { by: 'expert', t: 0 };
+  const t12r = OS.mergeState(t1r, t2, {}, CD2, G);
+  const t21r = OS.mergeState(t2, t1r, {}, CD2, G);
+  ok(!G.isTimedOut(t12r, CD2) && !G.isTimedOut(t21r, CD2), '存在恢复供氧标记时即使达到 130 分钟也不判失败');
+  eq(t12r.clock, 130, '恢复供氧后时钟仍为 130');
+  const okProp = OS.proposeMove(t12r, CD2, { seat: 0, name: '甲', at: 600 }, 'quarters', G);
+  ok(okProp.ok && !okProp.committed, '恢复供氧后可以正常发起换场提议');
+  const okConf = OS.confirmMove(t12r, CD2, { seat: 1, name: '乙', at: 700 }, G);
+  ok(okConf.ok && okConf.committed && t12r.location === 'quarters', '全员确认后进入生活舱');
+  eq(t12r.clock, 133, '恢复供氧后首次进入生活舱加 3 分钟');
+}
+
+/* ============================================================ */
+section('16. 零号避难所：门禁拦截提议与漂移检测');
+{
+  const base = makeState2(twoSeats());
+  const st = clone(base);
+  const locked = OS.proposeMove(st, CD2, { seat: 0, name: '甲', at: 1000 }, 'abandoned', G);
+  ok(!locked.ok && locked.locked && locked.doorId === 'b2-door', 'B2 门未解锁时拒绝换场提议');
+  ok(locked.message.indexOf('B2') >= 0, '门禁拦截提示包含 B2 门信息');
+  eq(OS.activeProposal(st), null, '门禁拦截不产生待确认提议');
+  eq(st.location, 'control', '门禁拦截后仍留在控制室');
+  eq(st.online.feed.length, 0, '门禁拦截不写入共享动态');
+  ok(!st.timeOps['move:abandoned'], '门禁拦截不计时');
+
+  const st2 = clone(base);
+  st2.inventory.fuse = { by: 'any', t: 0 };
+  st2.inventory['card-b2'] = { by: 'any', t: 0 };
+  const locked2 = OS.proposeMove(st2, CD2, { seat: 0, name: '甲', at: 1000 }, 'abandoned', G);
+  ok(!locked2.ok && locked2.locked, '仅持有道具但门未解锁仍拒绝提议');
+
+  const openSt = clone(base);
+  openSt.inventory.fuse = { by: 'any', t: 0 };
+  openSt.inventory['card-b2'] = { by: 'any', t: 0 };
+  G.applyDoorItem(openSt, CD2, 'b2-door', 'fuse', { actor: 0 });
+  G.applyDoorItem(openSt, CD2, 'b2-door', 'card-b2', { actor: 0 });
+  G.solveDoorCode(openSt, CD2, 'b2-door', '0400', { actor: 0 });
+  const openProp = OS.proposeMove(openSt, CD2, { seat: 0, name: '甲', at: 1000 }, 'abandoned', G);
+  ok(openProp.ok && !openProp.committed, '门禁解锁后允许发起前往废弃区提议');
+  const openConf = OS.confirmMove(openSt, CD2, { seat: 1, name: '乙', at: 1100 }, G);
+  ok(openConf.ok && openConf.committed && openSt.location === 'abandoned', '全员确认后进入废弃区');
+  eq(openSt.timeOps['move:abandoned'], 3, '门禁解锁换场计入首次移动耗时');
+
+  const h = clone(base);
+  const r = clone(base);
+  eq(OS.checkHostDrift(h, r, CD2, G), false, '相同共享状态不触发房主补推');
+  const hItem = clone(base);
+  G.searchHotspot(hItem, CD2, 'control', 'control-toolbox');
+  eq(OS.checkHostDrift(hItem, r, CD2, G), true, '房主本地新增道具触发漂移补推');
+  eq(OS.checkHostDrift(r, hItem, CD2, G), false, '房主仅缺少远端已有道具时吸收远端即可，不补推');
+  const hFlag = clone(base);
+  hFlag.flags['oxygen-restored'] = { by: 'expert', t: 4 };
+  eq(OS.checkHostDrift(hFlag, r, CD2, G), true, '房主本地新增共享标记触发漂移补推');
+  const hDoor = clone(base);
+  hDoor.doors['b2-door'] = { steps: { fuse: { by: '0', t: 0 } }, failures: 1 };
+  eq(OS.checkHostDrift(hDoor, r, CD2, G), true, '房主本地门禁步骤触发漂移补推');
+  const hTime = clone(base);
+  hTime.timeOps = { delay: 5 };
+  eq(OS.checkHostDrift(hTime, r, CD2, G), true, '房主本地新增计时触发漂移补推');
+
+  const merged = OS.mergeState(hItem, r, {}, CD2, G);
+  eq(OS.checkOwnMismatch(merged, r, 1, CD2, G), true, '成员本地合并结果领先远端时触发补推');
+  const synced = clone(merged);
+  eq(OS.checkOwnMismatch(merged, synced, 1, CD2, G), false, '成员共享状态一致时不补推');
+  eq(OS.checkOwnMismatch(merged, r, null, CD2, G), false, '缺少座位信息时成员漂移检测返回 false');
+
+  const c1 = clone(base);
+  const c2 = clone(base);
+  c1.camera = { yaw: 120, pitch: 5 };
+  c1.panoNode = 'center';
+  c1.localOnly = 'x';
+  c2.camera = { yaw: -40, pitch: 0 };
+  c2.panoNode = 'entry';
+  c2.localOnly = 'y';
+  const cm = OS.mergeState(c1, c2, {}, CD2, G);
+  const cm2 = OS.mergeState(c2, c1, {}, CD2, G);
+  ok(!('camera' in cm) && !('panoNode' in cm) && !('localOnly' in cm), '相机/全景等本地字段不进入合并共享状态');
+  ok(!('camera' in cm2) && !('panoNode' in cm2), '反向合并也不携带本机视角字段');
+  eq(OS.checkHostDrift(c1, c2, CD2, G), false, '仅本机视角字段不同不触发漂移补推');
+  eq(OS.checkHostDrift(c2, c1, CD2, G), false, '反向仅本机视角字段不同也不触发漂移补推');
 }
 
 console.log('\n' + '='.repeat(48));

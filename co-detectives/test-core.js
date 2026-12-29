@@ -2,7 +2,9 @@
 'use strict';
 
 require('./case-001-rainy-study.js');
+require('./case-002-zero-shelter.js');
 const CD = globalThis.CD_CASES['rainy-study'];
+const CD2 = globalThis.CD_CASES['zero-shelter'];
 const G = require('./game.js');
 
 let passed = 0;
@@ -41,8 +43,12 @@ function exploreHotspots(state) {
 }
 
 function perfectAnswers() {
+  return answersOf(CD);
+}
+
+function answersOf(cd) {
   const ans = {};
-  CD.solution.questions.forEach(function (q) {
+  cd.solution.questions.forEach(function (q) {
     ans[q.id] = q.type === 'multi' ? q.answer.slice() : q.answer;
   });
   return ans;
@@ -347,6 +353,284 @@ section('8. 引擎辅助查询');
   const lockedList = CD.interrogations.filter(function (it) { return G.getInterrogationStatus(s, CD, it).status === 'locked'; }).length;
   ok(lockedList > 0, '初始有需要前置证物的锁定话题');
   eq(G.getInterrogationStatus(s, CD, G.getInterrogation(CD, 'zhou-night')).status, 'available', '普通话题初始可问');
+}
+
+/* ---------- 9. 零号避难所：初始状态与道具 ---------- */
+section('9. 零号避难所：初始状态与道具');
+{
+  const s = G.createState(CD2);
+  eq(s.version, G.STATE_VERSION, '版本号保持 1');
+  eq(s.caseId, 'zero-shelter', '案件 id 正确');
+  eq(s.location, 'control', '默认从中央控制室开始');
+  eq(JSON.stringify(s.inventory), '{}', '初始 inventory 为空');
+  eq(JSON.stringify(s.flags), '{}', '初始 flags 为空');
+  eq(JSON.stringify(s.doors), '{}', '初始 doors 为空');
+  ok(!G.isTimedOut(s, CD2), '初始未超时');
+  ok(!G.hasItem(s, 'crowbar'), '初始未持有撬棍');
+
+  const door = G.getDoor(CD2, 'b2-door');
+  ok(door && door.name === 'B2 应急梯门', '可查询 B2 门禁');
+  ok(!G.getDoor(CD2, 'nope'), '不存在的门禁返回 null');
+  const st0 = G.doorStatus(s, CD2, 'b2-door');
+  ok(st0.locked && !st0.open, 'B2 门初始锁定');
+  ok(st0.nextStep && st0.nextStep.flag === 'fuse', '首步需要保险丝');
+  eq(st0.missingItems.length, 1, '缺少 1 件道具');
+  eq(st0.missingItems[0], 'fuse', '缺少保险丝');
+
+  const pick = G.searchHotspot(s, CD2, 'control', 'control-toolbox');
+  ok(pick.ok && pick.item && pick.item.id === 'crowbar' && pick.itemAdded === true, '搜查工具箱获得撬棍');
+  eq(G.getClock(s), CD2.clock.costs.search, '拾取道具同样消耗一次搜查时间');
+  ok(G.hasItem(s, 'crowbar'), '撬棍进入共享库存');
+  const again = G.searchHotspot(s, CD2, 'control', 'control-toolbox');
+  ok(again.ok && again.already && again.itemAdded === false && again.cost === 0, '重复拾取幂等不扣时');
+  eq(G.getClock(s), CD2.clock.costs.search, '重复拾取用时不变');
+
+  const s2 = G.createState(CD2);
+  const add1 = G.addItem(s2, CD2, 'fuse', 'test');
+  const add2 = G.addItem(s2, CD2, 'fuse', 'test');
+  ok(add1.added && !add2.added, 'addItem 幂等');
+  ok(!G.addItem(s2, CD2, 'no-such-item', 'test').added, '未知道具不发放');
+}
+
+/* ---------- 10. 零号避难所：requiresItem 门槛 ---------- */
+section('10. 零号避难所：requiresItem 门槛');
+{
+  const s = G.createState(CD2);
+  const mv = G.moveTo(s, CD2, 'depot');
+  ok(mv.ok && mv.firstVisit, '首次进入物资库');
+  const before = G.getClock(s);
+  const deny = G.searchHotspot(s, CD2, 'depot', 'depot-hatch', { roles: ['expert'] });
+  ok(!deny.ok && deny.needItem === 'crowbar', '没有撬棍无法搜查检修盖板');
+  ok(typeof deny.message === 'string' && deny.message.length > 0, '拒绝时给出 lockedText 提示');
+  ok(!s.searched['depot-hatch'], '拒绝时不标记 searched');
+  eq(G.getClock(s), before, '拒绝时不扣时间');
+
+  G.moveTo(s, CD2, 'control');
+  G.searchHotspot(s, CD2, 'control', 'control-toolbox');
+  G.moveTo(s, CD2, 'depot');
+  const hatch = G.searchHotspot(s, CD2, 'depot', 'depot-hatch', { roles: ['expert'] });
+  ok(hatch.ok && hatch.evidence && hatch.evidence.id === 'E03', '持有撬棍后可搜查并产出 E03');
+  ok(s.searched['depot-hatch'], '成功后标记 searched');
+}
+
+/* ---------- 11. 零号避难所：B2 门禁链 ---------- */
+section('11. 零号避难所：B2 门禁链');
+{
+  const s = G.createState(CD2);
+  const lockedMove = G.moveTo(s, CD2, 'abandoned');
+  ok(!lockedMove.ok && lockedMove.locked === true, '未开门禁时不能进入废弃区');
+  ok(lockedMove.door && lockedMove.door.id === 'b2-door', '返回被阻挡的门禁信息');
+  ok(typeof lockedMove.message === 'string' && lockedMove.message.length > 0, '返回锁定提示');
+  eq(G.getClock(s), 0, '门禁拒绝不扣移动时间');
+  eq(s.location, 'control', '门禁拒绝不改变位置');
+
+  G.moveTo(s, CD2, 'quarters');
+  const pickFuse = G.searchHotspot(s, CD2, 'quarters', 'quarters-powerbox');
+  ok(pickFuse.ok && pickFuse.item && pickFuse.item.id === 'fuse' && G.hasItem(s, 'fuse'), '获得备用保险丝');
+
+  const wrongStep = G.applyDoorItem(s, CD2, 'b2-door', 'card-b2');
+  ok(!wrongStep.ok && wrongStep.needItem === 'fuse', '未到步骤时使用门禁卡被拒绝');
+
+  const clockBeforeFuse = G.getClock(s);
+  const r1 = G.applyDoorItem(s, CD2, 'b2-door', 'fuse');
+  ok(r1.ok && !r1.already && r1.nextStep && r1.nextStep.flag === 'card', '装入保险丝推进到刷卡步骤');
+  ok(!G.hasItem(s, 'fuse'), '保险丝被消耗');
+  ok(s.doors['b2-door'].steps.fuse && s.doors['b2-door'].steps.fuse.t === clockBeforeFuse, '记录 fuse 步骤');
+  eq(G.getClock(s), clockBeforeFuse, '使用道具不额外扣时');
+  const r1again = G.applyDoorItem(s, CD2, 'b2-door', 'fuse');
+  ok(r1again.ok && r1again.already, '重复装入保险丝幂等');
+  eq(G.getClock(s), clockBeforeFuse, '重复使用不扣时');
+  const st1 = G.doorStatus(s, CD2, 'b2-door');
+  ok(st1.locked && st1.nextStep.flag === 'card' && st1.missingItems.indexOf('card-b2') >= 0, '下一步需要门禁卡');
+
+  const earlyCode = G.solveDoorCode(s, CD2, 'b2-door', '0400');
+  ok(!earlyCode.ok && earlyCode.nextStep && earlyCode.nextStep.flag === 'card', '前序步骤未完成不能输入权限码');
+  eq(G.doorStatus(s, CD2, 'b2-door').failures, 0, '前序拒绝不计密码失败');
+
+  G.moveTo(s, CD2, 'control');
+  G.moveTo(s, CD2, 'depot');
+  const pickCard = G.searchHotspot(s, CD2, 'depot', 'depot-belt');
+  ok(pickCard.ok && pickCard.item && pickCard.item.id === 'card-b2', '从死者腰带获得 B2 门禁卡');
+
+  const r2 = G.applyDoorItem(s, CD2, 'b2-door', 'card-b2');
+  ok(r2.ok && !r2.already && r2.nextStep && r2.nextStep.type === 'code', '刷卡推进到密码步骤');
+  ok(G.hasItem(s, 'card-b2'), '门禁卡不消耗');
+  const r2again = G.applyDoorItem(s, CD2, 'b2-door', 'card-b2');
+  ok(r2again.ok && r2again.already, '重复刷卡幂等');
+  const st2 = G.doorStatus(s, CD2, 'b2-door');
+  ok(st2.locked && st2.nextStep.type === 'code' && st2.missingItems.length === 0, '门禁等待输入 4 位权限码');
+
+  const clockBeforeWrong = G.getClock(s);
+  const badLen = G.solveDoorCode(s, CD2, 'b2-door', '123');
+  ok(!badLen.ok && badLen.invalid === true, '长度不符的权限码被拒绝');
+  const badDigit = G.solveDoorCode(s, CD2, 'b2-door', '12a4');
+  ok(!badDigit.ok && badDigit.invalid === true, '非数字权限码被拒绝');
+  eq(G.getClock(s), clockBeforeWrong, '格式错误不扣时间');
+  eq(G.doorStatus(s, CD2, 'b2-door').failures, 0, '格式错误不计失败次数');
+
+  const w1 = G.solveDoorCode(s, CD2, 'b2-door', '1234');
+  ok(!w1.ok && w1.wrong === true && w1.cost === CD2.clock.costs.wrongCode, '错误权限码扣 wrongCode');
+  eq(w1.failures, 1, '失败次数累加为 1');
+  eq(G.getClock(s), clockBeforeWrong + CD2.clock.costs.wrongCode, '用时增加');
+  ok(s.timeOps['wrong:door:b2-door:1'] === CD2.clock.costs.wrongCode, '失败扣时按约定 opId 记录');
+  ok(G.doorStatus(s, CD2, 'b2-door').locked, '输错后门禁仍锁定');
+
+  const w2 = G.solveDoorCode(s, CD2, 'b2-door', '9999', { actor: 2 });
+  ok(!w2.ok && w2.failures === 2, '带座位号的错误密码累加失败');
+  ok(s.timeOps['wrong:door:b2-door:s2:2'] === CD2.clock.costs.wrongCode, '带座位号 opId 记录扣时');
+  eq(G.getClock(s), clockBeforeWrong + CD2.clock.costs.wrongCode * 2, '两次错误累计扣时');
+
+  const clockBeforeOpen = G.getClock(s);
+  const open = G.solveDoorCode(s, CD2, 'b2-door', '0400');
+  ok(open.ok && !open.already && open.open === true, '正确权限码 0400 解锁');
+  eq(G.getClock(s), clockBeforeOpen, '正确解锁不额外扣时');
+  ok(!!s.doors['b2-door'].open, '写入 door.open');
+  const st3 = G.doorStatus(s, CD2, 'b2-door');
+  ok(!st3.locked && st3.open === true && st3.nextStep === null && st3.missingItems.length === 0, '解锁后门禁状态正确');
+  const openAgain = G.solveDoorCode(s, CD2, 'b2-door', '0400');
+  ok(openAgain.ok && openAgain.already, '重复输入正确密码幂等');
+  eq(G.getClock(s), clockBeforeOpen, '重复解锁不扣时');
+
+  G.moveTo(s, CD2, 'control');
+  const clockBeforeAb = G.getClock(s);
+  const ab = G.moveTo(s, CD2, 'abandoned');
+  ok(ab.ok && ab.moved && ab.firstVisit, '解锁后可进入废弃区');
+  eq(ab.cost, CD2.clock.costs.move, '解锁后首次进入正常扣 move 成本');
+  eq(G.getClock(s), clockBeforeAb + CD2.clock.costs.move, '移动用时正确');
+}
+
+/* ---------- 12. 零号避难所：恢复供氧与结案前置 ---------- */
+section('12. 零号避难所：恢复供氧与结案前置');
+{
+  const s = G.createState(CD2);
+  G.searchHotspot(s, CD2, 'control', 'control-toolbox');
+  G.moveTo(s, CD2, 'quarters');
+  G.searchHotspot(s, CD2, 'quarters', 'quarters-powerbox');
+  G.applyDoorItem(s, CD2, 'b2-door', 'fuse');
+  G.moveTo(s, CD2, 'control');
+  G.moveTo(s, CD2, 'depot');
+  G.searchHotspot(s, CD2, 'depot', 'depot-belt');
+  const parts = G.searchHotspot(s, CD2, 'depot', 'depot-parts');
+  ok(parts.ok && parts.item && parts.item.id === 'valve-handle' && G.hasItem(s, 'valve-handle'), '获得阀轮手柄');
+  G.applyDoorItem(s, CD2, 'b2-door', 'card-b2');
+  G.solveDoorCode(s, CD2, 'b2-door', '0400');
+  ok(G.moveTo(s, CD2, 'abandoned').ok, '进入废弃区');
+
+  const ans = answersOf(CD2);
+  const pre = G.submitReport(s, CD2, ans);
+  ok(!pre.ok, '未恢复供氧时不能提交结案');
+  ok(Array.isArray(pre.missingFlags) && pre.missingFlags.indexOf('oxygen-restored') >= 0, '返回缺少 oxygen-restored');
+  ok(typeof pre.error === 'string' && pre.error.indexOf('恢复供氧') >= 0, '给出恢复供氧提示');
+  eq(s.phase, 'investigate', '拒绝后仍处于调查阶段');
+
+  const noRole = G.searchHotspot(s, CD2, 'abandoned', 'abandoned-valve', { roles: ['inspector'] });
+  ok(!noRole.ok, '非专家身份不能操作通风总阀');
+
+  const clockBeforeValve = G.getClock(s);
+  const valve = G.searchHotspot(s, CD2, 'abandoned', 'abandoned-valve', { roles: ['expert'] });
+  ok(valve.ok && valve.evidence && valve.evidence.id === 'E11', '专家操作总阀获得 E11');
+  eq(valve.flag, 'oxygen-restored', '搜查结果带 flag');
+  ok(valve.flagAdded === true && G.hasFlag(s, 'oxygen-restored'), '写入 oxygen-restored 标记');
+  ok(s.flags['oxygen-restored'].by === 'expert', 'flag 记录执行身份');
+  eq(s.flags['oxygen-restored'].t, G.getClock(s), 'flag 记录写入时间');
+  eq(G.getClock(s), clockBeforeValve + CD2.clock.costs.search, '操作总阀消耗一次搜查时间');
+
+  const valveAgain = G.searchHotspot(s, CD2, 'abandoned', 'abandoned-valve', { roles: ['expert'] });
+  ok(valveAgain.ok && valveAgain.already && valveAgain.flagAdded === false && valveAgain.cost === 0, '重复搜查总阀幂等');
+
+  const clockBeforeSubmit = G.getClock(s);
+  const sub = G.submitReport(s, CD2, ans);
+  ok(sub.ok && s.phase === 'closed', '恢复供氧后可提交结案');
+  eq(G.getClock(s), clockBeforeSubmit, '提交结案不扣时间');
+  ok(sub.result && sub.result.questions.length === CD2.solution.questions.length, '结案结果包含全部题目');
+  ok(sub.result && typeof sub.result.total === 'number', '结案结果包含总分');
+  const replay = G.getReplay(s, CD2);
+  ok(replay && replay.foundEvidence.indexOf('E11') >= 0, '复盘包含 E11');
+}
+
+/* ---------- 13. 零号避难所：超时判定与动作拒绝 ---------- */
+section('13. 零号避难所：超时判定与动作拒绝');
+{
+  const s = G.createState(CD2);
+  G.addTimeOp(s, 'test:to1', 129);
+  ok(!G.isTimedOut(s, CD2), '129 分钟未超时');
+  G.addTimeOp(s, 'test:to2', 1);
+  eq(G.getClock(s), 130, '达到 deadline 130');
+  ok(G.isTimedOut(s, CD2), '达到 deadline 且未恢复供氧判定超时');
+
+  const checks = [
+    ['moveTo', G.moveTo(s, CD2, 'quarters')],
+    ['searchHotspot', G.searchHotspot(s, CD2, 'control', 'control-toolbox')],
+    ['solvePuzzle', G.solvePuzzle(s, CD2, 'control', 'control-desk', '400')],
+    ['askQuestion', G.askQuestion(s, CD2, CD2.interrogations[0].id)],
+    ['makeInference', G.makeInference(s, CD2, 'E01', 'E02')],
+    ['applyDoorItem', G.applyDoorItem(s, CD2, 'b2-door', 'fuse')],
+    ['solveDoorCode', G.solveDoorCode(s, CD2, 'b2-door', '0400')],
+    ['submitReport', G.submitReport(s, CD2, answersOf(CD2))]
+  ];
+  checks.forEach(function (pair) {
+    const r = pair[1];
+    ok(!r.ok && r.timeout === true && r.error === '供氧耗尽', pair[0] + ' 在超时后被拒绝');
+  });
+  eq(s.location, 'control', '超时拒绝后位置不变');
+  eq(G.getClock(s), 130, '超时拒绝不额外扣时');
+  eq(s.phase, 'investigate', '超时是衍生状态，不改写 phase');
+}
+
+/* ---------- 14. 零号避难所：临界恢复供氧后不超时 ---------- */
+section('14. 零号避难所：临界恢复供氧后不超时');
+{
+  const s = G.createState(CD2);
+  s.location = 'abandoned';
+  if (s.visitedLocations.indexOf('abandoned') < 0) s.visitedLocations.push('abandoned');
+  G.addItem(s, CD2, 'valve-handle', 'test');
+  G.addTimeOp(s, 'test:pre', 129);
+  ok(!G.isTimedOut(s, CD2), '129 分钟可行动');
+  const r = G.searchHotspot(s, CD2, 'abandoned', 'abandoned-valve', { roles: ['expert'] });
+  ok(r.ok && r.flagAdded === true, '临界时刻搜查总阀成功');
+  eq(G.getClock(s), 132, '搜查后用时 132 超过 deadline');
+  ok(G.hasFlag(s, 'oxygen-restored'), '恢复供氧 flag 已写入');
+  ok(!G.isTimedOut(s, CD2), '恢复供氧后不再判定超时');
+  const nextSearch = G.searchHotspot(s, CD2, 'abandoned', 'abandoned-cryo');
+  ok(nextSearch.ok, '恢复供氧后可继续搜证');
+  const sub = G.submitReport(s, CD2, answersOf(CD2));
+  ok(sub.ok, '恢复供氧后可正常结案');
+}
+
+/* ---------- 15. 零号避难所：存档兼容与字段保留 ---------- */
+section('15. 零号避难所：存档兼容与字段保留');
+{
+  const legacyRaw = {
+    version: 1, caseId: 'rainy-study', phase: 'investigate', location: 'study',
+    visitedLocations: ['study'], timeOps: {}, clock: 0, searched: {},
+    evidences: { E01: { by: 'forensic', t: 0 } }, interrogations: {}, inferences: {},
+    puzzleFailures: {}, reportDraft: {}, result: null
+  };
+  const legacy = G.normalizeState(legacyRaw, CD);
+  ok(legacy !== null, 'case1 旧档缺少新字段仍可读取');
+  eq(JSON.stringify(legacy.inventory), '{}', '旧档补全 inventory');
+  eq(JSON.stringify(legacy.flags), '{}', '旧档补全 flags');
+  eq(JSON.stringify(legacy.doors), '{}', '旧档补全 doors');
+  ok(G.hasEvidence(legacy, 'E01'), '旧档原有证物保留');
+
+  const s = G.createState(CD2);
+  G.searchHotspot(s, CD2, 'control', 'control-toolbox');
+  s.doors['b2-door'] = { steps: { fuse: { by: '2', t: 3 } }, failures: 1 };
+  s.flags['oxygen-restored'] = { by: 'expert', t: 5 };
+  const loaded = G.normalizeState(JSON.parse(JSON.stringify(s)), CD2);
+  ok(loaded !== null, 'case2 存档可恢复');
+  ok(G.hasItem(loaded, 'crowbar'), '恢复后道具保留');
+  ok(G.hasFlag(loaded, 'oxygen-restored'), '恢复后 flag 保留');
+  ok(loaded.doors['b2-door'] && loaded.doors['b2-door'].steps.fuse, '恢复后门禁步骤保留');
+  eq(loaded.doors['b2-door'].failures, 1, '恢复后门禁失败次数保留');
+  const st = G.doorStatus(loaded, CD2, 'b2-door');
+  ok(st.locked && st.nextStep && st.nextStep.flag === 'card', '恢复后门禁状态正确');
+
+  const junk = G.normalizeState(Object.assign({}, JSON.parse(JSON.stringify(s)), {
+    doors: { nope: { steps: {}, failures: 1 } }
+  }), CD2);
+  ok(junk !== null && JSON.stringify(junk.doors) === '{}', '过滤掉案件中不存在的门禁');
+  eq(G.getClock(junk), G.getClock(s), '恢复后用时一致');
 }
 
 /* ---------- 汇总 ---------- */

@@ -71,7 +71,8 @@
   /* ---------- 状态与计时 ---------- */
 
   function createState(cd, opts) {
-    const startLoc = (opts && opts.startLocation) || (cd.locations && cd.locations[0] && cd.locations[0].id) || 'study';
+    const startLoc = (opts && opts.startLocation) || cd.startLocation
+      || (cd.locations && cd.locations[0] && cd.locations[0].id) || 'study';
     return {
       version: STATE_VERSION,
       caseId: cd.id,
@@ -85,6 +86,9 @@
       interrogations: {},
       inferences: {},
       puzzleFailures: {},
+      inventory: {},
+      flags: {},
+      doors: {},
       reportDraft: {},
       result: null
     };
@@ -116,6 +120,47 @@
     return cost;
   }
 
+  function normalizeInventory(raw, cd) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    const known = cd && Array.isArray(cd.items) ? cd.items : null;
+    Object.keys(raw).forEach(function (id) {
+      if (!isObj(raw[id])) return;
+      if (known && !known.some(function (it) { return it.id === id; })) return;
+      out[id] = raw[id];
+    });
+    return out;
+  }
+
+  function normalizeFlags(raw) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    Object.keys(raw).forEach(function (id) {
+      if (raw[id]) out[id] = isObj(raw[id]) ? raw[id] : { by: 'any', t: 0 };
+    });
+    return out;
+  }
+
+  function normalizeDoorStates(raw, cd) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    (cd.doors || []).forEach(function (d) {
+      const src = raw[d.id];
+      if (!isObj(src)) return;
+      const steps = {};
+      if (isObj(src.steps)) {
+        (d.steps || []).forEach(function (s) {
+          if (s && s.type === 'useItem' && isObj(src.steps[s.flag])) steps[s.flag] = src.steps[s.flag];
+        });
+      }
+      const failures = Number(src.failures);
+      const entry = { steps: steps, failures: failures > 0 ? Math.floor(failures) : 0 };
+      if (isObj(src.open)) entry.open = src.open;
+      out[d.id] = entry;
+    });
+    return out;
+  }
+
   function normalizeState(raw, cd) {
     if (!isObj(raw) || raw.version !== STATE_VERSION || raw.caseId !== cd.id) return null;
     if (raw.phase !== 'investigate' && raw.phase !== 'closed') return null;
@@ -130,6 +175,9 @@
       interrogations: isObj(raw.interrogations) ? raw.interrogations : {},
       inferences: isObj(raw.inferences) ? raw.inferences : {},
       puzzleFailures: isObj(raw.puzzleFailures) ? raw.puzzleFailures : {},
+      inventory: normalizeInventory(raw.inventory, cd),
+      flags: normalizeFlags(raw.flags),
+      doors: normalizeDoorStates(raw.doors, cd),
       reportDraft: isObj(raw.reportDraft) ? raw.reportDraft : {}
     });
     if (!getLocation(cd, state.location)) state.location = base.location;
@@ -158,14 +206,132 @@
     return { evidence: evidence, added: true };
   }
 
+  /* ---------- 道具 / 标记 ---------- */
+
+  function getItem(cd, itemId) {
+    return (cd.items || []).find(function (it) { return it.id === itemId; }) || null;
+  }
+
+  function hasItem(state, itemId) {
+    return !!(state && isObj(state.inventory) && state.inventory[itemId]);
+  }
+
+  function actorBy(by) {
+    return by === undefined || by === null || by === '' ? 'any' : String(by);
+  }
+
+  function addItem(state, cd, itemId, by) {
+    const item = getItem(cd, itemId);
+    if (!state || !item) return { item: null, added: false };
+    if (!isObj(state.inventory)) state.inventory = {};
+    if (state.inventory[itemId]) return { item: item, added: false };
+    state.inventory[itemId] = { by: actorBy(by), t: getClock(state) };
+    return { item: item, added: true };
+  }
+
+  function hasFlag(state, flagId) {
+    return !!(state && isObj(state.flags) && state.flags[flagId]);
+  }
+
+  function addFlag(state, flagId, by) {
+    if (!state || !flagId) return false;
+    if (!isObj(state.flags)) state.flags = {};
+    if (state.flags[flagId]) return false;
+    state.flags[flagId] = { by: actorBy(by), t: getClock(state) };
+    return true;
+  }
+
+  /* ---------- 门禁 / 超时 ---------- */
+
+  function getDoor(cd, doorId) {
+    return (cd.doors || []).find(function (d) { return d.id === doorId; }) || null;
+  }
+
+  function isDoorOpen(state, doorId) {
+    return !!(state && isObj(state.doors) && isObj(state.doors[doorId]) && state.doors[doorId].open);
+  }
+
+  function getDoorState(state, doorId) {
+    if (!isObj(state.doors)) state.doors = {};
+    if (!isObj(state.doors[doorId])) state.doors[doorId] = { steps: {}, failures: 0 };
+    const ds = state.doors[doorId];
+    if (!isObj(ds.steps)) ds.steps = {};
+    if (typeof ds.failures !== 'number' || !isFinite(ds.failures)) ds.failures = 0;
+    return ds;
+  }
+
+  function nextDoorStep(state, door) {
+    const ds = (state && isObj(state.doors) && isObj(state.doors[door.id])) ? state.doors[door.id] : null;
+    if (ds && ds.open) return null;
+    const steps = Array.isArray(door.steps) ? door.steps : [];
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
+      if (!s) continue;
+      if (s.type === 'useItem') {
+        if (ds && isObj(ds.steps) && ds.steps[s.flag]) continue;
+        return s;
+      }
+      if (s.type === 'code') return s;
+    }
+    return null;
+  }
+
+  function doorStatus(state, cd, doorId) {
+    const door = getDoor(cd, doorId);
+    if (!door) return { locked: false, missingItems: [], nextStep: null, open: false };
+    const ds = (state && isObj(state.doors) && isObj(state.doors[doorId]))
+      ? state.doors[doorId] : { steps: {}, failures: 0 };
+    const open = !!ds.open;
+    if (open) {
+      return { locked: false, missingItems: [], nextStep: null, open: true, failures: ds.failures || 0 };
+    }
+    const nextStep = nextDoorStep(state, door);
+    const missingItems = [];
+    if (nextStep && nextStep.type === 'useItem' && nextStep.item && !hasItem(state, nextStep.item)) {
+      missingItems.push(nextStep.item);
+    }
+    return {
+      locked: true,
+      missingItems: missingItems,
+      nextStep: nextStep,
+      open: false,
+      failures: ds.failures || 0
+    };
+  }
+
+  function isTimedOut(state, cd) {
+    const clock = cd && cd.clock;
+    if (!clock || typeof clock.deadline !== 'number' || !isFinite(clock.deadline)) return false;
+    if (getClock(state) < clock.deadline) return false;
+    const flag = clock.deadlineFlag || 'oxygen-restored';
+    return !hasFlag(state, flag);
+  }
+
+  function timeoutResult() {
+    return { ok: false, error: '供氧耗尽', timeout: true };
+  }
+
   /* ---------- 移动 / 搜查 / 机关 ---------- */
 
   function moveTo(state, cd, locationId) {
     if (!state || state.phase !== 'investigate') return { ok: false, error: '调查已结束' };
+    if (isTimedOut(state, cd)) return timeoutResult();
     const loc = getLocation(cd, locationId);
     if (!loc) return { ok: false, error: '地点不存在' };
     if (state.location === locationId) {
       return { ok: true, moved: false, firstVisit: false, cost: 0, location: loc };
+    }
+    const blockingDoor = (cd.doors || []).find(function (d) {
+      if (!d || !d.connects || isDoorOpen(state, d.id)) return false;
+      const from = d.connects.from;
+      const to = d.connects.to;
+      return (from === state.location && to === locationId) || (from === locationId && to === state.location);
+    }) || null;
+    if (blockingDoor) {
+      return {
+        ok: false, locked: true, door: blockingDoor, doorId: blockingDoor.id,
+        message: blockingDoor.lockedText || (blockingDoor.name + '被锁住了。')
+      };
     }
     state.location = locationId;
     if (!Array.isArray(state.visitedLocations)) state.visitedLocations = [];
@@ -181,21 +347,32 @@
 
   function searchHotspot(state, cd, locationId, hotspotId, opts) {
     if (!state || state.phase !== 'investigate') return { ok: false, error: '调查已结束' };
+    if (isTimedOut(state, cd)) return timeoutResult();
     const entry = getHotspot(cd, locationId, hotspotId);
     if (!entry) return { ok: false, error: '检查点不存在' };
     const loc = entry.location;
     const h = entry.hotspot;
     if (state.location !== locationId) return { ok: false, error: '当前不在此地点' };
     if (h.puzzle) return { ok: false, needPuzzle: true, hotspot: h, location: loc };
+    if (h.requiresItem && !hasItem(state, h.requiresItem)) {
+      return {
+        ok: false, needItem: h.requiresItem,
+        message: h.lockedText || '缺少所需道具。',
+        hotspot: h, location: loc
+      };
+    }
     const roles = resolveRoles(cd, opts);
     if (h.role && roles.indexOf(h.role) < 0) {
       return { ok: false, error: '需要【' + roleName(cd, h.role) + '】身份才能搜查此处' };
     }
+    const itemDef = h.item ? getItem(cd, h.item) : null;
     if (state.searched[h.id]) {
       return {
         ok: true, already: true, cost: 0, hotspot: h, location: loc,
         evidence: h.evidence ? getEvidence(cd, h.evidence) : null,
-        added: false
+        added: false,
+        item: itemDef, itemAdded: false,
+        flag: h.flag || null, flagAdded: false
       };
     }
     if (!isObj(state.searched)) state.searched = {};
@@ -208,11 +385,121 @@
       evidence = r.evidence;
       added = r.added;
     }
-    return { ok: true, already: false, cost: cost, hotspot: h, location: loc, evidence: evidence, added: added };
+    let item = itemDef;
+    let itemAdded = false;
+    if (h.item) {
+      const ir = addItem(state, cd, h.item, h.role || 'any');
+      item = ir.item;
+      itemAdded = ir.added;
+    }
+    let flag = null;
+    let flagAdded = false;
+    if (h.flag) {
+      flag = h.flag;
+      flagAdded = addFlag(state, h.flag, h.role || 'any');
+    }
+    return {
+      ok: true, already: false, cost: cost, hotspot: h, location: loc,
+      evidence: evidence, added: added,
+      item: item, itemAdded: itemAdded,
+      flag: flag, flagAdded: flagAdded
+    };
+  }
+
+  function applyDoorItem(state, cd, doorId, itemId, opts) {
+    if (!state || state.phase !== 'investigate') return { ok: false, error: '调查已结束' };
+    if (isTimedOut(state, cd)) return timeoutResult();
+    const door = getDoor(cd, doorId);
+    if (!door) return { ok: false, error: '门禁不存在' };
+    if (!getItem(cd, itemId)) return { ok: false, error: '道具不存在' };
+    const ds = getDoorState(state, doorId);
+    if (ds.open) {
+      return { ok: true, already: true, open: true, nextStep: null, message: door.name + '已经打开了。' };
+    }
+    const status = doorStatus(state, cd, doorId);
+    const step = status.nextStep;
+    const done = (door.steps || []).find(function (s) {
+      return s && s.type === 'useItem' && s.item === itemId && ds.steps[s.flag];
+    }) || null;
+    if (!step || step.type !== 'useItem' || step.item !== itemId) {
+      if (done) {
+        return {
+          ok: true, already: true, step: done, nextStep: step,
+          message: step ? (step.text || step.hint || door.lockedText || '') : (door.name + '已经打开了。')
+        };
+      }
+      if (step && step.type === 'code') {
+        return { ok: false, needCode: true, nextStep: step, message: step.hint || door.lockedText || '请输入权限码。' };
+      }
+      if (step && step.type === 'useItem') {
+        return {
+          ok: false, wrongItem: true, needItem: step.item, nextStep: step,
+          message: step.text || door.lockedText || '当前步骤无法使用这个道具。'
+        };
+      }
+      return { ok: false, error: '门禁无法用道具打开', nextStep: null, message: door.lockedText || '' };
+    }
+    if (!hasItem(state, itemId)) {
+      return { ok: false, needItem: itemId, nextStep: step, message: step.text || '尚未持有该道具。' };
+    }
+    const actor = opts && opts.actor != null ? String(opts.actor) : 'any';
+    ds.steps[step.flag] = { by: actor, t: getClock(state) };
+    if (step.consume === true) delete state.inventory[itemId];
+    const next = doorStatus(state, cd, doorId).nextStep;
+    const msg = next
+      ? (next.text || next.hint || door.lockedText || '')
+      : (door.name + '已经打开了。');
+    return { ok: true, already: false, step: step, nextStep: next, message: msg };
+  }
+
+  function solveDoorCode(state, cd, doorId, input, opts) {
+    if (!state || state.phase !== 'investigate') return { ok: false, error: '调查已结束' };
+    if (isTimedOut(state, cd)) return timeoutResult();
+    const door = getDoor(cd, doorId);
+    if (!door) return { ok: false, error: '门禁不存在' };
+    const ds = getDoorState(state, doorId);
+    if (ds.open) {
+      return { ok: true, already: true, open: true, nextStep: null, message: door.name + '已经打开了。' };
+    }
+    const status = doorStatus(state, cd, doorId);
+    const step = status.nextStep;
+    if (!step || step.type !== 'code') {
+      return {
+        ok: false, error: '门禁尚未就绪，请先完成前序步骤', nextStep: step || null,
+        message: step ? (step.text || step.hint || door.lockedText || '') : (door.lockedText || '')
+      };
+    }
+    const value = String(input == null ? '' : input).trim();
+    if (!/^\d+$/.test(value)) {
+      return { ok: false, invalid: true, nextStep: step, error: '请输入数字权限码', message: '请输入数字权限码。' };
+    }
+    if (value.length !== step.length) {
+      return {
+        ok: false, invalid: true, nextStep: step,
+        error: '权限码应为 ' + step.length + ' 位数字',
+        message: '权限码应为 ' + step.length + ' 位数字。'
+      };
+    }
+    if (value === step.code) {
+      const actor = opts && opts.actor != null ? String(opts.actor) : 'any';
+      ds.open = { by: actor, t: getClock(state) };
+      return { ok: true, already: false, open: true, step: step, nextStep: null, message: door.name + '已解锁。' };
+    }
+    ds.failures = (Number(ds.failures) || 0) + 1;
+    const actor = opts && opts.actor != null ? String(opts.actor) : '';
+    const opId = actor === ''
+      ? ('wrong:door:' + doorId + ':' + ds.failures)
+      : ('wrong:door:' + doorId + ':s' + actor + ':' + ds.failures);
+    const cost = addTimeOp(state, opId, cd.clock.costs.wrongCode);
+    return {
+      ok: false, wrong: true, cost: cost, failures: ds.failures,
+      nextStep: step, message: step.failText || '权限码错误。'
+    };
   }
 
   function solvePuzzle(state, cd, locationId, hotspotId, input, opts) {
     if (!state || state.phase !== 'investigate') return { ok: false, error: '调查已结束' };
+    if (isTimedOut(state, cd)) return timeoutResult();
     const entry = getHotspot(cd, locationId, hotspotId);
     if (!entry || !entry.hotspot.puzzle) return { ok: false, error: '这里没有需要解开的机关' };
     const loc = entry.location;
@@ -270,6 +557,7 @@
 
   function askQuestion(state, cd, interrogationId, opts) {
     if (!state || state.phase !== 'investigate') return { ok: false, error: '调查已结束' };
+    if (isTimedOut(state, cd)) return timeoutResult();
     const it = getInterrogation(cd, interrogationId);
     if (!it) return { ok: false, error: '话题不存在' };
     if (state.interrogations && state.interrogations[it.id]) {
@@ -310,6 +598,7 @@
 
   function makeInference(state, cd, idA, idB) {
     if (!state || state.phase !== 'investigate') return { ok: false, error: '调查已结束' };
+    if (isTimedOut(state, cd)) return timeoutResult();
     if (!idA || !idB || idA === idB) return { ok: false, error: '请选择两条不同的证物' };
     if (!hasEvidence(state, idA) || !hasEvidence(state, idB)) {
       return { ok: false, error: '只能使用已经获得的证物进行推理' };
@@ -374,6 +663,17 @@
 
   function submitReport(state, cd, answers) {
     if (!state || state.phase !== 'investigate') return { ok: false, error: '已经提交过结案' };
+    if (isTimedOut(state, cd)) return timeoutResult();
+    const requireFlags = cd.solution && Array.isArray(cd.solution.requireFlags)
+      ? cd.solution.requireFlags : [];
+    const missingFlags = requireFlags.filter(function (f) { return !hasFlag(state, f); });
+    if (missingFlags.length) {
+      return {
+        ok: false,
+        error: (cd.solution && cd.solution.requireFlagsText) || '请先关闭 B2 通风旁路，恢复供氧',
+        missingFlags: missingFlags
+      };
+    }
     const missing = validateReportAnswers(cd, answers);
     if (missing.length) return { ok: false, error: '尚有结案题未作答', missing: missing };
 
@@ -483,6 +783,14 @@
     addTimeOp: addTimeOp,
     hasEvidence: hasEvidence,
     addEvidence: addEvidence,
+    hasItem: hasItem,
+    addItem: addItem,
+    hasFlag: hasFlag,
+    getDoor: getDoor,
+    doorStatus: doorStatus,
+    applyDoorItem: applyDoorItem,
+    solveDoorCode: solveDoorCode,
+    isTimedOut: isTimedOut,
     moveTo: moveTo,
     searchHotspot: searchHotspot,
     solvePuzzle: solvePuzzle,

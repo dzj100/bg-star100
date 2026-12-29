@@ -29,7 +29,22 @@
   }
 
   function _cd() {
+    if (bridge && typeof bridge.getCase === 'function') {
+      try {
+        const c = bridge.getCase();
+        if (c) return c;
+      } catch (e) { console.warn('[CD] getCase threw:', e); }
+    }
     return (window.CD_CASES && window.CD_CASES['rainy-study']) || null;
+  }
+  function _caseId() {
+    const cd = _cd();
+    return cd && cd.id ? cd.id : '';
+  }
+  function _cdForState(state) {
+    const id = state && state.caseId;
+    if (id && window.CD_CASES && window.CD_CASES[id]) return window.CD_CASES[id];
+    return _cd();
   }
   function _G() { return window.CDG || null; }
   function _OS() { return window.CDOnline || null; }
@@ -103,7 +118,7 @@
 
   function _merge(local, remote, ctx) {
     const OS = _OS();
-    const cd = _cd();
+    const cd = _cdForState(local || remote);
     const G = _G();
     if (OS && cd && G) {
       try { return OS.mergeState(local, remote, ctx, cd, G); }
@@ -132,8 +147,22 @@
       isWaitingPush: function (state, status) {
         return status === 'waiting' || !state || !state.phase;
       },
-      checkHostDrift: function () { return false; },
-      checkOwnMismatch: function () { return false; },
+      checkHostDrift: function (local, remote) {
+        const OS = _OS();
+        const cd = _cdForState(local || remote);
+        const G = _G();
+        if (!OS || !cd || !G || typeof OS.checkHostDrift !== 'function') return false;
+        try { return !!OS.checkHostDrift(local, remote, cd, G); }
+        catch (e) { console.warn('[CD] checkHostDrift failed:', e); return false; }
+      },
+      checkOwnMismatch: function (merged, remote, seat) {
+        const OS = _OS();
+        const cd = _cdForState(merged || remote);
+        const G = _G();
+        if (!OS || !cd || !G || typeof OS.checkOwnMismatch !== 'function') return false;
+        try { return !!OS.checkOwnMismatch(merged, remote, seat, cd, G); }
+        catch (e) { console.warn('[CD] checkOwnMismatch failed:', e); return false; }
+      },
       onSetup: function () {
         waitingSig = '';
       },
@@ -191,12 +220,12 @@
         }
       },
       makeClosedFallbackState: function () {
-        return { schema: 1, pending: {} };
+        return { schema: 1, pending: {}, caseId: _caseId() };
       },
       getPending: function () { return {}; },
       normalizePending: function () { return {}; },
       makeWaitingState: function (pending, rev, seat) {
-        return sync.stamp({ schema: 1, pending: {} }, rev, { waiting: true, seat: seat });
+        return sync.stamp({ schema: 1, pending: {}, caseId: _caseId() }, rev, { waiting: true, seat: seat });
       },
     },
   });
@@ -208,8 +237,11 @@
     if (!code) return null;
     const seats = sync.getSeats();
     const hostSeat = seats.filter(function (s) { return s.seatIndex === 0; })[0];
+    const lastRow = typeof sync.getLastRoom === 'function' ? sync.getLastRoom() : null;
+    const rowState = lastRow && lastRow.state;
     return {
       code: code,
+      caseId: (rowState && rowState.caseId) || _caseId(),
       seat: sync.getSeat(),
       isHost: sync.isHost(),
       status: sync.getStatus(),
@@ -248,7 +280,7 @@
     const o = opts || {};
     const name = _cleanName(o.name);
     if (!name) throw new Error('请输入1~12字的昵称');
-    const waitingState = sync.stamp({ schema: 1, pending: {} }, 1, { waiting: true, seat: 0 });
+    const waitingState = sync.stamp({ schema: 1, pending: {}, caseId: _caseId() }, 1, { waiting: true, seat: 0 });
     const code = await ONLINE_NET.room.createRoom(name, waitingState, 'waiting');
     const row = {
       id: ONLINE_NET.room.fullId ? ONLINE_NET.room.fullId(code) : code,

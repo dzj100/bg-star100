@@ -16,6 +16,11 @@ const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
 const SHOTS = path.join(__dirname, 'shots');
+// 步骤 6 生成零号避难所资源前，测试对缺失图片返回占位图；资源落地后自动走真实文件。
+const PLACEHOLDER_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -25,7 +30,8 @@ const MIME = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
-  '.json': 'application/json'
+  '.json': 'application/json',
+  '.m4a': 'audio/mp4'
 };
 
 function startServer() {
@@ -291,11 +297,31 @@ async function openPlayer(browser, server, tag, base) {
     hasTouch: true
   });
   await context.addInitScript({ content: '(' + FAKE_CLIENT_SOURCE.toString() + ')();' });
+  // 联机 E2E 聚焦 2D 热点与同步流程，强制 2D 场景；全景层由 test-e2e.js 单独覆盖。
+  await context.addInitScript(function () {
+    try {
+      localStorage.setItem('co-detectives-pano', '0');
+      localStorage.setItem('co-detectives-room3d', '0');
+    } catch (e) {}
+  });
   await context.exposeBinding('__fakeCall', async function (source, method, args) {
     return await server.handle(method, args, tag);
   });
   const page = await context.newPage();
   server.registerClient(page, tag);
+  await page.route('**/assets/case-002/**', async function (route) {
+    const pathname = new URL(route.request().url()).pathname;
+    const abs = path.join(ROOT, decodeURIComponent(pathname));
+    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' },
+      body: PLACEHOLDER_PNG
+    });
+  });
   const problems = [];
   page.on('pageerror', function (err) { problems.push('pageerror: ' + err.message); });
   page.on('console', function (msg) {
@@ -357,6 +383,44 @@ async function updateCount(server, tag) {
   return server.stats[tag] ? server.stats[tag].updateState : 0;
 }
 
+async function waitOxygenRestored(page, timeout) {
+  await page.waitForFunction(function () {
+    const pill = document.querySelector('.pill-clock.pill-oxygen.is-restored');
+    const b = pill && pill.querySelector('b');
+    return !!b && b.textContent.trim() === '已恢复';
+  }, null, { timeout: timeout || 8000 });
+}
+
+async function waitItemState(page, itemId, owned, timeout) {
+  await page.waitForFunction(function (p) {
+    const el = document.querySelector('.item-slot[data-item="' + p.id + '"]');
+    if (!el) return false;
+    return p.owned ? el.classList.contains('is-owned') : !el.classList.contains('is-owned');
+  }, { id: itemId, owned: !!owned }, { timeout: timeout || 8000 });
+}
+
+async function itemBarCountText(page) {
+  return (await page.locator('[data-item-bar] .item-bar-head small').innerText()).replace(/\s+/g, ' ').trim();
+}
+
+async function onlineMove(hostPage, guestPage, locId, locName, oxygen) {
+  await hostPage.click('.loc-tab[data-location="' + locId + '"]');
+  await hostPage.waitForSelector('#modal-root [data-act="propose-move"]', { timeout: 6000 });
+  await hostPage.click('#modal-root [data-act="propose-move"]');
+  await guestPage.waitForSelector('.proposal-bar [data-act="confirm-move"]', { timeout: 8000 });
+  await guestPage.click('.proposal-bar [data-act="confirm-move"]');
+  await waitLocation(hostPage, locName, 8000);
+  await waitLocation(guestPage, locName, 8000);
+  if (oxygen !== undefined && oxygen !== null) {
+    await waitClock(hostPage, oxygen, 8000);
+    await waitClock(guestPage, oxygen, 8000);
+  }
+  await hostPage.waitForFunction(function () { return !document.querySelector('.proposal-bar'); }, null, { timeout: 4000 });
+  await guestPage.waitForFunction(function () { return !document.querySelector('.proposal-bar'); }, null, { timeout: 4000 });
+  await hostPage.waitForFunction(function () { return !document.querySelector('.scene-transition'); }, null, { timeout: 4000 });
+  await guestPage.waitForFunction(function () { return !document.querySelector('.scene-transition'); }, null, { timeout: 4000 });
+}
+
 /* ---------- 主流程 ---------- */
 
 async function main() {
@@ -367,7 +431,7 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   const fake = createFakeServer();
-  let host, guest;
+  let host, guest, invitee;
 
   try {
     host = await openPlayer(browser, fake, 'host', base);
@@ -375,18 +439,48 @@ async function main() {
     const H = host.page;
     const G = guest.page;
 
+    /* ---------- 0. 案卷选择 ---------- */
+    section('0. 案卷选择页');
+    await H.waitForSelector('.cases-page', { timeout: 6000 });
+    await G.waitForSelector('.cases-page', { timeout: 6000 });
+    check(await H.locator('.case-card').count() === 2, '联机入口展示全部两卷案卷选择瀑布流');
+    check((await H.locator('.case-card-title').first().innerText()).indexOf('雨夜书房') >= 0, '案卷卡片展示标题');
+    check((await H.locator('.case-card-intro').first().innerText()).length > 20, '案卷卡片展示简介');
+    check(await H.locator('.case-card .case-card-art').count() === 2, '每张案卷卡片展示缩略图');
+    check((await H.locator('.case-card[data-case="zero-shelter"] .case-card-title').innerText()).indexOf('零号避难所') >= 0, '案卷选择页列出零号避难所');
+    await noOverflow(H, '案卷选择页（390px）');
+    await H.screenshot({ path: path.join(SHOTS, 'online-cases.png') });
+    await H.click('.case-card[data-case="rainy-study"]');
+    await G.click('.case-card[data-case="rainy-study"]');
+
     /* ---------- 1. 联机首页 / 房间设置页 ---------- */
     section('1. 联机首页与房间设置页');
     await H.waitForSelector('[data-act="online-open-entry"]', { timeout: 6000 });
     await G.waitForSelector('[data-act="online-open-entry"]', { timeout: 6000 });
+    check(H.url().indexOf('case=rainy-study') >= 0, '选定案卷后联机首页 URL 带上 case 参数');
     check(await H.locator('form[data-form="online-create"]').count() === 0, '联机首页不再内嵌创建房间表单');
     check(await H.locator('form[data-form="online-join"]').count() === 0, '联机首页不再内嵌加入房间表单');
     check(await H.locator('.online-entry').count() === 0, '联机首页不展示房间操作区');
     check((await H.locator('.landing-credit').textContent()) === '@imStar100', '联机首页底部展示 @imStar100 落款');
     check(await H.locator('.landing-roles .landing-role').count() === 4, '联机首页展示 4 种身份');
     check(await G.locator('.meta-chip').count() >= 3, '联机首页展示人数/时长等标签');
+    check(await H.locator('.online-landing [data-act="toggle-music"]').count() === 1, '联机首页顶部提供音乐开关按钮');
     await noOverflow(H, '联机首页（390px）');
     await H.screenshot({ path: path.join(SHOTS, 'online-landing.png') });
+    const bgmState = await H.evaluate(function () {
+      const a = document.getElementById('case-bgm');
+      return a ? { loop: a.loop, src: decodeURI(a.src || ''), paused: a.paused } : null;
+    });
+    check(!!bgmState && bgmState.loop === true, '进入联机首页自动创建循环背景音乐');
+    check(!!bgmState && bgmState.src.indexOf('assets/case-001/Rain in the Old Study.m4a') >= 0, '背景音乐加载 case1 的 BGM 文件');
+    check(!!bgmState && bgmState.paused === false, '进入联机首页自动播放背景音乐');
+    await H.click('.online-landing [data-act="toggle-music"]');
+    check(await H.evaluate(function () { return localStorage.getItem('co-detectives-music'); }) === 'off', '点击音乐按钮可关闭背景音乐');
+    check(await H.evaluate(function () { return document.getElementById('case-bgm').paused; }) === true, '关闭后背景音乐暂停');
+    check(await H.locator('.online-landing [data-act="toggle-music"]').getAttribute('aria-pressed') === 'false', '音乐按钮显示关闭状态');
+    await H.click('.online-landing [data-act="toggle-music"]');
+    check(await H.evaluate(function () { return localStorage.getItem('co-detectives-music'); }) === 'on', '再次点击音乐按钮可开启背景音乐');
+    check(await H.evaluate(function () { return !document.getElementById('case-bgm').paused; }) === true, '重新开启后背景音乐继续播放');
 
     await H.click('[data-act="online-open-entry"]');
     await G.click('[data-act="online-open-entry"]');
@@ -411,7 +505,14 @@ async function main() {
     await H.waitForSelector('.room-code', { timeout: 6000 });
     const code = (await H.locator('.room-code').textContent()).trim();
     check(/^\d{4}$/.test(code), '房间号为 4 位数字（实际 ' + code + '）');
-    check((await H.locator('.invite-input').inputValue()).indexOf('room=' + code) >= 0, '邀请链接包含房间号');
+    const inviteLink = await H.locator('.invite-input').inputValue();
+    check(inviteLink.indexOf('room=' + code) >= 0, '邀请链接包含房间号');
+    check(inviteLink.indexOf('case=rainy-study') >= 0, '邀请链接包含当前案卷');
+    invitee = await openPlayer(browser, fake, 'invitee', inviteLink);
+    await invitee.page.waitForSelector('.online-entry', { timeout: 6000 });
+    check(await invitee.page.locator('.cases-page').count() === 0, '分享链接跳过案卷选择页');
+    check((await invitee.page.locator('#onlineJoinCode').inputValue()) === code, '分享链接直达案卷房间设置页并预填房间号');
+    check((await invitee.page.title()).indexOf('雨夜书房') >= 0, '分享链接落地页标题为已选案卷');
     check(await H.locator('.seat-card:not(.empty)').count() === 1, '等待室初始只有房主 1 人');
     check(await H.locator('.seat-card .seat-tag').first().textContent() === '房主', '座位 0 标记为房主');
     check(await H.locator('.seat-role').count() === 0, '等待室不预先展示身份');
@@ -440,6 +541,7 @@ async function main() {
     check((await H.locator('[data-act="online-start"]').textContent()).indexOf('2 人') >= 0, '房主开始按钮显示人数');
     check(await G.locator('[data-act="online-start"]').count() === 0, '成员端没有开始按钮');
     check(await G.locator('.wait-nonhost').count() === 1, '成员端提示等待房主');
+    check(await H.locator('.online-wait-page [data-act="toggle-music"]').count() === 1, '等待室顶部保留音乐开关按钮');
     await noOverflow(H, '等待室（390px）');
     await H.screenshot({ path: path.join(SHOTS, 'online-waiting.png') });
 
@@ -448,6 +550,21 @@ async function main() {
     await H.click('[data-act="online-start"]');
     await H.waitForSelector('.online-strip', { timeout: 6000 });
     await G.waitForSelector('.online-strip', { timeout: 6000 });
+    check(await H.locator('.topbar [data-act="toggle-music"]').count() === 1, '调查现场顶部保留音乐开关按钮');
+    const stripLayout = await H.evaluate(function () {
+      const topbar = document.querySelector('.topbar');
+      const strip = document.querySelector('.online-strip');
+      if (!topbar || !strip) return null;
+      const tr = topbar.getBoundingClientRect();
+      const sr = strip.getBoundingClientRect();
+      return {
+        topbarPosition: getComputedStyle(topbar).position,
+        stripPosition: getComputedStyle(strip).position,
+        overlap: sr.top < tr.bottom - 1
+      };
+    });
+    check(stripLayout && stripLayout.topbarPosition === 'sticky' && stripLayout.stripPosition !== 'sticky', '仅顶栏吸顶，联机条不参与吸顶竞争');
+    check(stripLayout && !stripLayout.overlap, '联机条位于顶栏下方且不重叠');
     check((await H.locator('.online-room b').textContent()).trim() === code, '房主进入现场后顶部显示房间号');
     check((await G.locator('.online-room b').textContent()).trim() === code, '成员进入现场后顶部显示房间号');
     check((await H.locator('.online-me-name').textContent()).trim() === '甲', '房主顶部显示自己昵称');
@@ -725,13 +842,307 @@ async function main() {
     const toastText = await G.locator('#toast').textContent();
     check(toastText.indexOf('房主已离开') >= 0, '成员端提示房主已离开（实际：' + toastText + '）');
 
-    /* ---------- 13. 页面问题检查 ---------- */
-    section('13. 页面错误与资源检查');
+    /* ---------- 13. 零号避难所：案卷选择与房间创建 ---------- */
+    section('13. 零号避难所：案卷选择与邀请链接');
+    await H.click('.online-entry-page [data-act="online-home"]');
+    await G.click('.online-entry-page [data-act="online-home"]');
+    await H.waitForSelector('.online-landing', { timeout: 6000 });
+    await G.waitForSelector('.online-landing', { timeout: 6000 });
+    await H.click('.online-landing [data-act="cases-home"]');
+    await G.click('.online-landing [data-act="cases-home"]');
+    await H.waitForSelector('.cases-page', { timeout: 6000 });
+    await G.waitForSelector('.cases-page', { timeout: 6000 });
+    check(await H.locator('.case-card').count() === 2, '返回案卷选择页仍展示两卷案卷');
+    check((await H.locator('.case-card[data-case="zero-shelter"] .case-card-title').innerText()).indexOf('零号避难所') >= 0, '案卷选择页展示零号避难所标题');
+    check((await H.locator('.case-card[data-case="zero-shelter"] .case-card-intro').innerText()).length > 20, '零号避难所卡片展示简介');
+    await noOverflow(H, '案卷选择页-两卷（390px）');
+    await H.screenshot({ path: path.join(SHOTS, 'online-zero-cases.png') });
+
+    await H.click('.case-card[data-case="zero-shelter"]');
+    await G.click('.case-card[data-case="zero-shelter"]');
+    await H.waitForSelector('.online-landing [data-act="online-open-entry"]', { timeout: 6000 });
+    await G.waitForSelector('.online-landing [data-act="online-open-entry"]', { timeout: 6000 });
+    check(H.url().indexOf('case=zero-shelter') >= 0, '选定零号避难所后联机首页 URL 带上 case=zero-shelter');
+    check((await H.locator('.landing-title').innerText()).trim() === '零号避难所', '联机首页标题为零号避难所');
+    check(await H.locator('.landing-roles .landing-role').count() === 4, '零号避难所联机首页展示 4 种身份');
+    check((await H.locator('.meta-chip').allInnerTexts()).join('|').indexOf('1~4 人联机') >= 0, '零号避难所联机首页展示联机人数标签');
+    check(await H.locator('.online-landing [data-act="toggle-music"]').count() === 0, '零号避难所未配置 BGM 时不显示音乐按钮');
+    await noOverflow(H, '零号避难所联机首页（390px）');
+    await H.screenshot({ path: path.join(SHOTS, 'online-zero-landing.png') });
+
+    await H.click('[data-act="online-open-entry"]');
+    await G.click('[data-act="online-open-entry"]');
+    await H.waitForSelector('.online-entry', { timeout: 6000 });
+    await G.waitForSelector('.online-entry', { timeout: 6000 });
+    await H.fill('#onlineCreateName', '甲');
+    await H.click('form[data-form="online-create"] button[type="submit"]');
+    await H.waitForSelector('.room-code', { timeout: 6000 });
+    const code2 = (await H.locator('.room-code').textContent()).trim();
+    check(/^\d{4}$/.test(code2), '零号避难所房间号为 4 位数字（实际 ' + code2 + '）');
+    const inviteLink2 = await H.locator('.invite-input').inputValue();
+    check(inviteLink2.indexOf('room=' + code2) >= 0, '零号避难所邀请链接包含房间号');
+    check(inviteLink2.indexOf('case=zero-shelter') >= 0, '零号避难所邀请链接包含 case=zero-shelter');
+
+    await invitee.page.goto(inviteLink2, { waitUntil: 'domcontentloaded' });
+    await invitee.page.waitForSelector('.online-entry', { timeout: 6000 });
+    check(await invitee.page.locator('.cases-page').count() === 0, '零号避难所分享链接跳过案卷选择页');
+    check((await invitee.page.locator('#onlineJoinCode').inputValue()) === code2, '零号避难所分享链接预填房间号');
+    check((await invitee.page.title()).indexOf('零号避难所') >= 0, '零号避难所分享链接落地页标题正确');
+
+    await G.fill('#onlineJoinName', '乙');
+    await G.fill('#onlineJoinCode', code2);
+    await G.click('form[data-form="online-join"] button[type="submit"]');
+    await G.waitForSelector('.room-code', { timeout: 6000 });
+    check((await G.locator('.room-code').textContent()).trim() === code2, '成员进入零号避难所房间');
+    await H.waitForFunction(function () {
+      return document.querySelectorAll('.seat-card:not(.empty)').length === 2;
+    }, null, { timeout: 6000 });
+    check(await H.locator('.seat-card:not(.empty)').count() === 2, '零号避难所等待室实时显示 2 名成员');
+    check(await H.locator('[data-act="online-start"]').isEnabled(), '零号避难所房主可以开始调查');
+    await noOverflow(H, '零号避难所等待室（390px）');
+    await H.screenshot({ path: path.join(SHOTS, 'online-zero-waiting.png') });
+
+    await H.click('[data-act="online-start"]');
+    await H.waitForSelector('.online-strip', { timeout: 6000 });
+    await G.waitForSelector('.online-strip', { timeout: 6000 });
+    await waitLocation(H, '中央控制室', 6000);
+    await waitLocation(G, '中央控制室', 6000);
+    await waitClock(H, 130, 6000);
+    await waitClock(G, 130, 6000);
+    check(await H.locator('[data-item-bar] .item-slot').count() === 4, '零号避难所现场显示 4 格道具栏');
+    check((await itemBarCountText(H)) === '0 / 4', '开局道具栏持有数为 0 / 4');
+    check(await H.locator('.loc-tab[data-location="abandoned"]').getAttribute('class').then(function (c) { return c.indexOf('is-locked') >= 0; }), 'B2 废弃区初始显示门禁锁定');
+    check(await G.locator('.loc-tab[data-location="abandoned"]').getAttribute('class').then(function (c) { return c.indexOf('is-locked') >= 0; }), '成员端同步显示 B2 废弃区锁定');
+    await H.click('.scene-tip [data-act="toggle-scene-tip"]');
+    check(await H.locator('.scene-tip.is-collapsed').count() === 1 && await H.locator('.scene-tip-body').isHidden(), '联机现场提示可折叠');
+    const zeroHostRoles = (await H.locator('.online-me .role-chip').evaluateAll(function (els) {
+      return els.map(function (e) { return e.getAttribute('title'); });
+    }));
+    const zeroGuestRoles = (await G.locator('.online-me .role-chip').evaluateAll(function (els) {
+      return els.map(function (e) { return e.getAttribute('title'); });
+    }));
+    check(zeroHostRoles.length === 2 && zeroGuestRoles.length === 2, '零号避难所 2 人局双方各持有 2 个身份标记');
+    check(zeroHostRoles.every(function (r) { return zeroGuestRoles.indexOf(r) < 0; }), '零号避难所双方身份互不重复');
+    const zeroAllRoles = zeroHostRoles.concat(zeroGuestRoles);
+    check(['安全员', '医官', '技师', '记录员'].every(function (r) { return zeroAllRoles.indexOf(r) >= 0; }), '零号避难所身份并集覆盖四种身份');
+    const hostIsRecorder = zeroHostRoles.indexOf('记录员') >= 0;
+    const ZE = hostIsRecorder ? H : G;
+    const ZF = hostIsRecorder ? G : H;
+    const zeLabel = hostIsRecorder ? '房主' : '成员';
+    const zfLabel = hostIsRecorder ? '成员' : '房主';
+    await noOverflow(H, '零号避难所联机现场（390px）');
+    await H.screenshot({ path: path.join(SHOTS, 'online-zero-start.png') });
+
+    /* ---------- 14. 零号避难所：共享道具、门禁与供氧恢复 ---------- */
+    section('14. 零号避难所：共享道具、门禁与供氧恢复');
+    // 锁定地点直接打开门禁面板，不产生换场提议
+    await H.click('.loc-tab[data-location="abandoned"]');
+    await H.waitForSelector('#modal-root .door-banner.locked', { timeout: 6000 });
+    check(await H.locator('#modal-root .door-banner.locked').count() === 1, '点击锁定地点打开门禁面板而非换场弹层');
+    check(await H.locator('#modal-root .door-step[data-door-step="fuse"].current').count() === 1, '门禁面板当前步骤为装入备用保险丝');
+    check(await H.locator('#modal-root .door-step[data-door-step="fuse"] [data-act="door-use-item"][data-item="fuse"]').count() === 0, '未持有保险丝时不显示使用按钮');
+    check(await H.locator('#modal-root [data-act="propose-move"]').count() === 0, '门禁锁定时无法发起前往提议');
+    check(await H.locator('.proposal-bar').count() === 0, '门禁锁定拦截后没有换场提议条');
+    await closeModal(H);
+
+    // 共享道具拾取：短撬棍
+    await H.click('.hotspot[data-hotspot="control-toolbox"]');
+    await H.waitForSelector('#modal-root [data-act="do-search"]');
+    await H.click('#modal-root [data-act="do-search"]');
+    await waitItemState(H, 'crowbar', true);
+    await waitItemState(G, 'crowbar', true);
+    await waitClock(H, 127, 8000);
+    await waitClock(G, 127, 8000);
+    check((await itemBarCountText(H)) === '1 / 4', '房主道具栏显示已持有 1 / 4');
+    check((await itemBarCountText(G)) === '1 / 4', '成员端同步显示已持有 1 / 4');
+    await closeModal(H);
+    await G.click('.item-slot[data-item="crowbar"]');
+    await G.waitForSelector('#modal-root .item-detail-badge.owned');
+    check((await G.locator('#modal-root .item-detail-badge.owned').innerText()).trim() === '已持有', '成员可查看共享获得的道具详情');
+    await closeModal(G);
+
+    // 换场：生活舱取保险丝
+    await onlineMove(H, G, 'quarters', '生活舱', 124);
+    await G.click('.hotspot[data-hotspot="quarters-powerbox"]');
+    await G.waitForSelector('#modal-root [data-act="do-search"]');
+    await G.click('#modal-root [data-act="do-search"]');
+    await waitItemState(H, 'fuse', true);
+    await waitItemState(G, 'fuse', true);
+    await waitClock(H, 121, 8000);
+    await waitClock(G, 121, 8000);
+    check(await H.locator('.scene-tip.is-collapsed').count() === 1 && await H.locator('.scene-tip-body').isHidden(), '联机换场与同步后本端折叠状态保持');
+    check(await G.locator('.scene-tip-body').isVisible(), '本端折叠状态不影响队友界面');
+    await H.click('.scene-tip [data-act="toggle-scene-tip"]');
+    check(await H.locator('.scene-tip-body').isVisible(), '联机中可手动展开现场提示');
+    check((await itemBarCountText(H)) === '2 / 4', '拾取保险丝后双端道具栏为 2 / 4');
+    await closeModal(G);
+
+    // 换场：物资库并发拾取门禁卡与阀轮手柄
+    await onlineMove(H, G, 'depot', '物资库', 118);
+    await H.click('.hotspot[data-hotspot="depot-belt"]');
+    await H.waitForSelector('#modal-root [data-act="do-search"]');
+    await G.click('.hotspot[data-hotspot="depot-parts"]');
+    await G.waitForSelector('#modal-root [data-act="do-search"]');
+    await Promise.all([
+      H.click('#modal-root [data-act="do-search"]'),
+      G.click('#modal-root [data-act="do-search"]')
+    ]);
+    await waitItemState(H, 'card-b2', true);
+    await waitItemState(G, 'card-b2', true);
+    await waitItemState(H, 'valve-handle', true);
+    await waitItemState(G, 'valve-handle', true);
+    await waitClock(H, 112, 8000);
+    await waitClock(G, 112, 8000);
+    check((await itemBarCountText(H)) === '4 / 4', '并发拾取后双端道具栏集齐 4 / 4');
+    check((await itemBarCountText(G)) === '4 / 4', '成员端道具栏集齐 4 / 4');
+    await closeModal(H);
+    await closeModal(G);
+
+    // 返回控制室，解锁 B2 门禁
+    await onlineMove(H, G, 'control', '中央控制室', 112);
+    await H.click('.loc-tab[data-location="abandoned"]');
+    await H.waitForSelector('#modal-root .door-banner.locked', { timeout: 6000 });
+    await G.click('.loc-tab[data-location="abandoned"]');
+    await G.waitForSelector('#modal-root .door-banner.locked', { timeout: 6000 });
+    check(await H.locator('#modal-root .door-step[data-door-step="fuse"] [data-act="door-use-item"][data-item="fuse"]').count() === 1, '持有保险丝后门禁面板显示使用按钮');
+    await H.click('#modal-root .door-step[data-door-step="fuse"] [data-act="door-use-item"][data-item="fuse"]');
+    await waitItemState(H, 'fuse', false);
+    await waitItemState(G, 'fuse', false);
+    await waitClock(H, 112, 6000);
+    await waitClock(G, 112, 6000);
+    await G.waitForSelector('#modal-root .door-step[data-door-step="fuse"].done', { timeout: 8000 });
+    await G.waitForSelector('#modal-root .door-step[data-door-step="card"].current [data-act="door-use-item"][data-item="card-b2"]', { timeout: 8000 });
+    check((await itemBarCountText(G)) === '3 / 4', '消耗保险丝后双端道具栏为 3 / 4');
+    await G.click('#modal-root .door-step[data-door-step="card"] [data-act="door-use-item"][data-item="card-b2"]');
+    await H.waitForSelector('#modal-root .door-step[data-door-step="card"].done', { timeout: 8000 });
+    await H.waitForSelector('#modal-root form[data-form="door-code"]', { timeout: 8000 });
+    await G.waitForSelector('#modal-root form[data-form="door-code"]', { timeout: 8000 });
+    await waitItemState(H, 'card-b2', true);
+    await waitItemState(G, 'card-b2', true);
+    check((await itemBarCountText(H)) === '3 / 4', '刷卡不消耗门禁卡，道具栏保持 3 / 4');
+
+    // 输错权限码：失败计数与耗时同步
+    await G.fill('#modal-root input[name="code"]', '1234');
+    await G.click('#modal-root form[data-form="door-code"] button[type="submit"]');
+    await waitClock(H, 108, 8000);
+    await waitClock(G, 108, 8000);
+    await H.waitForFunction(function () {
+      const el = document.querySelector('#modal-root .door-banner.locked small');
+      return !!el && el.textContent.indexOf('已输错 1 次') >= 0;
+    }, null, { timeout: 8000 });
+    check(await H.locator('#modal-root .door-banner.locked').count() === 1, '输错权限码后门禁保持锁定并同步失败次数');
+    check((await G.locator('#modal-root .form-error').innerText()).length > 0, '成员端显示权限码错误提示');
+
+    // 输入正确权限码 0400 解锁
+    await H.fill('#modal-root input[name="code"]', '0400');
+    await H.click('#modal-root form[data-form="door-code"] button[type="submit"]');
+    await H.waitForSelector('#modal-root .door-banner.open', { timeout: 8000 });
+    await G.waitForSelector('#modal-root .door-banner.open', { timeout: 8000 });
+    check((await H.locator('#modal-root .door-banner.open').innerText()).indexOf('门禁已解锁') >= 0, '正确权限码后房主端显示门禁已解锁');
+    check((await G.locator('#modal-root .door-banner.open').innerText()).indexOf('门禁已解锁') >= 0, '门禁解锁状态同步到成员端');
+    await waitClock(H, 108, 6000);
+    await waitClock(G, 108, 6000);
+    await closeModal(H);
+    await closeModal(G);
+    await H.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="abandoned"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    await G.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="abandoned"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    check(true, '门禁解锁后双端废弃区地点标签解除锁定');
+
+    // 进入废弃区，搜查 E09
+    await onlineMove(H, G, 'abandoned', '废弃区 B2', 105);
+    await H.click('.hotspot[data-hotspot="abandoned-cryo"]');
+    await H.waitForSelector('#modal-root [data-act="do-search"]');
+    await H.click('#modal-root [data-act="do-search"]');
+    await waitEvidenceCount(H, 1, 8000);
+    await waitEvidenceCount(G, 1, 8000);
+    await waitClock(H, 102, 8000);
+    await waitClock(G, 102, 8000);
+    check((await H.locator('#modal-root .ev-inline').innerText()).indexOf('休眠舱与清零协议') >= 0, '废弃区搜查获得 E09 证物');
+    await closeModal(H);
+
+    // 记录员专属话题：需 E09 + 记录员身份，问话结果双端同步
+    await ZF.click('.bottom-nav [data-act="open-interrogation"]');
+    await ZF.waitForSelector('#modal-root .suspect-chip');
+    await ZF.click('#modal-root .suspect-chip[data-suspect="zhou"]');
+    await ZF.waitForSelector('#modal-root [data-question-item="zhou-zero"]');
+    const zfZeroClass = await ZF.locator('#modal-root [data-question-item="zhou-zero"]').getAttribute('class');
+    check(zfZeroClass.indexOf('role-locked') >= 0, zfLabel + '（无记录员身份）看到零号计划话题被身份锁定');
+    check(await ZF.locator('#modal-root [data-question-item="zhou-zero"] [data-act="ask-question"]').count() === 0, '身份不符时不显示询问按钮');
+    check((await ZF.locator('#modal-root [data-question-item="zhou-zero"]').innerText()).indexOf('记录员') >= 0, '身份锁定提示说明需要记录员');
+    await closeModal(ZF);
+
+    await ZE.click('.bottom-nav [data-act="open-interrogation"]');
+    await ZE.waitForSelector('#modal-root .suspect-chip');
+    await ZE.click('#modal-root .suspect-chip[data-suspect="zhou"]');
+    await ZE.waitForSelector('#modal-root [data-question-item="zhou-zero"].available');
+    check(await ZE.locator('#modal-root [data-question-item="zhou-zero"] [data-act="ask-question"]').count() === 1, zeLabel + '（记录员）在获得 E09 后可询问专属话题');
+    await ZE.click('#modal-root [data-question-item="zhou-zero"] [data-act="ask-question"]');
+    await ZE.waitForSelector('#modal-root [data-question-item="zhou-zero"].asked', { timeout: 8000 });
+    await waitClock(H, 100, 8000);
+    await waitClock(G, 100, 8000);
+    await closeModal(ZE);
+    await ZF.click('.bottom-nav [data-act="open-interrogation"]');
+    await ZF.waitForSelector('#modal-root .suspect-chip');
+    await ZF.click('#modal-root .suspect-chip[data-suspect="zhou"]');
+    await ZF.waitForSelector('#modal-root [data-question-item="zhou-zero"].asked', { timeout: 8000 });
+    check(await ZF.locator('#modal-root [data-question-item="zhou-zero"] [data-act="ask-question"]').count() === 0, '问话记录同步后成员端不再显示询问按钮');
+    check((await ZF.locator('#modal-root [data-question-item="zhou-zero"]').innerText()).indexOf('清零协议') >= 0, '成员端可查看已询问的专属话题内容');
+    await closeModal(ZF);
+
+    // 技师专属总阀：恢复供氧标记同步
+    await ZF.click('.hotspot[data-hotspot="abandoned-valve"]');
+    await ZF.waitForSelector('#modal-root .role-required.blocked');
+    check(await ZF.locator('#modal-root .role-required.blocked').count() === 1, zfLabel + '无法搜查技师专属总阀热点');
+    check(await ZF.locator('#modal-root .requires-box.owned').count() === 1, '共享阀轮手柄使双方都看到已持有道具');
+    check(await ZF.locator('#modal-root [data-act="do-search"]').count() === 0, '无技师身份时不显示总阀搜查按钮');
+    await closeModal(ZF);
+
+    await ZE.click('.hotspot[data-hotspot="abandoned-valve"]');
+    await ZE.waitForSelector('#modal-root .role-required:not(.blocked)');
+    check(await ZE.locator('#modal-root [data-act="do-search"]').count() === 1, zeLabel + '（技师）可搜查总阀');
+    await ZE.click('#modal-root [data-act="do-search"]');
+    await waitOxygenRestored(H, 10000);
+    await waitOxygenRestored(G, 10000);
+    await waitEvidenceCount(H, 2, 8000);
+    await waitEvidenceCount(G, 2, 8000);
+    check((await H.locator('.pill-clock.pill-oxygen.is-restored b').innerText()).trim() === '已恢复', '关闭总阀后双端供氧状态同步为已恢复');
+    check((await G.locator('.pill-clock.pill-oxygen.is-restored b').innerText()).trim() === '已恢复', '成员端供氧状态同步为已恢复');
+    check((await ZE.locator('#modal-root .ev-inline').innerText()).indexOf('总阀延时拉索') >= 0, '搜索总阀获得 E11 证物');
+    await waitItemState(H, 'valve-handle', true);
+    await waitItemState(G, 'valve-handle', true);
+    check((await itemBarCountText(H)) === '3 / 4', '使用阀轮手柄后道具不被消耗');
+    check(await H.evaluate(function () {
+      const el = document.querySelector('[data-timeout-layer]');
+      return !!el && el.hidden === true;
+    }), '恢复供氧后房主端不显示超时失败层');
+    check(await G.evaluate(function () {
+      const el = document.querySelector('[data-timeout-layer]');
+      return !!el && el.hidden === true;
+    }), '恢复供氧后成员端不显示超时失败层');
+    await closeModal(ZE);
+    await sleep(200);
+    await H.screenshot({ path: path.join(SHOTS, 'online-zero-restored.png') });
+
+    await G.setViewportSize({ width: 320, height: 720 });
+    await sleep(120);
+    await noOverflow(G, '零号避难所联机现场（320px）');
+    await G.setViewportSize({ width: 390, height: 844 });
+
+    /* ---------- 15. 页面问题检查 ---------- */
+    section('15. 页面错误与资源检查');
     check(host.problems.length === 0, '房主页面无 pageerror/console.error/HTTP≥400：' + host.problems.join('; '));
     check(guest.problems.length === 0, '成员页面无 pageerror/console.error/HTTP≥400：' + guest.problems.join('; '));
+    check(!invitee || invitee.problems.length === 0, '分享链接页面无 pageerror/console.error/HTTP≥400：' + (invitee ? invitee.problems.join('; ') : ''));
   } finally {
     if (host && host.context) await host.context.close().catch(function () {});
     if (guest && guest.context) await guest.context.close().catch(function () {});
+    if (invitee && invitee.context) await invitee.context.close().catch(function () {});
     await browser.close().catch(function () {});
     server.close();
   }

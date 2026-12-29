@@ -10,7 +10,10 @@
 const fs = require('fs');
 const path = require('path');
 
-require('./case-001-rainy-study.js');
+fs.readdirSync(__dirname)
+  .filter((f) => /^case-.*\.js$/.test(f))
+  .sort()
+  .forEach((f) => require(path.join(__dirname, f)));
 
 const CASES = globalThis.CD_CASES || {};
 const CASE_DIR = __dirname;
@@ -94,12 +97,37 @@ function validateCase(c) {
     }
   }
 
+  /* ---------- 道具（密室扩展，可选） ---------- */
+  if (c.mode !== undefined) {
+    ok(c.mode === 'escape', P + `mode 非法: ${c.mode}`);
+  }
+  const itemIds = new Set();
+  if (c.items !== undefined) {
+    if (ok(Array.isArray(c.items), P + 'items 应为数组')) {
+      c.items.forEach((it, ii) => {
+        const ip = `items[${ii}](${it && it.id || '?'}) `;
+        ok(it && isStr(it.id), P + ip + '缺少 id');
+        if (it && isStr(it.id)) {
+          ok(!itemIds.has(it.id), P + ip + 'id 重复');
+          itemIds.add(it.id);
+        }
+        ok(it && isStr(it.name), P + ip + '缺少 name');
+        ok(it && isStr(it.desc), P + ip + '缺少 desc');
+        ok(it && isStr(it.icon), P + ip + '缺少 icon');
+        if (it) checkAsset(it.image, `item ${it.id}`);
+      });
+    }
+  }
+
   /* ---------- 地点与热点 ---------- */
   const locationMap = new Map();
   const hotspotMap = new Map();
   const hotspotEvidence = new Set();
   const hotspotEvidenceOwner = new Map();
   const hotspotRoles = new Set();
+  const itemSources = new Map();
+  const flagProducers = new Map();
+  const escapeMode = c.mode === 'escape' || Array.isArray(c.doors);
 
   if (ok(Array.isArray(c.locations) && c.locations.length > 0, P + 'locations 为空')) {
     c.locations.forEach((loc, li) => {
@@ -112,6 +140,41 @@ function validateCase(c) {
       ok(isStr(loc.name), P + lp + '缺少 name');
       ok(isStr(loc.desc), P + lp + '缺少 desc');
       checkAsset(loc.image, `location ${loc.id}`);
+
+      let panoNodeIds = null;
+      if (loc.panorama !== undefined) {
+        if (ok(loc.panorama && typeof loc.panorama === 'object' && !Array.isArray(loc.panorama), P + lp + 'panorama 应为对象')) {
+          panoNodeIds = new Set();
+          const pz = loc.panorama;
+          if (ok(Array.isArray(pz.nodes) && pz.nodes.length > 0, P + lp + 'panorama.nodes 为空')) {
+            pz.nodes.forEach((n, ni) => {
+              const np = lp + `panorama.nodes[${ni}](${n && n.id || '?'}) `;
+              ok(n && isStr(n.id), P + np + '缺少 id');
+              if (n && isStr(n.id)) {
+                ok(!panoNodeIds.has(n.id), P + np + 'id 重复');
+                panoNodeIds.add(n.id);
+              }
+              ok(n && isStr(n.image), P + np + '缺少 image');
+              if (n) checkAsset(n.image, `location ${loc.id} panorama ${n.id}`);
+              ok(n && isStr(n.label), P + np + '缺少 label');
+            });
+          }
+          if (pz.walks !== undefined) {
+            if (ok(Array.isArray(pz.walks), P + lp + 'panorama.walks 应为数组')) {
+              pz.walks.forEach((w, wi) => {
+                const wp = lp + `panorama.walks[${wi}](${w && w.id || '?'}) `;
+                ok(w && isStr(w.id), P + wp + '缺少 id');
+                ok(w && panoNodeIds.has(w.from), P + wp + `from 节点不存在: ${w && w.from}`);
+                ok(w && panoNodeIds.has(w.to), P + wp + `to 节点不存在: ${w && w.to}`);
+                ok(w && isStr(w.label), P + wp + '缺少 label');
+                ok(w && typeof w.yaw === 'number' && w.yaw >= -180 && w.yaw <= 180, P + wp + 'yaw 应在 -180~180');
+                ok(w && typeof w.pitch === 'number' && w.pitch >= -90 && w.pitch <= 90, P + wp + 'pitch 应在 -90~90');
+              });
+            }
+          }
+        }
+      }
+
       if (!ok(Array.isArray(loc.hotspots) && loc.hotspots.length > 0, P + lp + 'hotspots 为空')) return;
 
       loc.hotspots.forEach((h, hi) => {
@@ -128,6 +191,44 @@ function validateCase(c) {
         if (h.role !== null && h.role !== undefined) {
           ok(roleIds.has(h.role), P + hp + `未知 role: ${h.role}`);
           hotspotRoles.add(h.role);
+        }
+        if (h.item !== undefined && h.item !== null) {
+          ok(isStr(h.item), P + hp + 'item 应为字符串');
+          if (isStr(h.item)) {
+            ok(itemIds.has(h.item), P + hp + `item 引用不存在的道具: ${h.item}`);
+            const arr = itemSources.get(h.item) || [];
+            arr.push(`${loc.id}/${h.id}`);
+            itemSources.set(h.item, arr);
+          }
+        }
+        if (h.requiresItem !== undefined && h.requiresItem !== null) {
+          ok(isStr(h.requiresItem), P + hp + 'requiresItem 应为字符串');
+          if (isStr(h.requiresItem)) {
+            ok(itemIds.has(h.requiresItem), P + hp + `requiresItem 引用不存在的道具: ${h.requiresItem}`);
+          }
+          ok(isStr(h.lockedText), P + hp + 'requiresItem 缺少 lockedText');
+        }
+        if (h.flag !== undefined && h.flag !== null) {
+          ok(isStr(h.flag), P + hp + 'flag 应为字符串');
+          if (isStr(h.flag)) {
+            const arr = flagProducers.get(h.flag) || [];
+            arr.push(`${loc.id}/${h.id}`);
+            flagProducers.set(h.flag, arr);
+          }
+        }
+        if (h.pano !== undefined && h.pano !== null) {
+          if (ok(panoNodeIds !== null, P + hp + '配置了 pano 但地点缺少合法 panorama')) {
+            ok(h.pano && typeof h.pano === 'object', P + hp + 'pano 应为对象');
+            if (h.pano && typeof h.pano === 'object') {
+              ok(panoNodeIds.has(h.pano.node), P + hp + `pano.node 不存在: ${h.pano.node}`);
+              ok(typeof h.pano.yaw === 'number' && h.pano.yaw >= -180 && h.pano.yaw <= 180,
+                P + hp + 'pano.yaw 应在 -180~180');
+              ok(typeof h.pano.pitch === 'number' && h.pano.pitch >= -90 && h.pano.pitch <= 90,
+                P + hp + 'pano.pitch 应在 -90~90');
+            }
+          }
+        } else if (loc.panorama !== undefined) {
+          ok(false, P + hp + '缺少 pano 坐标');
         }
         const hasEv = h.evidence !== undefined && h.evidence !== null;
         const hasPuzzle = !!h.puzzle;
@@ -154,6 +255,95 @@ function validateCase(c) {
         }
       });
     });
+  }
+
+  /* ---------- 密室扩展：道具来源 / 出口 / 门禁 / 截止 flag ---------- */
+  itemIds.forEach((id) => {
+    const arr = itemSources.get(id) || [];
+    ok(arr.length > 0, P + `道具未被任何热点产出: ${id}`);
+    ok(arr.length <= 1, P + `道具被多个热点重复产出: ${id}（${arr.join(', ')}）`);
+  });
+
+  if (Array.isArray(c.locations)) {
+    c.locations.forEach((loc, li) => {
+      const lp = `locations[${li}](${loc.id || '?'}) `;
+      if (loc.exits !== undefined) {
+        if (ok(Array.isArray(loc.exits), P + lp + 'exits 应为数组')) {
+          loc.exits.forEach((e, ei) => {
+            ok(locationMap.has(e), P + lp + `exits[${ei}] 地点不存在: ${e}`);
+          });
+        }
+      }
+      if (escapeMode) {
+        ok(Array.isArray(loc.exits) && loc.exits.length > 0, P + lp + 'exits 为空');
+      }
+    });
+  }
+
+  const doorMap = new Map();
+  const consumedBy = new Map();
+  if (c.doors !== undefined) {
+    if (ok(Array.isArray(c.doors), P + 'doors 应为数组')) {
+      c.doors.forEach((d, di) => {
+        const dp = `doors[${di}](${d && d.id || '?'}) `;
+        ok(d && isStr(d.id), P + dp + '缺少 id');
+        if (d && isStr(d.id)) {
+          ok(!doorMap.has(d.id), P + dp + 'id 重复');
+          doorMap.set(d.id, d);
+        }
+        ok(d && isStr(d.name), P + dp + '缺少 name');
+        ok(d && locationMap.has(d.at), P + dp + `at 地点不存在: ${d && d.at}`);
+        const conn = d && d.connects;
+        ok(conn && locationMap.has(conn.from) && locationMap.has(conn.to), P + dp + 'connects.from/to 地点不存在');
+        ok(d && isStr(d.lockedText), P + dp + '缺少 lockedText');
+        if (d && ok(Array.isArray(d.steps) && d.steps.length > 0, P + dp + 'steps 为空')) {
+          const stepFlags = new Set();
+          let codeSteps = 0;
+          d.steps.forEach((s, si) => {
+            const sp = dp + `steps[${si}] `;
+            ok(s && (s.type === 'useItem' || s.type === 'code'), P + sp + `type 非法: ${s && s.type}`);
+            if (!s) return;
+            ok(isStr(s.flag), P + sp + '缺少 flag');
+            if (isStr(s.flag)) {
+              ok(!stepFlags.has(s.flag), P + sp + `flag 重复: ${s.flag}`);
+              stepFlags.add(s.flag);
+            }
+            if (s.type === 'useItem') {
+              ok(itemIds.has(s.item), P + sp + `item 不存在: ${s.item}`);
+              ok(isStr(s.text), P + sp + '缺少 text');
+              ok(typeof s.consume === 'boolean', P + sp + 'consume 应为布尔值');
+              if (s.consume === true && itemIds.has(s.item)) {
+                const arr = consumedBy.get(s.item) || [];
+                arr.push(`${d.id}#${si}`);
+                consumedBy.set(s.item, arr);
+              }
+            } else if (s.type === 'code') {
+              codeSteps++;
+              ok(isStr(s.code) && /^\d+$/.test(s.code), P + sp + 'code 应为数字字符串');
+              ok(isInt(s.length) && isStr(s.code) && s.code.length === s.length, P + sp + 'length 与 code 长度不符');
+              ok(isStr(s.hint), P + sp + '缺少 hint');
+              ok(isStr(s.failText), P + sp + '缺少 failText');
+            }
+          });
+          ok(codeSteps === 1, P + dp + `应恰有 1 个 code 步骤，当前 ${codeSteps}`);
+          if (codeSteps === 1) {
+            const last = d.steps[d.steps.length - 1];
+            ok(last && last.type === 'code' && last.flag === 'open', P + dp + '最后一步应为 flag=open 的 code 步骤');
+          }
+        }
+      });
+    }
+    consumedBy.forEach((arr, itemId) => {
+      ok(arr.length <= 1, P + `道具被多个门禁步骤消耗: ${itemId}（${arr.join(', ')}）`);
+    });
+  }
+
+  if (c.clock && c.clock.deadline !== undefined) {
+    ok(isInt(c.clock.deadline) && c.clock.deadline > 0, P + 'clock.deadline 应为正整数');
+    ok(isStr(c.clock.deadlineFlag), P + 'clock.deadline 缺少 deadlineFlag');
+    if (isStr(c.clock.deadlineFlag)) {
+      ok(flagProducers.has(c.clock.deadlineFlag), P + `clock.deadlineFlag 没有热点产出: ${c.clock.deadlineFlag}`);
+    }
   }
 
   /* ---------- 嫌疑人 ---------- */
@@ -385,6 +575,118 @@ function validateCase(c) {
     ok(a === b, P + '结案题 keyEvidence 答案与 solution.keyEvidence 不一致');
   }
 
+  /* ---------- 密室可达性（道具 → 门禁 → 地点 → 证物 / flag） ---------- */
+  if (c.startLocation !== undefined) {
+    ok(locationMap.has(c.startLocation), P + `startLocation 不存在: ${c.startLocation}`);
+  }
+  if (escapeMode) {
+    ok(isStr(c.startLocation) && locationMap.has(c.startLocation), P + 'escape 案件缺少合法 startLocation');
+    const startId = c.startLocation && locationMap.has(c.startLocation)
+      ? c.startLocation
+      : (c.locations && c.locations[0] && c.locations[0].id);
+    const reachedLocs = new Set();
+    if (startId) reachedLocs.add(startId);
+    const collectedItems = new Set();
+    const collectedFlags = new Set();
+    const collectedHotspots = new Set();
+    const escHotspotEvidence = new Set();
+    const openedDoors = new Set();
+    let escChanged = true;
+    while (escChanged) {
+      escChanged = false;
+      Array.from(reachedLocs).forEach((locId) => {
+        const loc = locationMap.get(locId);
+        if (!loc) return;
+        (loc.hotspots || []).forEach((h) => {
+          if (!h || !h.id || collectedHotspots.has(h.id)) return;
+          if (h.requiresItem && !collectedItems.has(h.requiresItem)) return;
+          collectedHotspots.add(h.id);
+          escChanged = true;
+          if (h.item && !collectedItems.has(h.item)) {
+            collectedItems.add(h.item);
+            escChanged = true;
+          }
+          if (h.flag && !collectedFlags.has(h.flag)) {
+            collectedFlags.add(h.flag);
+            escChanged = true;
+          }
+          if (h.evidence) escHotspotEvidence.add(h.evidence);
+          if (h.puzzle && h.puzzle.reward) escHotspotEvidence.add(h.puzzle.reward);
+        });
+      });
+      (c.doors || []).forEach((d) => {
+        if (!d || !d.connects || openedDoors.has(d.id)) return;
+        const from = d.connects.from;
+        const to = d.connects.to;
+        if (!reachedLocs.has(from) || reachedLocs.has(to)) return;
+        let canOpen = true;
+        (d.steps || []).forEach((s) => {
+          if (s && s.type === 'useItem' && !collectedItems.has(s.item)) canOpen = false;
+        });
+        if (!canOpen) return;
+        openedDoors.add(d.id);
+        reachedLocs.add(to);
+        escChanged = true;
+      });
+      Array.from(reachedLocs).forEach((locId) => {
+        const loc = locationMap.get(locId);
+        if (!loc || !Array.isArray(loc.exits)) return;
+        loc.exits.forEach((e) => {
+          if (!locationMap.has(e) || reachedLocs.has(e)) return;
+          const blocked = (c.doors || []).some((d) => d && d.connects && !openedDoors.has(d.id)
+            && ((d.connects.from === locId && d.connects.to === e)
+              || (d.connects.from === e && d.connects.to === locId)));
+          if (blocked) return;
+          reachedLocs.add(e);
+          escChanged = true;
+        });
+      });
+    }
+
+    itemIds.forEach((id) => {
+      ok(collectedItems.has(id), P + `道具在密室流程中无法获得: ${id}`);
+    });
+    locationMap.forEach((loc, locId) => {
+      ok(reachedLocs.has(locId), P + `地点在密室流程中不可达: ${locId} ${loc.name}`);
+    });
+    hotspotMap.forEach((entry, hid) => {
+      if (reachedLocs.has(entry.location)) {
+        ok(collectedHotspots.has(hid), P + `热点在密室流程中不可达: ${entry.location}/${hid}`);
+      }
+    });
+
+    const escReachableEv = new Set(escHotspotEvidence);
+    let evChanged = true;
+    while (evChanged) {
+      evChanged = false;
+      (c.interrogations || []).forEach((it) => {
+        if (!it || !it.reveals || escReachableEv.has(it.reveals)) return;
+        const reqs = Array.isArray(it.requires) ? it.requires : [];
+        if (reqs.every((r) => escReachableEv.has(r))) {
+          escReachableEv.add(it.reveals);
+          evChanged = true;
+        }
+      });
+    }
+    evidenceMap.forEach((ev, evId) => {
+      ok(escReachableEv.has(evId), P + `证物在密室流程中不可达: ${evId} ${ev.name}`);
+    });
+
+    if (sol.requireFlags !== undefined) {
+      if (ok(Array.isArray(sol.requireFlags), P + 'solution.requireFlags 应为数组')) {
+        sol.requireFlags.forEach((f) => {
+          ok(isStr(f), P + 'solution.requireFlags 含空值');
+          if (isStr(f)) {
+            ok(flagProducers.has(f), P + `solution.requireFlags 无热点产出: ${f}`);
+            ok(collectedFlags.has(f), P + `solution.requireFlags 在密室流程中无法获得: ${f}`);
+          }
+        });
+      }
+    }
+  } else if (sol.requireFlags !== undefined) {
+    ok(Array.isArray(sol.requireFlags), P + 'solution.requireFlags 应为数组');
+  }
+
   /* ---------- 时间线 ---------- */
   if (ok(Array.isArray(c.timeline) && c.timeline.length > 0, P + 'timeline 为空')) {
     c.timeline.forEach((t, ti) => {
@@ -415,6 +717,10 @@ function validateCase(c) {
   console.log(`  地点 ${locationMap.size} · 热点 ${hotspotCount}（身份限定 ${gatedHotspots}）· 嫌疑人 ${suspectIds.size}`);
   console.log(`  证物 ${evidenceMap.size}（其中证词 ${testimonyCount}）· 问话 ${interrogationMap.size} · 推理配对 ${inferenceIds.size}`);
   console.log(`  结案题 ${qMap.size} · 时间线 ${(c.timeline || []).length} 条`);
+  const panoLocCount = Array.from(locationMap.values()).filter((l) => l.panorama).length;
+  if (escapeMode || itemIds.size > 0 || panoLocCount > 0) {
+    console.log(`  密室扩展：道具 ${itemIds.size} · 门禁 ${doorMap.size} · 全景地点 ${panoLocCount}`);
+  }
   console.log(`  可达证物 ${reachable.size}/${evidenceMap.size}`);
   console.log(`  身份门禁热点分布：${Array.from(hotspotRoles).map((r) => `${r}=${Array.from(hotspotMap.values()).filter((x) => x.hotspot.role === r).length}`).join(' ') || '无'}`);
 }
