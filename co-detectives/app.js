@@ -189,6 +189,48 @@
     showToast(next ? '背景音乐已开启' : '背景音乐已关闭');
   }
 
+  let letterSfxCtx = null;
+  let letterSfxLast = 0;
+  function playLetterChirp() {
+    if (!musicEnabled()) return;
+    const nowMs = Date.now();
+    if (nowMs - letterSfxLast < 1200) return;
+    letterSfxLast = nowMs;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      if (!letterSfxCtx) letterSfxCtx = new AC();
+      const ctx = letterSfxCtx;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+        } catch (e) {}
+      }
+      const t0 = ctx.currentTime + 0.01;
+      const notes = [
+        { at: 0, dur: 0.11, f0: 2100, f1: 3000 },
+        { at: 0.14, dur: 0.09, f0: 2800, f1: 1900 },
+        { at: 0.27, dur: 0.15, f0: 1900, f1: 2700 }
+      ];
+      notes.forEach(function (n) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        const t = t0 + n.at;
+        osc.frequency.setValueAtTime(n.f0, t);
+        osc.frequency.exponentialRampToValueAtTime(n.f1, t + n.dur);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.06, t + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + n.dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + n.dur + 0.02);
+      });
+    } catch (e) {}
+  }
+
   /* ---------- 基础工具 ---------- */
 
   function esc(s) {
@@ -439,6 +481,7 @@
     updateLetterDot();
     if (fresh.length && announce) {
       showToast('新的密信：' + fresh[fresh.length - 1].title + '（点击「密信」查看）');
+      playLetterChirp();
     }
   }
   function updateLetterDot() {

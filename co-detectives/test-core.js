@@ -782,9 +782,12 @@ section('18. 绣春刀：门禁顺序、动态热点、密信与纯合作解谜'
     ok(Array.isArray(l.portals) && l.portals.length > 0, l.id + ' 配置了门传送点');
   });
   eq(G.visibleLetters(s, CD3).map(function (l) { return l.id; }).join(','), 'letter-order', '开局只收到第一封密信');
-  eq(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).length, 4, '前院初始只显示 4 个热点');
+  eq(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).length, 5, '前院初始显示 5 个热点');
+  ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).some(function (h) { return h.id === 'gate-west-wall'; }), '前院初始包含断箭剧情线索');
   const hiddenWell = G.getHotspot(CD3, 'gate', 'gate-well-bundle').hotspot;
   ok(G.hotspotVisible(s, CD3, hiddenWell) === false, '井底包裹初始隐藏');
+  const hiddenGrate = G.getHotspot(CD3, 'gate', 'gate-drain-grate').hotspot;
+  ok(G.hotspotVisible(s, CD3, hiddenGrate) === false, '暗渠铁栅初始隐藏');
   const preSearch = G.searchHotspot(s, CD3, 'gate', 'gate-well-bundle');
   ok(!preSearch.ok && preSearch.hidden, '隐藏热点不可直接搜查');
   eq(G.getClock(s), 0, '被拒搜查不计时');
@@ -794,12 +797,14 @@ section('18. 绣春刀：门禁顺序、动态热点、密信与纯合作解谜'
 
   function searchAllIn(locId) {
     const loc = G.getLocation(CD3, locId);
-    const vis = G.visibleHotspots(s, CD3, loc);
-    vis.forEach(function (h) {
-      if (h.puzzle) return;
-      const res = G.searchHotspot(s, CD3, locId, h.id, h.role ? { roles: [h.role] } : undefined);
-      ok(res.ok, '搜查 ' + locId + '/' + h.id);
-    });
+    for (let pass = 0; pass < 6; pass++) {
+      const vis = G.visibleHotspots(s, CD3, loc).filter(function (h) { return !h.puzzle && !s.searched[h.id]; });
+      if (!vis.length) break;
+      vis.forEach(function (h) {
+        const res = G.searchHotspot(s, CD3, locId, h.id, h.role ? { roles: [h.role] } : undefined);
+        ok(res.ok, '搜查 ' + locId + '/' + h.id);
+      });
+    }
   }
   function searchNamed(locId, hid) {
     const h = G.getHotspot(CD3, locId, hid).hotspot;
@@ -809,16 +814,23 @@ section('18. 绣春刀：门禁顺序、动态热点、密信与纯合作解谜'
   }
 
   searchAllIn('gate');
-  eq(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).length, 4, '完成普通线索后隐藏热点仍不出现');
+  eq(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).length, 5, '完成普通线索后隐藏热点仍不出现');
+  ok(G.hasEvidence(s, 'E21'), '前院断箭剧情线索可收集');
   ok(G.solveDoorCode(s, CD3, 'hall-door', '7395').ok, '解开前院正门 7395');
   ok(G.moveTo(s, CD3, 'hall').ok, '打开正门后可进入万剑厅');
   ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-gate'; }), '开启正门后收到第二封密信');
   ok(!G.visibleHotspots(s, CD3, G.getLocation(CD3, 'hall')).some(function (h) { return h.id === 'hall-compartment'; }), '暗格初始隐藏');
 
   searchAllIn('hall');
+  ok(G.hasEvidence(s, 'E23') && G.hasEvidence(s, 'E24'), '万剑厅账册与值夜木牌剧情线索可收集');
+  ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-ledger'; }), '调查账册后收到账房留笺');
+  ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-guard'; }), '调查木牌后收到护院自述');
   ok(G.solveDoorCode(s, CD3, 'library-door', '3975').ok, '解开藏书阁门 3975');
   ok(G.moveTo(s, CD3, 'library').ok, '进入藏书阁');
   searchNamed('library', 'library-shelf');
+  searchNamed('library', 'library-burnt-scrap');
+  ok(G.hasEvidence(s, 'E25'), '藏书阁铜盆残纸剧情线索可收集');
+  ok(G.hotspotVisible(s, CD3, G.getHotspot(CD3, 'library', 'library-medcase').hotspot) === false, '药庐取药签前医案藏匣隐藏');
   ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'hall')).some(function (h) { return h.id === 'hall-compartment'; }), '调查书架后老房间出现新暗格');
   ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-hall-key'; }), '发现书架后收到回厅密信');
   const earlyKey = G.searchHotspot(s, CD3, 'hall', 'hall-compartment');
@@ -835,21 +847,32 @@ section('18. 绣春刀：门禁顺序、动态热点、密信与纯合作解谜'
   ok(G.moveTo(s, CD3, 'pharmacy').ok, '进入药庐');
   searchAllIn('pharmacy');
   ok(G.hasFlag(s, 'well-drained'), '药炉改道后写入排水标记');
+  ok(G.hasEvidence(s, 'E27') && G.hasEvidence(s, 'E28'), '药庐药罐与购参字条剧情线索可收集');
   ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).some(function (h) { return h.id === 'gate-well-bundle'; }), '排水后前院古井出现新热点');
+  ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).some(function (h) { return h.id === 'gate-drain-grate'; }), '排水后前院暗渠铁栅出现');
   ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-well'; }), '排水后收到古井密信');
   ok(G.moveTo(s, CD3, 'gate').ok, '返回前院');
   const fishRes = searchNamed('gate', 'gate-well-bundle');
   ok(fishRes.item && fishRes.item.id === 'jade-fish' && G.hasItem(s, 'jade-fish'), '井底取得玉鱼符');
+  searchNamed('gate', 'gate-drain-grate');
+  ok(G.hasEvidence(s, 'E22'), '暗渠铁栅剧情线索可收集');
   ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'library')).some(function (h) { return h.id === 'library-cache'; }), '取得玉鱼符后藏书阁暗格出现');
+  ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'library')).some(function (h) { return h.id === 'library-medcase'; }), '药庐取药签后藏书阁医案藏匣出现');
   ok(G.moveTo(s, CD3, 'library').ok, '返回藏书阁');
   searchNamed('library', 'library-cache');
   ok(G.hasEvidence(s, 'E13'), '取得藏书阁暗格关键证物');
+  searchNamed('library', 'library-medcase');
+  ok(G.hasEvidence(s, 'E26'), '青鸾医案剧情线索可收集');
+  ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-medcase'; }), '调查青鸾医案后触发青鸾医案密信');
   ok(G.moveTo(s, CD3, 'pharmacy').ok, '回到药庐');
   const fishStep = G.applyDoorItem(s, CD3, 'tower-door', 'jade-fish');
   ok(fishStep.ok && G.hasItem(s, 'jade-fish'), '听风塔门使用玉鱼符且不消耗');
   ok(G.solveDoorCode(s, CD3, 'tower-door', '3752').ok, '输入听风塔门权限码 3752');
   ok(G.moveTo(s, CD3, 'tower').ok, '进入听风塔');
   searchAllIn('tower');
+  ok(G.hasEvidence(s, 'E29'), '塔梯长明灯剧情线索可收集');
+  ok(G.hasEvidence(s, 'E30'), '塔壁旧机括图剧情线索可收集');
+  ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-tower-plan'; }), '调查塔壁旧机括图后收到匠作旧录');
   const earlyChamber = G.searchHotspot(s, CD3, 'tower', 'tower-chamber');
   ok(!earlyChamber.ok && earlyChamber.hidden, '未解星盘前暗室不可搜查');
   const pz = G.solvePuzzle(s, CD3, 'tower', 'tower-array', '2955');
@@ -858,18 +881,24 @@ section('18. 绣春刀：门禁顺序、动态热点、密信与纯合作解谜'
   searchNamed('tower', 'tower-chamber');
   ok(G.hasFlag(s, 'master-rescued'), '暗室救出庄主写入标记');
   const letterIds = G.visibleLetters(s, CD3).map(function (l) { return l.id; });
-  eq(letterIds.length, CD3.letters.length, '全部解谜完成后 10 封密信均可见');
+  eq(letterIds.length, CD3.letters.length, '全部解谜完成后 14 封密信均可见');
+  eq(letterIds.length, 14, '绣春刀共 14 封密信');
   ok(letterIds.indexOf('letter-array') >= 0 && letterIds.indexOf('letter-rescue') >= 0 && letterIds.indexOf('letter-cache') >= 0, '关键节点密信均可触发');
+  ok(letterIds.indexOf('letter-ledger') >= 0 && letterIds.indexOf('letter-guard') >= 0 && letterIds.indexOf('letter-medcase') >= 0 && letterIds.indexOf('letter-tower-plan') >= 0, '剧情与干扰线索密信均可触发');
   ok(letterIds.indexOf('letter-hall-key') > letterIds.indexOf('letter-library'), '密信按解谜顺序解锁');
 
   const evCount = Object.keys(s.evidences).length;
-  eq(evCount, CD3.evidences.length, '走完全流程可收集全部 20 件证物');
+  eq(evCount, CD3.evidences.length, '走完全流程可收集全部 30 件证物');
+  eq(evCount, 30, '绣春刀共 30 件证物');
   const pending = [];
-  Object.keys(s.searched).forEach(function (id) {});
   CD3.locations.forEach(function (l) { (l.hotspots || []).forEach(function (h) { if (!s.searched[h.id]) pending.push(h.id); }); });
   eq(pending.length, 0, '全部热点（含动态隐藏热点）均已搜查');
   const replay = G.getReplay(s, CD3);
   ok(replay && replay.missedEvidence.length === 0, '复盘中无遗漏证物');
+  [['E21', 'E24', 'inf-guard'], ['E23', 'E28', 'inf-account'], ['E27', 'E26', 'inf-sedative'], ['E25', 'E12', 'inf-scrap'], ['E22', 'E29', 'inf-basket'], ['E30', 'E19', 'inf-plan']].forEach(function (t) {
+    const ir = G.makeInference(s, CD3, t[0], t[1]);
+    ok(ir.ok && ir.inference && ir.inference.id === t[2], '干扰推理配对 ' + t[2]);
+  });
 
   const ans = {};
   CD3.solution.questions.forEach(function (q) { ans[q.id] = q.type === 'multi' ? q.answer.slice() : q.answer; });

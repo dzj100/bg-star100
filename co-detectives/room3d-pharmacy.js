@@ -20,7 +20,7 @@
     bounds: { minX: -4.4, maxX: 4.4, minZ: -3.6, maxZ: 3.5, height: 3.2 },
     eyeHeight: 1.6,
     spawn: { x: 0.2, z: 2.4, yaw: 0, pitch: -2 },
-    fog: { color: 0x130e0a, density: 0.022 },
+    fog: { color: 0x241b14, density: 0.011 },
     colliders: [
       { minX: -2.7, maxX: 2.7, minZ: -3.6, maxZ: -2.9 },
       { minX: -2.6, maxX: -0.8, minZ: -1.0, maxZ: 0.0 },
@@ -30,6 +30,8 @@
       'pharmacy-prescription': { x: -1.7, y: 1.05, z: 0.02 },
       'pharmacy-cabinet': { x: 0.35, y: 1.35, z: -2.82 },
       'pharmacy-furnace': { x: 2.62, y: 1.05, z: -0.02 },
+      'pharmacy-herb-jars': { x: -3.3, y: 1.05, z: 0.8 },
+      'pharmacy-pawn-note': { x: 1.25, y: 1.0, z: -1.7 },
       'pharmacy-to-library': { x: -2.4, y: 1.42, z: 3.28 },
       'pharmacy-to-tower': { x: 4.2, y: 1.42, z: 1.2 }
     },
@@ -75,7 +77,7 @@
       /* 青砖地 */
       const floorTex = canvasTex(512, 512, function (g, w, h) {
         const r = rng(701);
-        g.fillStyle = '#141716';
+        g.fillStyle = '#242a28';
         g.fillRect(0, 0, w, h);
         const n = 4;
         const s = w / n;
@@ -236,7 +238,7 @@
 
       /* 炉火 */
       const fireTex = canvasTex(256, 256, function (g, w, h) {
-        g.fillStyle = '#160c07';
+        g.fillStyle = '#2a1d15';
         g.fillRect(0, 0, w, h);
         g.strokeStyle = 'rgba(0,0,0,.5)';
         g.lineWidth = 2;
@@ -289,7 +291,7 @@
           g.fillRect(0, y + 1, w, 2);
         }
         /* 铁栅 */
-        g.fillStyle = '#0e0c0a';
+        g.fillStyle = '#1f1914';
         for (let x = 12; x < w; x += 38) {
           g.fillRect(x, 0, 8, h);
         }
@@ -390,13 +392,13 @@
 
       const matFloor = new T.MeshStandardMaterial({ map: floorTex, roughness: 0.8, metalness: 0.08 });
       const matWall = new T.MeshStandardMaterial({ map: wallTex, roughness: 0.92 });
-      const matCeil = new T.MeshStandardMaterial({ color: 0x160f0a, roughness: 0.95 });
-      const matWood = new T.MeshStandardMaterial({ color: 0x3e2817, roughness: 0.68, metalness: 0.08 });
-      const matWoodDark = new T.MeshStandardMaterial({ color: 0x1e130c, roughness: 0.76 });
-      const matWoodLight = new T.MeshStandardMaterial({ color: 0x5c3e25, roughness: 0.66 });
-      const matBrick = new T.MeshStandardMaterial({ color: 0x4a2f24, roughness: 0.94 });
+      const matCeil = new T.MeshStandardMaterial({ color: 0x2c221a, roughness: 0.95 });
+      const matWood = new T.MeshStandardMaterial({ color: 0x5a3d24, roughness: 0.68, metalness: 0.08 });
+      const matWoodDark = new T.MeshStandardMaterial({ color: 0x37271b, roughness: 0.76 });
+      const matWoodLight = new T.MeshStandardMaterial({ color: 0x7a5633, roughness: 0.66 });
+      const matBrick = new T.MeshStandardMaterial({ color: 0x684233, roughness: 0.94 });
       const matStone = new T.MeshStandardMaterial({ color: 0x6a6b64, roughness: 0.86 });
-      const matStoneDark = new T.MeshStandardMaterial({ color: 0x2a2723, roughness: 0.86 });
+      const matStoneDark = new T.MeshStandardMaterial({ color: 0x443f38, roughness: 0.86 });
       const matGold = new T.MeshStandardMaterial({ color: 0xb18a48, roughness: 0.38, metalness: 0.82 });
       const matSteel = new T.MeshStandardMaterial({ color: 0x8d969c, roughness: 0.42, metalness: 0.76 });
       const matPaper = new T.MeshStandardMaterial({ color: 0xd8c9a6, roughness: 0.92 });
@@ -470,7 +472,7 @@
       cyl(0.08, 0.1, 0.04, 12, matGold, -0.98, 0.95, -0.78);
       cyl(0.025, 0.03, 0.24, 8, matGold, -0.98, 1.09, -0.78);
       cyl(0.075, 0.09, 0.22, 12, matGlow, -0.98, 1.31, -0.78);
-      const deskLight = new T.PointLight(0xffc17a, 4.2, 5.2, 2);
+      const deskLight = new T.PointLight(0xffc17a, 8.0, 7.2, 2);
       deskLight.position.set(-0.95, 1.42, -0.6);
       group.add(deskLight);
 
@@ -495,10 +497,10 @@
       box(0.16, 0.14, 0.16, matSteel, 3.28, 0.52, -0.18);
       cyl(0.03, 0.035, 0.72, 8, matSteel, 3.28, 0.86, -0.18, 0, 0, 0.38);
       cyl(0.065, 0.065, 0.08, 10, matGold, 3.15, 1.2, -0.18);
-      const fireLight = new T.PointLight(0xff8a3c, 6.0, 6.5, 2);
+      const fireLight = new T.PointLight(0xff8a3c, 11.0, 8.5, 2);
       fireLight.position.set(2.62, 1.0, 0.04);
       group.add(fireLight);
-      const fireFill = new T.PointLight(0xffb264, 2.6, 4.5, 2);
+      const fireFill = new T.PointLight(0xffb264, 5.0, 6.5, 2);
       fireFill.position.set(2.8, 1.8, -0.5);
       group.add(fireFill);
 
@@ -516,7 +518,7 @@
       box(0.2, 0.14, 1.7, matWood, 4.44, 2.56, 1.2);
       box(0.44, 0.06, 1.5, matStone, 4.3, 0.03, 1.2);
       cyl(0.09, 0.11, 0.2, 12, matGlow, 4.32, 2.1, 2.02);
-      const towerLight = new T.PointLight(0xffb86e, 2.4, 4.5, 2);
+      const towerLight = new T.PointLight(0xffb86e, 4.5, 6.5, 2);
       towerLight.position.set(4.05, 2.1, 2.02);
       group.add(towerLight);
 
@@ -525,17 +527,18 @@
       box(0.1, 1.2, 1.0, matWoodDark, -4.44, 1.85, -1.6);
       plane(0.84, 1.04, matWindow, -4.38, 1.85, -1.6, 0, Math.PI / 2);
       box(0.14, 0.06, 1.1, matWood, -4.44, 2.48, -1.6);
-      const winLight = new T.PointLight(0x7fa4c4, 1.6, 4.5, 2);
+      const winLight = new T.PointLight(0x9fc2e2, 4.0, 7.0, 2);
       winLight.position.set(-4.0, 1.9, -1.6);
       group.add(winLight);
 
       /* ---------- 灯光 ---------- */
 
-      group.add(new T.HemisphereLight(0x9a8a70, 0x0e0a07, 0.46));
-      const ceilLamp = new T.PointLight(0xffcd96, 4.2, 8.0, 2);
+      group.add(new T.AmbientLight(0x8a7b66, 0.45));
+      group.add(new T.HemisphereLight(0xc9b592, 0x3a2e21, 1.12));
+      const ceilLamp = new T.PointLight(0xffcd96, 9.0, 10.5, 2);
       ceilLamp.position.set(0, 3.0, 1.0);
       group.add(ceilLamp);
-      const cabLight = new T.PointLight(0xffb870, 2.6, 5.5, 2);
+      const cabLight = new T.PointLight(0xffb870, 5.5, 8.0, 2);
       cabLight.position.set(0, 2.5, -2.3);
       group.add(cabLight);
 

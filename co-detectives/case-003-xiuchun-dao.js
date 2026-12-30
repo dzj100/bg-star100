@@ -17,6 +17,7 @@
     durationMin: { min: 30, max: 50 },
     era: '天启年间 · 京师听风庄',
     cover: 'assets/case-003/cover.jpg',
+    bgm: 'assets/case-003/XiuChunDao.m4a',
     mode: 'escape',
     startLocation: 'gate',
     noInterrogation: true,
@@ -89,12 +90,12 @@
     ],
 
     clock: {
-      budget: 70,
+      budget: 100,
       costs: { search: 2, question: 2, move: 2, wrongCode: 3 },
       bands: [
-        { grade: 'S', max: 55 },
-        { grade: 'A', max: 65 },
-        { grade: 'B', max: 80 },
+        { grade: 'S', max: 86 },
+        { grade: 'A', max: 96 },
+        { grade: 'B', max: 110 },
         { grade: 'C', max: 9999 }
       ]
     },
@@ -228,6 +229,20 @@
         text: '正厅四壁剑幡依四诀排列，先寻剑谱残卷；供桌或设暗格，但机关扣未必在厅内。若厅中线索不足，先解藏书阁门，再回厅查看供桌。'
       },
       {
+        id: 'letter-ledger',
+        title: '账房留笺',
+        from: '柳三娘',
+        when: ['spot:hall-ledger'],
+        text: '账上三笔参茸是我经手，银簪也典了。若见我留在药庐的购参字条，便知银两去处——庄主安危要紧，莫在账上耽搁。'
+      },
+      {
+        id: 'letter-guard',
+        title: '护院自述',
+        from: '顾铁衣',
+        when: ['spot:hall-guard-post'],
+        text: '三夜前知秋持庄主条子调我守前院，酉时后不许近塔。我放心不下跟到西墙，后脑便挨了一下；醒来腰牌已失，恐被人拿去栽赃。'
+      },
+      {
         id: 'letter-library',
         title: '书阁借阅条',
         from: '听风庄旧仆',
@@ -249,6 +264,13 @@
         text: '药庐药方与药柜分列君臣佐使。炉后地火渠闸可改道排水，庄中旧井或与暗渠相通——若前院古井水退，井底之物便可取了。'
       },
       {
+        id: 'letter-medcase',
+        title: '青鸾医案',
+        from: '苏青鸾',
+        when: ['spot:library-medcase'],
+        text: '乌头减半入续命汤，只为止痛安神，绝非毒物；三娘典簪购参也是我托她办的。两位都是为救庄主，莫要错疑好人。'
+      },
+      {
         id: 'letter-well',
         title: '药庐急笺',
         from: '苏青鸾',
@@ -268,6 +290,13 @@
         from: '塔门石刻',
         when: ['door:tower-door'],
         text: '听风塔顶星盘须用四道门禁密码的末位数字，由内而外排列。先读塔顶铭碑确认规则，再拨星盘；星盘一开，塔顶暗门自现。'
+      },
+      {
+        id: 'letter-tower-plan',
+        title: '匠作旧录',
+        from: '听风庄匠作',
+        when: ['spot:tower-old-plan'],
+        text: '塔顶暗室本为庄主静室，只能在外拨动星盘锁死，内无开门之钮。若星盘归位，暗室自启；若被人先锁，便只能从外解开。'
       },
       {
         id: 'letter-array',
@@ -343,6 +372,25 @@
             item: 'jade-fish',
             evidence: 'E05',
             text: '药炉暗渠退水后，井底油布包露了出来。解开油布，里面是一对合拢的玉鱼符，通体温润；符下压着一行小字：「鱼合则门开，书阁暗匣亦候此符。」'
+          },
+          {
+            id: 'gate-west-wall',
+            name: '西墙断箭',
+            x: 0.1,
+            y: 0.26,
+            role: null,
+            evidence: 'E21',
+            text: '西墙根泥地里斜插着半截断箭，箭杆缠着一小段护院腰牌的红绳；墙头青苔有滑落擦痕，像是有人在此搏斗或翻墙。断箭旁另有半枚鞋印，鞋底纹样并非庄内仆役所穿。'
+          },
+          {
+            id: 'gate-drain-grate',
+            name: '暗渠铁栅',
+            x: 0.72,
+            y: 0.82,
+            role: null,
+            requires: ['flag:well-drained'],
+            evidence: 'E22',
+            text: '井水退尽后，井壁侧面的暗渠铁栅露了出来。栅口卡着竹篮碎篾和麻绳头，栅内还沉着几片药渣与一层油纸；碎篾是新近折断的，显然有人长期经暗渠运送物件上塔。'
           }
         ]
       },
@@ -395,6 +443,25 @@
             role: 'inspector',
             evidence: 'E09',
             text: '剑匣内衬有新鲜撬痕，搭扣却完好无损；匣底散落着半截药庐封蜡和一枚弟子腰牌铜钉。若真有人盗刀，不必多此一举撬开空匣。'
+          },
+          {
+            id: 'hall-ledger',
+            name: '侧案账册',
+            x: 0.16,
+            y: 0.76,
+            role: null,
+            evidence: 'E23',
+            text: '侧案账册记着近月三笔「参茸」支出，共十五两，账实不符；册页间夹着一张当票：「柳氏银簪一支，当银五两。」账房柳三娘名字旁还按着朱印。'
+          },
+          {
+            id: 'hall-guard-post',
+            name: '值夜木牌',
+            x: 0.7,
+            y: 0.54,
+            role: null,
+            requires: ['spot:hall-missing'],
+            evidence: 'E24',
+            text: '挪开空剑匣底座，下面压着一块护院值夜木牌，背面有顾铁衣的刻痕：「三夜前，知秋持庄主条子调我守前院，酉时后不许近塔。我疑有诈，尾随至西墙，后脑被人重击……」字迹到此处歪斜中断。'
           }
         ]
       },
@@ -446,6 +513,25 @@
             requires: ['item:jade-fish'],
             evidence: 'E13',
             text: '玉鱼符合入匣侧鱼形槽，暗匣应声弹开。匣内放着完好的《偷天换日》真本，夹页绘着听风塔暗室与绣春刀封存图，并有庄主手迹：「真本未失，刀亦未失。」'
+          },
+          {
+            id: 'library-burnt-scrap',
+            name: '铜盆焚纸',
+            x: 0.58,
+            y: 0.28,
+            role: null,
+            evidence: 'E25',
+            text: '长案铜盆里堆着未烧尽的纸角，残页上写着：「事成之后，真本归我，刀付东厂，听风庄产业尽归……」字迹清瘦，与借阅簿上叶知秋的题签颇有几分相似。'
+          },
+          {
+            id: 'library-medcase',
+            name: '青鸾医案',
+            x: 0.38,
+            y: 0.78,
+            role: null,
+            requires: ['spot:pharmacy-cabinet'],
+            evidence: 'E26',
+            text: '药庐取药签被翻动后，长案下层一只医案匣自行滑出。匣内是苏青鸾手抄的医案：「乌头减半入续命汤，可止痛安神，不可过量；老参须每日三更前煎好。」页边还记着「三娘典簪购参，此恩后报」。'
           }
         ]
       },
@@ -488,6 +574,24 @@
             flag: 'well-drained',
             evidence: 'E16',
             text: '药炉后方的地火渠闸已经锈住多年，闸柄上却留着新近转动的手印。扳动闸柄，炉火渐熄，暗渠改道把积水排向前院古井——井水正在退去。'
+          },
+          {
+            id: 'pharmacy-herb-jars',
+            name: '炉边药罐',
+            x: 0.16,
+            y: 0.72,
+            role: null,
+            evidence: 'E27',
+            text: '炉边矮架上一只药罐没有盖严，里面是半包乌头粉，包纸写着「三更入汤，减半」；罐底沉着参片与几粒未研开的药材，闻来辛烈，却有安神止痛的旧方气味。'
+          },
+          {
+            id: 'pharmacy-pawn-note',
+            name: '购参字条',
+            x: 0.45,
+            y: 0.2,
+            role: null,
+            evidence: 'E28',
+            text: '药柜底层压着一张购参字条：「老参三两，银五两，柳三娘典簪付讫。」旁贴苏青鸾便签：「三娘恩义，待庄主归来再还。」墨迹尚新。'
           }
         ]
       },
@@ -546,6 +650,25 @@
             flag: 'master-rescued',
             evidence: 'E19',
             text: '星盘归位后，石壁无声滑开。暗室里，燕寒山靠墙而坐，虽形容枯槁却气息尚存。他递出一页亲笔手书：「知秋困我于此，欲夺真本与绣春刀；青鸾每夜以药篮接济，吾尚存。」'
+          },
+          {
+            id: 'tower-lamp-oil',
+            name: '塔梯长明灯',
+            x: 0.2,
+            y: 0.58,
+            role: null,
+            evidence: 'E29',
+            text: '塔梯转角的长明灯油盏新添过灯油，灯下散落几粒参片和半截竹篾；梯阶积灰上还有一串往返的窄脚印，像有人每夜提篮上楼，又原路退去。'
+          },
+          {
+            id: 'tower-old-plan',
+            name: '塔壁旧机括图',
+            x: 0.28,
+            y: 0.32,
+            role: null,
+            requires: ['spot:tower-inscription'],
+            evidence: 'E30',
+            text: '铭碑后的塔壁刻着初建暗室的机括图，旁注：「静室以星盘为键，外拨可锁，内无门钮；昔为庄主闭关养伤所设。」图中暗门与星盘石台相连，并非临时砌死的夹墙。'
           }
         ]
       }
@@ -751,6 +874,106 @@
         tags: ['听风塔', '药篮', '暗渠'],
         image: 'assets/case-003/evidence/E20.jpg',
         source: { kind: 'hotspot', location: 'tower', hotspot: 'tower-window' }
+      },
+      {
+        id: 'E21',
+        type: '现场',
+        name: '西墙断箭与鞋印',
+        summary: '西墙根有缠护院红绳的断箭、滑落擦痕与外来鞋印，曾有人在此搏斗。',
+        detail: '断箭箭杆缠着护院腰牌红绳，墙头青苔有滑落擦痕，旁有半枚非庄内仆役所穿鞋印。',
+        tags: ['前院', '断箭', '护院'],
+        image: 'assets/case-003/evidence/E21.jpg',
+        source: { kind: 'hotspot', location: 'gate', hotspot: 'gate-west-wall' }
+      },
+      {
+        id: 'E22',
+        type: '现场',
+        name: '暗渠铁栅碎篾',
+        summary: '古井暗渠铁栅卡着竹篮碎篾、麻绳与药渣，有人长期经暗渠运物上塔。',
+        detail: '栅口碎篾新近折断，栅内沉着药渣与油纸，与塔顶药篮、药庐暗渠相呼应。',
+        tags: ['前院', '暗渠', '药篮'],
+        image: 'assets/case-003/evidence/E22.jpg',
+        source: { kind: 'hotspot', location: 'gate', hotspot: 'gate-drain-grate' }
+      },
+      {
+        id: 'E23',
+        type: '书证',
+        name: '侧案账册与当票',
+        summary: '账册记参茸支出十五两账实不符，夹着柳三娘典当银簪的当票。',
+        detail: '近月三笔参茸支出共十五两，册页间夹当票：「柳氏银簪一支，当银五两。」旁按柳三娘朱印。',
+        tags: ['万剑厅', '账册', '柳三娘'],
+        image: 'assets/case-003/evidence/E23.jpg',
+        source: { kind: 'hotspot', location: 'hall', hotspot: 'hall-ledger' }
+      },
+      {
+        id: 'E24',
+        type: '书证',
+        name: '顾铁衣值夜木牌',
+        summary: '木牌自述被叶知秋调离后尾随至西墙，后脑遭重击，似被夺牌嫁祸。',
+        detail: '木牌背面刻：「三夜前，知秋持庄主条子调我守前院……我疑有诈，尾随至西墙，后脑被人重击……」字迹中断。',
+        tags: ['万剑厅', '护院', '顾铁衣'],
+        image: 'assets/case-003/evidence/E24.jpg',
+        source: { kind: 'hotspot', location: 'hall', hotspot: 'hall-guard-post' }
+      },
+      {
+        id: 'E25',
+        type: '书证',
+        name: '铜盆残纸',
+        summary: '烧剩纸角写明「真本归我，刀付东厂」，字迹近似叶知秋题签。',
+        detail: '残页：「事成之后，真本归我，刀付东厂，听风庄产业尽归……」字迹清瘦，与借阅簿题签相似。',
+        tags: ['书阁', '残纸', '东厂'],
+        image: 'assets/case-003/evidence/E25.jpg',
+        source: { kind: 'hotspot', location: 'library', hotspot: 'library-burnt-scrap' }
+      },
+      {
+        id: 'E26',
+        type: '书证',
+        name: '苏青鸾医案',
+        summary: '医案记乌头减半入续命汤可止痛安神，并记柳三娘典簪购参。',
+        detail: '「乌头减半入续命汤，可止痛安神，不可过量；老参须每日三更前煎好。」页边：「三娘典簪购参，此恩后报。」',
+        tags: ['书阁', '医案', '续命汤'],
+        image: 'assets/case-003/evidence/E26.jpg',
+        source: { kind: 'hotspot', location: 'library', hotspot: 'library-medcase' }
+      },
+      {
+        id: 'E27',
+        type: '物证',
+        name: '炉边乌头药罐',
+        summary: '药罐内乌头粉标「三更入汤，减半」，混有参片，呈安神止痛旧方气味。',
+        detail: '半包乌头粉包纸写「三更入汤，减半」，罐底有参片与未研开药材，气味辛烈。',
+        tags: ['药庐', '乌头', '续命汤'],
+        image: 'assets/case-003/evidence/E27.jpg',
+        source: { kind: 'hotspot', location: 'pharmacy', hotspot: 'pharmacy-herb-jars' }
+      },
+      {
+        id: 'E28',
+        type: '书证',
+        name: '购参字条与便签',
+        summary: '购参字条记柳三娘典簪付银五两，苏青鸾便签称待庄主归来再还。',
+        detail: '字条：「老参三两，银五两，柳三娘典簪付讫。」便签：「三娘恩义，待庄主归来再还。」',
+        tags: ['药庐', '购参', '柳三娘'],
+        image: 'assets/case-003/evidence/E28.jpg',
+        source: { kind: 'hotspot', location: 'pharmacy', hotspot: 'pharmacy-pawn-note' }
+      },
+      {
+        id: 'E29',
+        type: '现场',
+        name: '塔梯长明灯与参片',
+        summary: '塔梯长明灯新添灯油，旁有参片、竹篾与往返窄脚印，像每夜提篮上楼。',
+        detail: '灯盏新添油，灯下散落参片与半截竹篾；梯阶积灰上有一串往返的窄脚印。',
+        tags: ['听风塔', '长明灯', '参片'],
+        image: 'assets/case-003/evidence/E29.jpg',
+        source: { kind: 'hotspot', location: 'tower', hotspot: 'tower-lamp-oil' }
+      },
+      {
+        id: 'E30',
+        type: '书证',
+        name: '塔壁旧机括图',
+        summary: '旧图记暗室以星盘为键、外拨可锁内无门钮，原为庄主闭关养伤所设。',
+        detail: '铭碑后刻图旁注：「静室以星盘为键，外拨可锁，内无门钮；昔为庄主闭关养伤所设。」暗门与星盘石台相连。',
+        tags: ['听风塔', '机括图', '暗室'],
+        image: 'assets/case-003/evidence/E30.jpg',
+        source: { kind: 'hotspot', location: 'tower', hotspot: 'tower-old-plan' }
       }
     ],
 
@@ -766,7 +989,13 @@
       { id: 'inf-fish', pair: ['E05', 'E13'], text: '玉鱼符既能开书阁暗匣，也能契合听风塔门鱼形凹槽。', tag: '钥匙' },
       { id: 'inf-alive', pair: ['E15', 'E19'], text: '续命汤药签与燕寒山亲笔手书互证：庄主尚在塔顶暗室，有人暗中送药。', tag: '真相' },
       { id: 'inf-fake', pair: ['E09', 'E13'], text: '空剑匣撬痕与完好真本说明绣春刀并非失窃，而是庄主自行封存。', tag: '剑匣' },
-      { id: 'inf-rule', pair: ['E17', 'E18'], text: '塔顶铭碑载四钥之末由内而外，星盘归位后机括匣弹开。', tag: '星盘' }
+      { id: 'inf-rule', pair: ['E17', 'E18'], text: '塔顶铭碑载四钥之末由内而外，星盘归位后机括匣弹开。', tag: '星盘' },
+      { id: 'inf-guard', pair: ['E21', 'E24'], text: '西墙断箭红绳与顾铁衣木牌相证：他曾在西墙遭袭，木牌被夺，并非监守自盗。', tag: '护院' },
+      { id: 'inf-account', pair: ['E23', 'E28'], text: '账册短款与购参字条、当票相合：柳三娘典簪购参是为给庄主配续命汤。', tag: '账册' },
+      { id: 'inf-sedative', pair: ['E27', 'E26'], text: '药罐乌头粉与医案互证：汤中乌头已减半，意在止痛安神，并非下毒。', tag: '药方' },
+      { id: 'inf-scrap', pair: ['E25', 'E12'], text: '铜盆残纸与借阅簿相合：叶知秋借抄本、烧残页，早有夺书献刀之谋。', tag: '秘籍' },
+      { id: 'inf-basket', pair: ['E22', 'E29'], text: '暗渠碎篾与塔梯灯下竹篾、参片相证：有人每夜经暗渠提篮上塔送药。', tag: '药篮' },
+      { id: 'inf-plan', pair: ['E30', 'E19'], text: '塔壁旧机括图与庄主手书相合：暗室本为闭关静室，可自外锁闭，庄主确被困于其中。', tag: '暗室' }
     ],
 
     solution: {

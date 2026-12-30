@@ -2339,6 +2339,18 @@ async function main() {
     await page.click('.case-card[data-case="xiuchun-dao"]');
     await page.waitForSelector('.landing');
     check((await page.locator('.landing-title').innerText()).indexOf('绣春刀') >= 0, '绣春刀落地页标题正确');
+    await settleAudio(page);
+    await page.waitForFunction(function () {
+      const a = document.getElementById('case-bgm');
+      return a && a.paused === false;
+    }, null, { timeout: 4000 }).catch(function () {});
+    const c3Bgm = await page.evaluate(function () {
+      const a = document.getElementById('case-bgm');
+      return a ? { loop: a.loop, src: decodeURI(a.src || ''), paused: a.paused } : null;
+    });
+    check(!!c3Bgm && c3Bgm.loop === true, '绣春刀落地大厅自动创建循环背景音乐');
+    check(!!c3Bgm && c3Bgm.src.indexOf('assets/case-003/XiuChunDao.m4a') >= 0, '绣春刀落地大厅加载对应 BGM');
+    check(!!c3Bgm && c3Bgm.paused === false, '绣春刀落地大厅自动播放背景音乐');
     check((await page.locator('.landing').innerText()).indexOf('供氧') < 0, '无截止时间的密室案落地页不出现供氧文案');
     await page.click('[data-act="start"]');
     await page.waitForSelector('.play');
@@ -2348,7 +2360,9 @@ async function main() {
     check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '开局密信有未读小红点');
     check((await page.locator('.pill-oxygen').count()) === 0 && (await page.locator('.timeout-layer').count()) === 0, '无截止时间时不显示供氧与失败层');
     check((await page.locator('.portal-spot[data-portal="gate-to-hall"]').count()) === 1, '前院 2D 场景显示通往万剑厅的门');
+    check((await page.locator('.hotspot[data-hotspot="gate-west-wall"]').count()) === 1, '前院 2D 场景显示断箭剧情热点');
     check((await page.locator('.hotspot[data-hotspot="gate-well-bundle"]').count()) === 0, '井底隐藏热点初始不渲染');
+    check((await page.locator('.hotspot[data-hotspot="gate-drain-grate"]').count()) === 0, '暗渠铁栅隐藏热点初始不渲染');
     await noOverflow(page, '绣春刀前院 390');
     await shot('60-case3-gate.png');
 
@@ -2389,9 +2403,10 @@ async function main() {
     await c3Search('gate-south-well');
     await c3Search('gate-west-rack');
     await c3Search('gate-north-screen');
+    await c3Search('gate-west-wall');
     const saveGate = await readSave(page, 'xiuchun-dao');
-    check(saveGate && Object.keys(saveGate.evidences).length === 4, '前院搜证后获得 E01~E04');
-    check(saveGate && saveGate.searched && !saveGate.searched['gate-well-bundle'], '隐藏热点未被搜查');
+    check(saveGate && Object.keys(saveGate.evidences).length === 5, '前院搜证后获得 E01~E04 与 E21');
+    check(saveGate && saveGate.searched && !saveGate.searched['gate-well-bundle'] && !saveGate.searched['gate-drain-grate'], '隐藏热点未被搜查');
 
     await page.click('.portal-spot[data-portal="gate-to-hall"]');
     await page.waitForSelector('.door-sheet');
@@ -2415,12 +2430,48 @@ async function main() {
     await c3Search('hall-scroll');
     await c3Search('hall-altar');
     await c3Search('hall-missing');
+    await page.waitForSelector('.hotspot[data-hotspot="hall-guard-post"]');
+    await page.evaluate(function () {
+      window.__chirpOsc = 0;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && AC.prototype && !AC.prototype.__chirpPatched) {
+        const orig = AC.prototype.createOscillator;
+        AC.prototype.createOscillator = function () {
+          window.__chirpOsc += 1;
+          return orig.apply(this, arguments);
+        };
+        AC.prototype.__chirpPatched = true;
+      }
+    });
+    await page.waitForTimeout(1300);
+    await c3Search('hall-ledger');
+    const chirpOn = await page.evaluate(function () { return window.__chirpOsc || 0; });
+    check(chirpOn >= 3, '新密信出现时播放 8-bit 夜莺音效');
+    await c3Search('hall-guard-post');
+    check((await page.locator('.letter-dot:not([hidden])').innerText()) === '2', '账册与木牌各推送一封剧情密信');
+    await page.click('.bottom-nav [data-act="open-letters"]');
+    await page.waitForSelector('.letter-card');
+    check((await page.locator('.letter-card').count()) === 4 && (await page.locator('.letter-card.is-new').count()) === 2, '万剑厅剧情密信进入密信列表');
+    check((await page.locator('.letter-card.is-new').allInnerTexts()).join('').indexOf('账房留笺') >= 0 && (await page.locator('.letter-card.is-new').allInnerTexts()).join('').indexOf('护院自述') >= 0, '账房留笺与护院自述标记为新');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
     await page.click('.portal-spot[data-portal="hall-to-library"]');
     await c3DoorCode('3975', '藏书阁', 'library');
+    await page.evaluate(function () {
+      try { localStorage.setItem('co-detectives-music', 'off'); } catch (e) {}
+      window.__chirpBeforeOff = window.__chirpOsc || 0;
+    });
+    await page.waitForTimeout(1300);
     await c3Search('library-shelf');
-    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '调查书架后推送回厅密信');
+    const chirpOff = await page.evaluate(function () { return { before: window.__chirpBeforeOff, after: window.__chirpOsc || 0 }; });
+    check(chirpOff.after === chirpOff.before, '关闭背景音乐时不播放密信音效');
+    await page.evaluate(function () {
+      try { localStorage.setItem('co-detectives-music', 'on'); } catch (e) {}
+    });
+    check((await page.locator('.letter-dot:not([hidden])').innerText()) === '2', '调查书架后推送回厅密信');
     await c3Search('library-medbooks');
     await c3Search('library-ladder');
+    await c3Search('library-burnt-scrap');
 
     // 回万剑厅取铜钥
     await page.click('.portal-spot[data-portal="library-to-hall"]');
@@ -2441,9 +2492,11 @@ async function main() {
     await c3Search('pharmacy-prescription');
     await c3Search('pharmacy-cabinet');
     await c3Search('pharmacy-furnace');
+    await c3Search('pharmacy-herb-jars');
+    await c3Search('pharmacy-pawn-note');
     const savePharm = await readSave(page, 'xiuchun-dao');
     check(savePharm && savePharm.flags && savePharm.flags['well-drained'], '药炉改道写入 well-drained 标记');
-    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '药炉改道后推送古井密信');
+    check((await page.locator('.letter-dot:not([hidden])').innerText()) === '4', '药庐推进后累积古井与门签密信红点');
 
     // 回前院古井取玉鱼符
     await page.click('.portal-spot[data-portal="pharmacy-to-library"]');
@@ -2452,17 +2505,24 @@ async function main() {
     await c3Scene('万剑厅');
     await page.click('.portal-spot[data-portal="hall-to-gate"]');
     await c3Scene('前院');
-    check((await page.locator('.hotspot[data-hotspot="gate-well-bundle"]').count()) === 1, '排水后前院古井出现隐藏热点');
+    check((await page.locator('.hotspot[data-hotspot="gate-well-bundle"]').count()) === 1 && (await page.locator('.hotspot[data-hotspot="gate-drain-grate"]').count()) === 1, '排水后前院古井与暗渠铁栅出现');
     await c3Search('gate-well-bundle');
     check((await page.locator('.item-slot.is-owned[data-item="jade-fish"]').count()) === 1, '古井取得玉鱼符');
+    await c3Search('gate-drain-grate');
 
     // 回藏书阁暗格取得关键证物
     await page.click('.portal-spot[data-portal="gate-to-hall"]');
     await c3Scene('万剑厅');
     await page.click('.portal-spot[data-portal="hall-to-library"]');
     await c3Scene('藏书阁');
-    check((await page.locator('.hotspot[data-hotspot="library-cache"]').count()) === 1, '取得玉鱼符后藏书阁暗格出现');
+    check((await page.locator('.hotspot[data-hotspot="library-cache"]').count()) === 1 && (await page.locator('.hotspot[data-hotspot="library-medcase"]').count()) === 1, '取玉鱼符与药庐取药签后藏书阁暗格与医案匣出现');
     await c3Search('library-cache');
+    await page.waitForTimeout(1300);
+    const chirpBeforeMed = await page.evaluate(function () { return window.__chirpOsc || 0; });
+    await c3Search('library-medcase');
+    const chirpAfterMed = await page.evaluate(function () { return window.__chirpOsc || 0; });
+    check(chirpAfterMed >= chirpBeforeMed + 3, '重新开启音乐后新密信恢复播放夜莺音效');
+    check((await page.locator('.letter-dot:not([hidden])').innerText()) === '6', '医案剧情密信累积未读红点');
     const saveCache = await readSave(page, 'xiuchun-dao');
     check(saveCache && !!saveCache.evidences['E13'], '藏书阁暗格取得 E13');
 
@@ -2475,8 +2535,12 @@ async function main() {
     await page.waitForSelector('#doorCode');
     check((await page.locator('.item-slot.is-owned[data-item="jade-fish"]').count()) === 1, '玉鱼符开门后不消耗');
     await c3DoorCode('3752', '听风塔', 'tower');
+    check((await page.locator('.hotspot[data-hotspot="tower-old-plan"]').count()) === 0, '未读铭碑前塔壁旧机括图隐藏');
     await c3Search('tower-inscription');
+    await page.waitForSelector('.hotspot[data-hotspot="tower-old-plan"]');
     await c3Search('tower-window');
+    await c3Search('tower-lamp-oil');
+    await c3Search('tower-old-plan');
     check((await page.locator('.hotspot[data-hotspot="tower-chamber"]').count()) === 0, '未解星盘时塔顶暗室隐藏');
 
     await page.click('.bottom-nav [data-act="open-report"]');
@@ -2496,7 +2560,13 @@ async function main() {
     await c3Search('tower-chamber');
     const saveRescue = await readSave(page, 'xiuchun-dao');
     check(saveRescue && saveRescue.flags && saveRescue.flags['master-rescued'], '暗室救出庄主写入 master-rescued 标记');
-    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '救出庄主后推送最终密信');
+    check((await page.locator('.letter-dot:not([hidden])').innerText()) === '10', '救出庄主后累积剧情密信未读红点');
+    await page.click('.bottom-nav [data-act="open-letters"]');
+    await page.waitForSelector('.letter-card');
+    check((await page.locator('.letter-card').count()) === 14 && (await page.locator('.letter-card.is-new').count()) === 10, '全流程 14 封密信全部解锁并标记未读');
+    check((await page.locator('.letter-card').allInnerTexts()).join('').indexOf('匠作旧录') >= 0, '密信列表包含塔壁匠作旧录');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
     await page.setViewportSize({ width: 320, height: 700 });
     await noOverflow(page, '绣春刀调查页 320');
@@ -2525,7 +2595,7 @@ async function main() {
     check((await page.locator('.timeline li').count()) === 6, '绣春刀复盘展示 6 条时间线');
     check((await page.locator('.truth-text').innerText()).indexOf('叶知秋') >= 0, '绣春刀真相包含幕后之人');
     check((await page.locator('.score-total b').innerText()) === '100' && (await page.locator('.grade-stamp span').innerText()) === 'S', '绣春刀全收集全对评级为 S');
-    check((await page.locator('.replay-card').nth(0).innerText()).indexOf('20/20') >= 0, '绣春刀复盘显示 20/20 证物');
+    check((await page.locator('.replay-card').nth(0).innerText()).indexOf('30/30') >= 0, '绣春刀复盘显示 30/30 证物');
     await noOverflow(page, '绣春刀复盘页 390');
     await shot('62-case3-result.png', { fullPage: true });
 
@@ -2536,15 +2606,78 @@ async function main() {
     await page.click('[data-act="toggle-room3d"]');
     await page.waitForSelector('.room3d-root[data-room3d-ready="1"][data-room3d-location="gate"]', { timeout: 20000 });
     await page.waitForFunction(function () {
-      return document.querySelectorAll('.room3d-portal').length === 1 && document.querySelectorAll('.room3d-spot[data-hotspot]').length === 4;
+      return document.querySelectorAll('.room3d-portal').length === 1 && document.querySelectorAll('.room3d-spot[data-hotspot]').length === 5;
     });
     check((await page.locator('.room3d-portal[data-portal="gate-to-hall"]').count()) === 1, '前院 3D 叠加层包含通往万剑厅的门');
-    check((await page.locator('.room3d-spot[data-hotspot="gate-well-bundle"]').count()) === 0, '前院 3D 叠加层过滤隐藏热点');
+    check((await page.locator('.room3d-spot[data-hotspot="gate-west-wall"]').count()) === 1, '前院 3D 叠加层显示断箭热点');
+    check((await page.locator('.room3d-spot[data-hotspot="gate-well-bundle"]').count()) === 0 && (await page.locator('.room3d-spot[data-hotspot="gate-drain-grate"]').count()) === 0, '前院 3D 叠加层过滤隐藏热点');
     check((await page.locator('.loc-tabs').count()) === 0, '前院 3D 模式下无地点标签栏');
     await page.setViewportSize({ width: 320, height: 700 });
     await noOverflow(page, '绣春刀 3D 调查页 320');
     await shot('63-case3-gate-3d.png');
     await page.setViewportSize({ width: 390, height: 844 });
+
+    /* ---------- 26. 绣春刀：五地点 3D 走门切换 ---------- */
+    section('26. 绣春刀：五地点 3D 走门切换');
+    await page.evaluate(function () {
+      try {
+        localStorage.setItem('co-detectives-room3d', '1');
+        const key = 'co-detectives-save-v1:xiuchun-dao';
+        const raw = localStorage.getItem(key);
+        if (!raw) return;
+        const obj = JSON.parse(raw);
+        const st = obj && obj.state;
+        if (!st) return;
+        st.phase = 'investigate';
+        st.location = 'gate';
+        st.visitedLocations = ['gate', 'hall', 'library', 'pharmacy', 'tower'];
+        st.searched = st.searched || {};
+        st.searched['library-shelf'] = { by: 'any', t: 0 };
+        st.doors = st.doors || {};
+        ['hall-door', 'library-door', 'pharmacy-door', 'tower-door'].forEach(function (id) {
+          st.doors[id] = { steps: {}, failures: 0, open: { by: 'any', t: 0 } };
+        });
+        localStorage.setItem(key, JSON.stringify(obj));
+      } catch (e) {}
+    });
+    await reloadContinue(page, '.room3d-root[data-room3d-ready="1"][data-room3d-location="gate"]', 20000);
+    check((await page.locator('.loc-tabs').count()) === 0, '绣春刀 3D 走门模式无地点标签栏');
+    check((await page.locator('.room3d-portal[data-portal="gate-to-hall"]').count()) === 1 && (await page.locator('.room3d-portal.is-locked').count()) === 0, '全门开启后前院 3D 门传送点可通行');
+    const c3Room3dSwitch = async function (portalId, locId, spotIds, portalIds, shotName) {
+      const portalClicked = await page.evaluate(function (id) {
+        const el = document.querySelector('.room3d-portal[data-portal="' + id + '"]');
+        if (!el) return false;
+        el.click();
+        return true;
+      }, portalId);
+      check(portalClicked, locId + ' 切换前 3D 门传送点已渲染');
+      await page.waitForSelector('.room3d-root[data-room3d-ready="1"][data-room3d-location="' + locId + '"]', { timeout: 20000 });
+      await page.waitForFunction(function (want) {
+        return document.querySelectorAll('.room3d-spot[data-hotspot]').length === want.spots
+          && document.querySelectorAll('.room3d-portal').length === want.portals;
+      }, { spots: spotIds.length, portals: portalIds.length }, { timeout: 10000 });
+      check(await page.evaluate(function (want) {
+        const got = Array.prototype.map.call(document.querySelectorAll('.room3d-spot[data-hotspot]'), function (el) { return el.getAttribute('data-hotspot'); });
+        return want.every(function (id) { return got.indexOf(id) >= 0; }) && got.length === want.length;
+      }, spotIds), locId + ' 3D 热点锚点与可见热点一一对应');
+      check(await page.evaluate(function (want) {
+        const got = Array.prototype.map.call(document.querySelectorAll('.room3d-portal'), function (el) { return el.getAttribute('data-portal'); });
+        return want.every(function (id) { return got.indexOf(id) >= 0; }) && got.length === want.length;
+      }, portalIds), locId + ' 3D 门传送点与 portals 一一对应');
+      check(await page.evaluate(function () {
+        return Array.prototype.slice.call(document.querySelectorAll('.room3d-layer > *')).every(function (el) {
+          return el.classList.contains('room3d-spot');
+        });
+      }), locId + ' 3D 叠加层无实体节点');
+      check((await page.locator('.loc-tabs').count()) === 0, locId + ' 3D 现场仍无地点标签栏');
+      await shot(shotName);
+    };
+    await c3Room3dSwitch('gate-to-hall', 'hall', ['hall-scroll', 'hall-altar', 'hall-compartment', 'hall-missing', 'hall-ledger'], ['hall-to-gate', 'hall-to-library'], '64-case3-hall-3d.png');
+    await c3Room3dSwitch('hall-to-library', 'library', ['library-shelf', 'library-medbooks', 'library-ladder', 'library-burnt-scrap'], ['library-to-hall', 'library-to-pharmacy'], '65-case3-library-3d.png');
+    await c3Room3dSwitch('library-to-pharmacy', 'pharmacy', ['pharmacy-prescription', 'pharmacy-cabinet', 'pharmacy-furnace', 'pharmacy-herb-jars', 'pharmacy-pawn-note'], ['pharmacy-to-library', 'pharmacy-to-tower'], '66-case3-pharmacy-3d.png');
+    await c3Room3dSwitch('pharmacy-to-tower', 'tower', ['tower-inscription', 'tower-window', 'tower-array', 'tower-lamp-oil'], ['tower-to-pharmacy'], '67-case3-tower-3d.png');
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noOverflow(page, '绣春刀听风塔 3D 调查页 320');
 
   } catch (err) {
     failures.push('脚本异常：' + (err && err.stack ? err.stack : String(err)));

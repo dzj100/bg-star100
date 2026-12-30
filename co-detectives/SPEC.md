@@ -558,6 +558,7 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
    - `navMode:'doors'` 时不渲染 `.loc-tabs`；2D 场景把 `portals` 渲染为 `.hotspot.portal-spot[data-act="portal"]`（带 `is-locked` 锁定态），3D 场景渲染 `.room3d-portal`。点击锁定门打开门禁面板；门禁已开但顺序未解锁时仅提示；可通行时走单机移动或联机提议/确认流程。
    - 底部导航的「问话」在 `noInterrogation` 案件隐藏，替换为「密信」按钮（`data-act="open-letters"`）；有未读密信时显示红点数字 `.letter-dot[data-letter-dot]`。查看后按案件写入本地 `localStorage['co-detectives-letters']` 已读 id，不进入共享 state；开局/读档/联机开局重置本地通知快照。
    - 密信弹层按最新在前展示已解锁密信，标注「新 / 最新 / 已读」；状态推进（开门、搜查、拾取道具、写入 flag）自动解锁新密信并推送小红点。
+   - 新密信推送时同时播放 8-bit 夜莺音效（Web Audio 方波，三声短啼；1.2 秒防抖）；音效遵循全局音乐开关，关闭背景音乐或环境不支持时静默跳过且不报错。
    - 无 `clock.deadline` 时不渲染供氧倒计时、红色超时告警与失败结局层；`clock.budget` 仅用于评分。
    - 角色弹层在 `victim.label` 存在时使用「失踪者」等文案；`noInterrogation` 案件隐藏嫌疑人/问话 UI，`rolesModalHTML` 对空 suspects 做兜底。
    - 结案前置使用 `solution.requireFlagsText`（缺省保留「请先关闭 B2 通风旁路，恢复供氧」）；复盘仍复用 `getReplay` 与时间线。
@@ -610,11 +611,12 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
 | --- | --- | --- | --- |
 | 封面 | `cover.jpg` | 1 | **已生成** |
 | 失踪者肖像 | `portraits/yan-hanshan.jpg` | 1 | **已生成** |
-| 证物图 | `evidence/{E01..E20}.jpg` | 20 | **已生成** |
+| 证物图 | `evidence/{E01..E30}.jpg` | 30 | **已生成** |
 | 道具图 | `items/{bronze-key,jade-fish}.jpg` | 2 | **已生成** |
 | 2D 降级场景 | `{gate,hall,library,pharmacy,tower}.jpg` | 5 | **已生成** |
+| 背景音乐 | `XiuChunDao.m4a` | 1 | **已生成** |
 
-美术风格：明代古风 / 青灰砖木 / 暖黄灯火 / 青铜与朱砂印章；所有图片为本地 JPEG，无外部依赖。
+美术风格：明代古风 / 电影写实摄影（与 case1/case2 一致）/ 青灰砖木 / 暖黄灯火与冷月光；所有图片为本地 JPEG，BGM 为本地 M4A，无外部依赖。
 
 ---
 
@@ -631,7 +633,7 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
   - puzzle 的 `reward` 不重复、`length === code.length`（沿用现有）；
   - `roomFlow`：对象、`mode === 'sequence'`、`order` 非空且覆盖全部地点无重复、首地点等于 `startLocation`、`unlock` 仅配置非首地点、每项条件数组非空且引用存在；并检查 `spot:` / 证物 / 道具来源地点在顺序中早于目标地点，防止软锁；`order.slice(1)` 每项都必须有 `unlock`；`visited:` 条件需引用现存地点；
   - `suspects[].unlock`：可选非空条件数组，引用需存在（证物 / `spot:` / `ask:` / `item:` / `visited:`），不得依赖该嫌疑人自己的问话，且至少保留 1 名初始可问话的嫌疑人。
-- Case 003 扩展校验：`victim.label` / `noInterrogation` / `navMode:'doors'` 合法性；每个地点 `portals` 非空且 `to` 存在、`doorId` 引用存在；热点 `requires` 数组非空且通用条件引用（含 `flag:`/`door:`）合法；顶层 `letters` 的 `when` 条件数组与唯一 id 校验；`roomFlow.unlock` 支持 `flag:`/`door:` 条件，可达性模拟按 `hotspot.requires` 过滤隐藏热点；`noInterrogation` 时允许省略 `suspects/interrogations`、`solution.culprit/weaponEvidence` 与传统问话题，并跳过相关校验。当前全量结果：`3939 项检查，0 错误，0 张资源待生成`。
+- Case 003 扩展校验：`victim.label` / `noInterrogation` / `navMode:'doors'` 合法性；每个地点 `portals` 非空且 `to` 存在、`doorId` 引用存在；热点 `requires` 数组非空且通用条件引用（含 `flag:`/`door:`）合法；顶层 `letters` 的 `when` 条件数组与唯一 id 校验；`roomFlow.unlock` 支持 `flag:`/`door:` 条件，可达性模拟按 `hotspot.requires` 过滤隐藏热点；`noInterrogation` 时允许省略 `suspects/interrogations`、`solution.culprit/weaponEvidence` 与传统问话题，并跳过相关校验。当前全量结果：`4275 项检查，0 错误，0 张资源待生成`。
 - 现有 `rainy-study` / `zero-shelter` 校验项保持通过。
 
 ### 10.2 自动化测试
@@ -650,9 +652,9 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
 | 3D 房间烟测（`test-e2e.js` 第 22 节，废弃区 B2） | 测试存档注入已解锁 `b2-door` 与道具后进入废弃区 B2 并复用同一 3D 层与 canvas、6 个热点与地点检查点一一对应、叠加层无实体节点、出生点全部隐藏、走近休眠舱组光标才出现且远处热点保持隐藏、点击休眠舱组打开对应检查点、从热点拖动转向不误触、刷新回出生点、320px 窄屏不溢出且热点 ≥ 44px、W 前进被休眠舱护栏碰撞体阻挡、相机字段不落盘。 |
 | 3D 房间烟测（`test-e2e.js` 第 23 节，雨夜书房·书房） | 5 个地点均注册 3D 定义；未设置偏好时默认挂载 3D 层、9 个热点与地点检查点一一对应、叠加层无实体节点、藏 2D 场景图与全景、出生点全部隐藏、W 走近书桌光标才出现且远处热点保持隐藏、点击镇纸打开检查点、从热点拖动转向不误触、刷新回出生点、W 前进被书桌碰撞体阻挡、相机字段不落盘。 |
 | 3D 房间烟测（`test-e2e.js` 第 24 节，雨夜书房·其余地点） | 切到走廊/客厅/客房/庭院复用同一 3D 层与 canvas、热点数 3/3/5/3 且与地点检查点一一对应、叠加层无实体节点、出生点全部隐藏且初始位姿来自场景定义、320px 窄屏客厅不溢出、W 走近牌桌后热点 ≥ 44px 可见。 |
-| `test-core.js` 第 18 节（绣春刀） | 无问话/走门声明、开局仅第一封密信与 4 个初始热点、隐藏热点拒绝搜查不计时、未开门/顺序锁拦截、完整通关（开门码 7395/3975/4319/3752、铜钥消耗、玉鱼符不消耗、药炉 flag 使古井出现热点、井底玉鱼符使书阁暗格出现、书架使万剑厅暗格出现、星盘 2955 使暗室出现、救出庄主写 `master-rescued`）、10 封密信按节点解锁、20/20 证物、复盘无遗漏、缺 `master-rescued` 拒绝结案、提交后关闭、无 deadline 不超时。 |
-| `test-online.js` 第 19 节（绣春刀） | 联机开局密信与隐藏热点派生、未开正门提议被门禁锁拦截、联机搜查与开门、双人提议/确认进入万剑厅、密信可见性随共享状态更新、已访问前院可回退、`mergeState` 保留门禁与 flags 且无需额外密信字段。 |
-| `test-e2e.js` 第 25 节（绣春刀） | 无 `.loc-tabs`、无问话入口、有密信入口与初始红点、无供氧 UI；2D portal 走门（锁定→门禁面板→密码）、刷新恢复在厅、旧房间动态暗格、铜钥/玉鱼符门禁、药炉→古井→书阁暗格链、星盘→暗室→救庄主、结案前置与 6 题全对/20 证物/S 评级、320px 不溢出；重开后 3D 前院 `.room3d-portal` 与 4 个 `.room3d-spot`、隐藏热点过滤、3D 320px 不溢出。 |
+| `test-core.js` 第 18 节（绣春刀） | 无问话/走门声明、开局仅第一封密信与 5 个初始热点、隐藏热点拒绝搜查不计时、未开门/顺序锁拦截、完整通关（开门码 7395/3975/4319/3752、铜钥消耗、玉鱼符不消耗、药炉 flag 使古井与暗渠铁栅出现热点、井底玉鱼符使书阁暗格出现、药庐取药签使书阁医案匣出现、书架使万剑厅暗格出现、星盘 2955 使暗室出现、救出庄主写 `master-rescued`）、14 封密信按节点解锁、30/30 证物、复盘无遗漏、6 组新增干扰推理配对、缺 `master-rescued` 拒绝结案、提交后关闭、无 deadline 不超时、全流程用时不超预算。 |
+| `test-online.js` 第 19 节（绣春刀） | 联机开局密信与 5 个初始/隐藏热点派生、未开正门提议被门禁锁拦截、联机搜查与开门、双人提议/确认进入万剑厅、密信可见性随共享状态更新、已访问前院可回退、`mergeState` 保留门禁与 flags 且无需额外密信字段。 |
+| `test-e2e.js` 第 25/26 节（绣春刀） | 第 25 节：无 `.loc-tabs`、无问话入口、有密信入口与初始红点、无供氧 UI；2D portal 走门（锁定→门禁面板→密码）、刷新恢复在厅、旧房间动态暗格、铜钥/玉鱼符门禁、药炉→古井/暗渠→书阁暗格/医案匣链、星盘→暗室→救庄主、剧情密信红点与 14 封密信收集、8-bit 夜莺音效（新密信触发、关闭音乐静默、重新开启恢复）、结案前置与 6 题全对/30 证物/S 评级、320px 不溢出；重开后 3D 前院 `.room3d-portal` 与 5 个 `.room3d-spot`、隐藏热点过滤、3D 320px 不溢出。第 26 节：注入全门开启与已访问状态后，在 3D 中依次经门传送点切换前院→万剑厅→藏书阁→药庐→听风塔，校验各房间可见热点/门户锚点一一对应（含新增剧情热点锚点）、隐藏热点过滤、叠加层无实体节点、全程无地点标签栏与 320px 不溢出。 |
 | `test-online-e2e.js` 第 16 节（绣春刀） | 联机案卷选择第 3 张卡与邀请链接 `case=xiuchun-dao`、等待室 2 人、开局无地点标签/无问话/有密信红点、双端锁定 portal、双端查看密信清红点、双角色分工搜查 4 热点、双人确认开门进入万剑厅、开门密信推送、解锁藏书阁并调查书架后返回万剑厅双端动态出现供桌暗格、密信累计 4 封、320px 不溢出、服务端共享状态保留门禁且无额外 `letters` 字段。 |
 
 ### 10.3 验收标准
@@ -661,7 +663,7 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
 2. B2 门禁、道具门槛、供氧倒计时/失败结局、恢复供氧前置均按本规范生效；case1/case2 地点按 `roomFlow` 顺序解锁，已访问可回访、旧存档不锁定，全部解锁后自由进出。
 3. 全景模式第一人称 360° 观看 + 节点间走动；不出现自己或队友的任何实体/位置标记；相机状态不进入共享 state。
 4. 无 WebGL 或 `?pano=0` 时 2D 降级完整可玩。
-5. 《绣春刀》1~4 人单机/联机可完整通关：仅通过门/传送点切换房间、无 `.loc-tabs`、上一房间未解门禁不能进入下一房间、旧房间动态热点与 10 封密信按进度出现、无问话且线索全部落在场景/书证中，结案与 20/20 证物可达；`test-e2e.js` 第 25 节与 `test-online-e2e.js` 第 16 节通过。
+5. 《绣春刀》1~4 人单机/联机可完整通关：仅通过门/传送点切换房间、无 `.loc-tabs`、上一房间未解门禁不能进入下一房间、旧房间动态热点与 14 封密信按进度出现、新密信播放 8-bit 夜莺音效并遵循音乐开关、无问话且线索全部落在场景/书证中，剧情/干扰线索不阻断主流程，结案与 30/30 证物可达；`test-e2e.js` 第 25 节与 `test-online-e2e.js` 第 16 节通过。
 6. `node co-detectives/check-case.js`、`test-core.js`、`test-online.js`、`test-e2e.js`、`test-online-e2e.js` 全绿；《雨夜书房》《零号避难所》无回归。
 
 ---
@@ -721,7 +723,7 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
 ## 13. Case 003《绣春刀》设计与落地 SPEC
 
 > 定位：古风合作密室逃脱 / 纯解谜（方案 A：庄主失踪而非以凶案为核心），1~4 人，30~50 分钟。
-> 重点：走门切换、线性房间解锁、旧房间动态出现新热点/道具、10 封进度密信、全程无 NPC 问话。
+> 重点：走门切换、线性房间解锁、旧房间动态出现新热点/道具、10 条剧情/干扰线索（每房 2 条）、14 封进度密信（含未读红点与 8-bit 夜莺音效）、全程无 NPC 问话。
 
 ### 13.1 故事与真相（含剧透）
 
@@ -740,11 +742,11 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
 
 | 顺序 | 地点 id | 名称 | 初始可见热点 | 隐藏热点（出现条件） | 相邻 portal（门禁） |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `gate` | 前院 | `gate-east-lantern`(inspector,E01) / `gate-south-well`(E02) / `gate-west-rack`(expert,E03) / `gate-north-screen`(reporter,E04) | `gate-well-bundle`（`flag:well-drained`，E05+`jade-fish`） | `gate-to-hall`（`hall-door` 7395） |
-| 2 | `hall` | 万剑厅 | `hall-scroll`(reporter,E06) / `hall-altar`(E07) / `hall-missing`(inspector,E09) | `hall-compartment`（`spot:library-shelf`，E08+`bronze-key`，expert） | `hall-to-gate`；`hall-to-library`（`library-door` 3975） |
-| 3 | `library` | 藏书阁 | `library-shelf`(E10) / `library-medbooks`(forensic,E11) / `library-ladder`(reporter,E12) | `library-cache`（`item:jade-fish`，E13） | `library-to-hall`；`library-to-pharmacy`（`pharmacy-door`：`bronze-key` 消耗 + 4319） |
-| 4 | `pharmacy` | 药庐 | `pharmacy-prescription`(forensic,E14) / `pharmacy-cabinet`(E15) / `pharmacy-furnace`(expert,E16 + `flag:well-drained`) | 无 | `pharmacy-to-library`；`pharmacy-to-tower`（`tower-door`：`jade-fish` 不消耗 + 3752） |
-| 5 | `tower` | 听风塔 | `tower-inscription`(E17) / `tower-window`(inspector,E20) / `tower-array`（puzzle 2955，奖励 E18） | `tower-chamber`（`spot:tower-array`，E19 + `flag:master-rescued`） | `tower-to-pharmacy` |
+| 1 | `gate` | 前院 | `gate-east-lantern`(inspector,E01) / `gate-south-well`(E02) / `gate-west-rack`(expert,E03) / `gate-north-screen`(reporter,E04) / `gate-west-wall`(E21) | `gate-well-bundle`（`flag:well-drained`，E05+`jade-fish`）；`gate-drain-grate`（`flag:well-drained`，E22） | `gate-to-hall`（`hall-door` 7395） |
+| 2 | `hall` | 万剑厅 | `hall-scroll`(reporter,E06) / `hall-altar`(E07) / `hall-missing`(inspector,E09) / `hall-ledger`(E23) | `hall-compartment`（`spot:library-shelf`，E08+`bronze-key`，expert）；`hall-guard-post`（`spot:hall-missing`，E24） | `hall-to-gate`；`hall-to-library`（`library-door` 3975） |
+| 3 | `library` | 藏书阁 | `library-shelf`(E10) / `library-medbooks`(forensic,E11) / `library-ladder`(reporter,E12) / `library-burnt-scrap`(E25) | `library-cache`（`item:jade-fish`，E13）；`library-medcase`（`spot:pharmacy-cabinet`，E26） | `library-to-hall`；`library-to-pharmacy`（`pharmacy-door`：`bronze-key` 消耗 + 4319） |
+| 4 | `pharmacy` | 药庐 | `pharmacy-prescription`(forensic,E14) / `pharmacy-cabinet`(E15) / `pharmacy-furnace`(expert,E16 + `flag:well-drained`) / `pharmacy-herb-jars`(E27) / `pharmacy-pawn-note`(E28) | 无 | `pharmacy-to-library`；`pharmacy-to-tower`（`tower-door`：`jade-fish` 不消耗 + 3752） |
+| 5 | `tower` | 听风塔 | `tower-inscription`(E17) / `tower-window`(inspector,E20) / `tower-array`（puzzle 2955，奖励 E18） / `tower-lamp-oil`(E29) | `tower-chamber`（`spot:tower-array`，E19 + `flag:master-rescued`）；`tower-old-plan`（`spot:tower-inscription`，E30） | `tower-to-pharmacy` |
 
 - `roomFlow`：`mode:'sequence'`、顺序 `gate→hall→library→pharmacy→tower`，`unlock` 依次为 `door:hall-door`、`door:library-door`、`door:pharmacy-door`、`door:tower-door`。已访问房间可回退，未访问的后续房间必须前一房间已访问且对应门已开；门禁锁优先于顺序锁提示。
 - `portals` 同时驱动 2D 门按钮、3D portal 光标与联机提议；`quest` 无地点标签栏。
@@ -752,25 +754,31 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
 ### 13.3 道具、证物与推理
 
 - **道具**：`bronze-key` 药庐铜钥（开门消耗）、`jade-fish` 玉鱼符（开门不消耗，同时开启书阁暗匣）。
-- **证物 E01~E20**：E01 东灯七字 / E02 南井三字 / E03 西架九字 / E04 北屏五字 / E05 井底玉鱼符 / E06 四诀剑谱 / E07 供桌灰痕 / E08 药庐铜钥与短笺 / E09 空剑匣 / E10 药典卷次与夹层短笺 / E11 针脉卷次 / E12 借阅簿 / E13《偷天换日》真本与藏刀图 / E14 青鸾药方 / E15 药柜取药签 / E16 地火渠闸 / E17 塔顶铭碑 / E18 星盘机括匣 / E19 燕寒山手书 / E20 塔窗绳痕与药渍。
-- **推理配对（12 组）**：`inf-gate-ew`(E01,E03) / `inf-gate-sn`(E02,E04) / `inf-hall`(E06,E07) / `inf-key`(E10,E07) / `inf-med`(E10,E11) / `inf-pharm`(E14,E15) / `inf-drain`(E16,E05) / `inf-truebook`(E12,E13) / `inf-fish`(E05,E13) / `inf-alive`(E15,E19) / `inf-fake`(E09,E13) / `inf-rule`(E17,E18)。
+- **证物 E01~E20（主线与原有线索）**：E01 东灯七字 / E02 南井三字 / E03 西架九字 / E04 北屏五字 / E05 井底玉鱼符 / E06 四诀剑谱 / E07 供桌灰痕 / E08 药庐铜钥与短笺 / E09 空剑匣 / E10 药典卷次与夹层短笺 / E11 针脉卷次 / E12 借阅簿 / E13《偷天换日》真本与藏刀图 / E14 青鸾药方 / E15 药柜取药签 / E16 地火渠闸 / E17 塔顶铭碑 / E18 星盘机括匣 / E19 燕寒山手书 / E20 塔窗绳痕与药渍。
+- **证物 E21~E30（新增剧情 / 干扰线索，每房 2 条，不计入结案关键证物）**：E21 西墙断箭与鞋印 / E22 暗渠铁栅碎篾 / E23 侧案账册与当票 / E24 顾铁衣值夜木牌 / E25 铜盆残纸 / E26 苏青鸾医案 / E27 炉边乌头药罐 / E28 购参字条与便签 / E29 塔梯长明灯与参片 / E30 塔壁旧机括图。
+  - 叙事作用：E21+E24 洗清顾铁衣监守自盗嫌疑（被叶知秋调离并击晕夺牌）；E23+E28 解释柳三娘账目亏空与典簪购参是为庄主配续命汤；E27+E26 说明乌头减半入汤意在止痛安神而非下毒；E25 暗示叶知秋夺书献刀动机；E22+E29 串起每夜经暗渠提篮上塔送药路线；E30 说明暗室原为可自外锁闭的闭关静室。
+- **推理配对（18 组）**：原 12 组 `inf-gate-ew`(E01,E03) / `inf-gate-sn`(E02,E04) / `inf-hall`(E06,E07) / `inf-key`(E10,E07) / `inf-med`(E10,E11) / `inf-pharm`(E14,E15) / `inf-drain`(E16,E05) / `inf-truebook`(E12,E13) / `inf-fish`(E05,E13) / `inf-alive`(E15,E19) / `inf-fake`(E09,E13) / `inf-rule`(E17,E18)；新增 6 组 `inf-guard`(E21,E24) / `inf-account`(E23,E28) / `inf-sedative`(E27,E26) / `inf-scrap`(E25,E12) / `inf-basket`(E22,E29) / `inf-plan`(E30,E19)。
 
-### 13.4 密信（`letters`，10 封）
+### 13.4 密信（`letters`，14 封）
 
 | id | 标题 | 来源 | 可见条件 |
 | --- | --- | --- | --- |
 | `letter-order` | 密令：查听风庄 | 北镇抚司 | 开局（`[]`） |
 | `letter-gate` | 门后留笺：万剑厅 | 门缝短笺 | `door:hall-door` |
+| `letter-ledger` | 账房留笺 | 柳三娘 | `spot:hall-ledger` |
+| `letter-guard` | 护院自述 | 顾铁衣 | `spot:hall-guard-post` |
 | `letter-library` | 书阁借阅条 | 听风庄旧仆 | `door:library-door` |
 | `letter-hall-key` | 书架夹层短笺 | 无名短笺 | `spot:library-shelf` |
 | `letter-pharmacy` | 药庐门签 | 门侧药签 | `door:pharmacy-door` |
+| `letter-medcase` | 青鸾医案 | 苏青鸾 | `spot:library-medcase` |
 | `letter-well` | 药庐急笺 | 苏青鸾 | `flag:well-drained` |
 | `letter-cache` | 书阁暗匣提醒 | 苏青鸾 | `item:jade-fish` |
 | `letter-tower` | 塔前铭文抄录 | 塔门石刻 | `door:tower-door` |
+| `letter-tower-plan` | 匠作旧录 | 听风庄匠作 | `spot:tower-old-plan` |
 | `letter-array` | 星盘暗室 | 塔顶机括 | `spot:tower-array` |
 | `letter-rescue` | 庄主手书 | 燕寒山 | `flag:master-rescued` |
 
-密信负责阶段目标与下一步引导（如开门后提示新区域、书架后提示回厅暗格、药炉后提示古井、取得玉鱼符后提示书阁暗匣、救出庄主后收束真相），文案不直接写出密码。
+密信负责阶段目标与下一步引导（如开门后提示新区域、书架后提示回厅暗格、药炉后提示古井、取得玉鱼符后提示书阁暗匣、救出庄主后收束真相），并穿插柳三娘、顾铁衣、苏青鸾、匠作等剧情补完；文案不直接写出密码。新密信出现时播放 8-bit 夜莺音效，红点未读数累加，打开密信后清零。
 
 ### 13.5 结案表与评分
 
@@ -784,13 +792,14 @@ requireFlagsText: '自定义结案前置文案'    // 可选；缺省沿用旧�
 | `keyEvidence` | `['E13','E15','E19']` | 真本与藏刀图、取药签、庄主手书（干扰项 E05/E02/E07） |
 
 - `solution.requireFlags:['master-rescued']`、`requireFlagsText:'请先解开听风塔青铜星盘，进入暗室救出庄主'`。
-- `clock`：`budget:70`，无 `deadline`；耗时 `search:2 / question:2 / move:2 / wrongCode:3`；时间档 S≤55 / A≤65 / B≤80 / C；评分 `question 60 + time 20 + evidence 20`，S≥90 / A≥75 / B≥60 / C≥0。全流程 20 次搜查（40）+ 首次到访 4 次移动（8）+ 4 次开门 code（0）共 48 分钟，预算余量 22 分钟；解题失败按 wrongCode 扣时且受玩家座位隔离。
+- `clock`：`budget:100`，无 `deadline`；耗时 `search:2 / question:2 / move:2 / wrongCode:3`；时间档 S≤86 / A≤96 / B≤110 / C；评分 `question 60 + time 20 + evidence 20`，S≥90 / A≥75 / B≥60 / C≥0。全流程 30 次搜查（60）+ 主线最小折返 9 次移动（18）共 78 分钟；E2E 含额外回访路径 12 次移动共 84 分钟，仍在 S 时间档与 100 分钟预算内；10 条剧情/干扰线索只影响全收集与推理配对，不改变 `keyEvidence` 计分；解题失败按 wrongCode 扣时且受玩家座位隔离。
+- **音效**：`app.js` 使用惰性 `AudioContext` 方波振荡器播放三声短促夜莺啼叫（1.2 秒防抖），仅在 `musicEnabled()` 为真时触发；关闭音乐时保持密信红点与 toast，但不播放音效。
 
 ### 13.6 测试与验收补充
 
-- `node co-detectives/check-case.js`：3939 项检查，0 错误，0 张资源待生成。
-- `node co-detectives/test-core.js`：521 项断言（含第 18 节绣春刀全流程）。
+- `node co-detectives/check-case.js`：4275 项检查，0 错误，0 张资源待生成。
+- `node co-detectives/test-core.js`：556 项断言（含第 18 节绣春刀全流程、30 证物、14 密信与 6 组新增干扰推理配对）。
 - `node co-detectives/test-online.js`：426 项断言（含第 19 节联机走门/密信）。
-- `node co-detectives/test-e2e.js`：567 项断言（含第 25 节绣春刀单人 2D/刷新/3D 走门）。
-- `node co-detectives/test-online-e2e.js`：253 项断言（含第 16 节绣春刀联机走门/双端动态暗格/密信）。
-- 关键验收：全程无 `.loc-tabs`、无问话入口；未开门不能进入下一房间；旧房间动态热点/密信仅由共享状态推导，联机合并后双端同步；320px 无横向溢出；页面无 `pageerror` / `console.error` / HTTP≥400。
+- `node co-detectives/test-e2e.js`：606 项断言（含第 25 节绣春刀单人 2D/刷新/3D 走门/BGM/夜莺音效与第 26 节五地点 3D 切换及新增锚点）。
+- `node co-detectives/test-online-e2e.js`：257 项断言（含第 16 节绣春刀联机走门/双端动态暗格/密信/BGM）。
+- 关键验收：全程无 `.loc-tabs`、无问话入口；未开门不能进入下一房间；旧房间动态热点/密信仅由共享状态推导，联机合并后双端同步；剧情/干扰线索不阻塞主线且全部可收集；夜莺音效仅在新密信出现且音乐开启时播放；320px 无横向溢出；页面无 `pageerror` / `console.error` / HTTP≥400。

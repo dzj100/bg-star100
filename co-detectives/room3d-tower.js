@@ -20,7 +20,7 @@
     bounds: { minX: -4.0, maxX: 4.0, minZ: -3.8, maxZ: 3.6, height: 4.2 },
     eyeHeight: 1.6,
     spawn: { x: 0.3, z: 2.4, yaw: 0, pitch: 0 },
-    fog: { color: 0x0a0e14, density: 0.022 },
+    fog: { color: 0x18212c, density: 0.011 },
     colliders: [
       { minX: -1.15, maxX: 1.15, minZ: -1.5, maxZ: 0.8 },
       { minX: -3.35, maxX: -2.45, minZ: -2.25, maxZ: -1.55 },
@@ -32,6 +32,8 @@
       'tower-window': { x: 3.72, y: 1.55, z: 0.4 },
       'tower-array': { x: 0, y: 1.42, z: -0.35 },
       'tower-chamber': { x: 1.05, y: 1.45, z: -3.3 },
+      'tower-lamp-oil': { x: -3.4, y: 1.2, z: 0.9 },
+      'tower-old-plan': { x: -3.55, y: 1.15, z: -2.35 },
       'tower-to-pharmacy': { x: -2.5, y: 1.42, z: 3.38 }
     },
     build: function (ctx) {
@@ -76,7 +78,7 @@
       /* 塔顶石地 */
       const floorTex = canvasTex(512, 512, function (g, w, h) {
         const r = rng(901);
-        g.fillStyle = '#101416';
+        g.fillStyle = '#1c252b';
         g.fillRect(0, 0, w, h);
         const n = 4;
         const s = w / n;
@@ -110,7 +112,7 @@
       /* 塔壁青石砖 */
       const wallTex = canvasTex(512, 512, function (g, w, h) {
         const r = rng(907);
-        g.fillStyle = '#1a1f22';
+        g.fillStyle = '#2a3238';
         g.fillRect(0, 0, w, h);
         const bh = 42;
         const bw = 96;
@@ -374,7 +376,7 @@
       /* 石壁刻纹（暗室） */
       const chamberTex = canvasTex(256, 320, function (g, w, h) {
         const r = rng(941);
-        g.fillStyle = '#2a3134';
+        g.fillStyle = '#3a444a';
         g.fillRect(0, 0, w, h);
         g.strokeStyle = 'rgba(0,0,0,.5)';
         g.lineWidth = 2.5;
@@ -424,9 +426,9 @@
       const matWall = new T.MeshStandardMaterial({ map: wallTex, roughness: 0.9, metalness: 0.06 });
       const matStone = new T.MeshStandardMaterial({ color: 0x5c6468, roughness: 0.86 });
       const matStoneLight = new T.MeshStandardMaterial({ color: 0x788084, roughness: 0.8 });
-      const matStoneDark = new T.MeshStandardMaterial({ color: 0x262c30, roughness: 0.86 });
-      const matWood = new T.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.74 });
-      const matWoodDark = new T.MeshStandardMaterial({ color: 0x18110b, roughness: 0.82 });
+      const matStoneDark = new T.MeshStandardMaterial({ color: 0x3e474d, roughness: 0.86 });
+      const matWood = new T.MeshStandardMaterial({ color: 0x55402a, roughness: 0.74 });
+      const matWoodDark = new T.MeshStandardMaterial({ color: 0x30241a, roughness: 0.82 });
       const matBronze = new T.MeshStandardMaterial({ color: 0x8a6d30, roughness: 0.42, metalness: 0.82 });
       const matBronzeLight = new T.MeshStandardMaterial({ color: 0xc29c4c, roughness: 0.36, metalness: 0.86 });
       const matGold = new T.MeshStandardMaterial({ color: 0xb18a48, roughness: 0.38, metalness: 0.84 });
@@ -530,7 +532,7 @@
       box(1.7, 0.14, 0.2, matWood, -2.5, 2.66, 3.56);
       box(1.8, 0.06, 0.4, matStone, -2.5, 0.03, 3.38);
       cyl(0.09, 0.11, 0.2, 12, matGlow, -1.62, 2.1, 3.5);
-      const doorLight = new T.PointLight(0xffb86e, 2.6, 4.6, 2);
+      const doorLight = new T.PointLight(0xffb86e, 5.0, 7.0, 2);
       doorLight.position.set(-1.4, 2.1, 3.3);
       group.add(doorLight);
       /* 门旁铁链装饰 */
@@ -549,20 +551,21 @@
 
       /* ---------- 灯光 ---------- */
 
-      group.add(new T.HemisphereLight(0x667c94, 0x0b0d12, 0.62));
-      const moon = new T.DirectionalLight(0x8fb0d8, 0.7);
+      group.add(new T.AmbientLight(0x6e8198, 0.55));
+      group.add(new T.HemisphereLight(0xa6bcd6, 0x2c333b, 1.3));
+      const moon = new T.DirectionalLight(0xaac8ec, 1.4);
       moon.position.set(5, 7, 3);
       group.add(moon);
-      const plateLight = new T.PointLight(0xffc070, 2.8, 6.0, 2);
+      const plateLight = new T.PointLight(0xffc070, 6.5, 8.5, 2);
       plateLight.position.set(0, 1.9, -0.2);
       group.add(plateLight);
-      const winLight = new T.PointLight(0x86b6d8, 3.2, 6.5, 2);
+      const winLight = new T.PointLight(0x86b6d8, 7.0, 9.0, 2);
       winLight.position.set(3.3, 1.9, 0.4);
       group.add(winLight);
-      const chamberFill = new T.PointLight(0x8098b4, 2.0, 5.0, 2);
+      const chamberFill = new T.PointLight(0x8098b4, 5.0, 7.5, 2);
       chamberFill.position.set(1.0, 2.2, -2.6);
       group.add(chamberFill);
-      const steleLight = new T.PointLight(0x9ab4d0, 1.8, 4.5, 2);
+      const steleLight = new T.PointLight(0x9ab4d0, 4.5, 7.0, 2);
       steleLight.position.set(-2.6, 2.0, -1.0);
       group.add(steleLight);
 

@@ -925,7 +925,7 @@ section('19. 绣春刀：联机走门、顺序解锁与动态线索');
   const st = OS.createOnlineState(CD3, G, twoSeats(), function () { return 0; });
   eq(G.visibleLetters(st, CD3).map(function (l) { return l.id; }).join(','), 'letter-order', '联机开局共享第一封密信');
   const gateVis = G.visibleHotspots(st, CD3, G.getLocation(CD3, 'gate')).map(function (h) { return h.id; });
-  ok(gateVis.length === 4 && gateVis.indexOf('gate-well-bundle') < 0, '联机状态动态过滤隐藏热点');
+  ok(gateVis.length === 5 && gateVis.indexOf('gate-west-wall') >= 0 && gateVis.indexOf('gate-well-bundle') < 0 && gateVis.indexOf('gate-drain-grate') < 0, '联机状态动态过滤隐藏热点');
   const blocked = OS.proposeMove(st, CD3, { seat: 0, name: '甲', at: 1000 }, 'hall', G);
   ok(!blocked.ok && blocked.locked && blocked.door && blocked.door.id === 'hall-door', '未开正门前不能提议前往万剑厅');
   ok(!blocked.roomLock, '门禁锁优先于顺序锁提示');

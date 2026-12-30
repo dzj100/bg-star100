@@ -20,7 +20,7 @@
     bounds: { minX: -5.5, maxX: 5.5, minZ: -4.6, maxZ: 4.4, height: 4.6 },
     eyeHeight: 1.6,
     spawn: { x: -0.6, z: 3.1, yaw: 0, pitch: -2 },
-    fog: { color: 0x0a1018, density: 0.02 },
+    fog: { color: 0x1b2432, density: 0.011 },
     colliders: [
       { minX: -2.9, maxX: 0.2, minZ: 3.95, maxZ: 4.45 },
       { minX: 1.6, maxX: 3.2, minZ: 2.15, maxZ: 3.65 },
@@ -35,6 +35,8 @@
       'gate-well-bundle': { x: 2.72, y: 1.05, z: 1.98 },
       'gate-west-rack': { x: -4.7, y: 1.32, z: 0.3 },
       'gate-north-screen': { x: -2.55, y: 1.42, z: -4.02 },
+      'gate-west-wall': { x: -4.6, y: 1.15, z: -2.4 },
+      'gate-drain-grate': { x: 4.1, y: 0.85, z: 2.8 },
       'gate-to-hall': { x: 0.7, y: 1.45, z: -4.1 }
     },
     build: function (ctx) {
@@ -79,7 +81,7 @@
       /* 青石地 */
       const slabTex = canvasTex(512, 512, function (g, w, h) {
         const r = rng(301);
-        g.fillStyle = '#121717';
+        g.fillStyle = '#1f2728';
         g.fillRect(0, 0, w, h);
         const cols = 4;
         const rows = 4;
@@ -89,7 +91,7 @@
           for (let col = -1; col <= cols; col++) {
             const x = col * sw + (row % 2 ? sw / 2 : 0);
             const y = row * sh;
-            const base = ['#3c4544', '#343d3d', '#424b48', '#2e3738'][Math.floor(r() * 4)];
+            const base = ['#566463', '#4c5a59', '#5e6c69', '#445254'][Math.floor(r() * 4)];
             g.fillStyle = base;
             g.fillRect(x + 4, y + 4, sw - 8, sh - 8);
             for (let i = 0; i < 16; i++) {
@@ -122,10 +124,10 @@
       const wallTex = canvasTex(512, 256, function (g, w, h) {
         const r = rng(307);
         const gr = g.createLinearGradient(0, 0, 0, h);
-        gr.addColorStop(0, '#4a4f4c');
-        gr.addColorStop(0.48, '#3e4442');
-        gr.addColorStop(0.49, '#2e3536');
-        gr.addColorStop(1, '#1a2022');
+        gr.addColorStop(0, '#636a66');
+        gr.addColorStop(0.48, '#555c59');
+        gr.addColorStop(0.49, '#434d4f');
+        gr.addColorStop(1, '#2c3538');
         g.fillStyle = gr;
         g.fillRect(0, 0, w, h);
         for (let i = 0; i < 30; i++) {
@@ -155,7 +157,7 @@
       /* 北侧屏门砖雕 */
       const screenTex = canvasTex(512, 384, function (g, w, h) {
         const r = rng(311);
-        g.fillStyle = '#33393a';
+        g.fillStyle = '#4a5355';
         g.fillRect(0, 0, w, h);
         g.strokeStyle = 'rgba(0,0,0,.45)';
         g.lineWidth = 2;
@@ -389,16 +391,16 @@
 
       const matFloor = new T.MeshStandardMaterial({ map: slabTex, roughness: 0.78, metalness: 0.1 });
       const matWall = new T.MeshStandardMaterial({ map: wallTex, roughness: 0.94 });
-      const matWallDark = new T.MeshStandardMaterial({ color: 0x2a3032, roughness: 0.92 });
-      const matTile = new T.MeshStandardMaterial({ color: 0x1e2529, roughness: 0.82, metalness: 0.08 });
+      const matWallDark = new T.MeshStandardMaterial({ color: 0x3e4648, roughness: 0.92 });
+      const matTile = new T.MeshStandardMaterial({ color: 0x303a3e, roughness: 0.82, metalness: 0.08 });
       const matStone = new T.MeshStandardMaterial({ color: 0x6a7370, roughness: 0.86 });
-      const matStoneDark = new T.MeshStandardMaterial({ color: 0x2c3335, roughness: 0.88 });
-      const matWood = new T.MeshStandardMaterial({ color: 0x46301d, roughness: 0.72 });
-      const matWoodDark = new T.MeshStandardMaterial({ color: 0x1e140d, roughness: 0.78 });
+      const matStoneDark = new T.MeshStandardMaterial({ color: 0x424b4d, roughness: 0.88 });
+      const matWood = new T.MeshStandardMaterial({ color: 0x5b4028, roughness: 0.72 });
+      const matWoodDark = new T.MeshStandardMaterial({ color: 0x35261a, roughness: 0.78 });
       const matRed = new T.MeshStandardMaterial({ color: 0x6e2319, roughness: 0.66, metalness: 0.08 });
       const matGold = new T.MeshStandardMaterial({ color: 0xb18a48, roughness: 0.4, metalness: 0.82 });
       const matSteel = new T.MeshStandardMaterial({ color: 0x9aa4ac, roughness: 0.38, metalness: 0.78 });
-      const matWater = new T.MeshStandardMaterial({ color: 0x0e181d, roughness: 0.1, metalness: 0.7 });
+      const matWater = new T.MeshStandardMaterial({ color: 0x1b2c33, roughness: 0.1, metalness: 0.7 });
       const matRope = new T.MeshStandardMaterial({ color: 0x867450, roughness: 0.95 });
       const matDust = new T.MeshBasicMaterial({ color: 0x8a8878, transparent: true, opacity: 0.36, depthWrite: false });
       const matScreen = new T.MeshStandardMaterial({ map: screenTex, roughness: 0.9 });
@@ -457,7 +459,7 @@
         cyl(0.02, 0.02, 0.3, 6, matGold, lx - 0.18, 2.85, -4.42);
         cyl(0.09, 0.09, 0.2, 12, matGlow, lx - 0.18, 2.62, -4.42);
       });
-      const doorLight = new T.PointLight(0xffb45a, 4.0, 6.5, 2);
+      const doorLight = new T.PointLight(0xffb45a, 8.0, 9.0, 2);
       doorLight.position.set(0.7, 2.5, -3.9);
       group.add(doorLight);
 
@@ -493,7 +495,7 @@
       cyl(0.13, 0.13, 0.06, 12, matGold, 4.78, 2.23, 0.2);
       cyl(0.13, 0.13, 0.06, 12, matGold, 4.78, 1.65, 0.2);
       cyl(0.02, 0.02, 0.3, 6, matRed, 4.78, 1.48, 0.2);
-      const lanternLight = new T.PointLight(0xffb45a, 4.8, 7.5, 2);
+      const lanternLight = new T.PointLight(0xffb45a, 9.0, 10.0, 2);
       lanternLight.position.set(4.55, 1.9, 0.2);
       group.add(lanternLight);
 
@@ -522,14 +524,15 @@
 
       /* ---------- 灯光 ---------- */
 
-      group.add(new T.HemisphereLight(0x5a6c80, 0x0c0e0e, 0.58));
-      const moon = new T.DirectionalLight(0x8aa4c8, 0.6);
+      group.add(new T.AmbientLight(0x6f7f95, 0.55));
+      group.add(new T.HemisphereLight(0xa8b8cc, 0x3a3f40, 1.15));
+      const moon = new T.DirectionalLight(0xaac4e6, 1.35);
       moon.position.set(-3, 8, 4);
       group.add(moon);
-      const fill = new T.PointLight(0x7c98bc, 2.4, 10.0, 2);
+      const fill = new T.PointLight(0xa8c2e8, 8.0, 16.0, 2);
       fill.position.set(-0.6, 3.4, 0.8);
       group.add(fill);
-      const wellLight = new T.PointLight(0x6f93b8, 1.8, 5.0, 2);
+      const wellLight = new T.PointLight(0x8fb2d8, 4.5, 8.0, 2);
       wellLight.position.set(2.4, 2.2, 2.2);
       group.add(wellLight);
 

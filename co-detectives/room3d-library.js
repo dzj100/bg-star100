@@ -20,7 +20,7 @@
     bounds: { minX: -4.6, maxX: 4.6, minZ: -3.8, maxZ: 3.6, height: 3.6 },
     eyeHeight: 1.6,
     spawn: { x: 0.8, z: 2.4, yaw: 0, pitch: -2 },
-    fog: { color: 0x0f0c08, density: 0.02 },
+    fog: { color: 0x1f1811, density: 0.011 },
     colliders: [
       { minX: -3.7, maxX: -0.2, minZ: -3.8, maxZ: -3.1 },
       { minX: -0.65, maxX: 1.45, minZ: -0.92, maxZ: 0.12 },
@@ -32,6 +32,8 @@
       'library-medbooks': { x: 0.4, y: 1.06, z: 0.16 },
       'library-ladder': { x: 3.35, y: 1.3, z: -0.8 },
       'library-cache': { x: 2.9, y: 1.4, z: -3.3 },
+      'library-burnt-scrap': { x: 1.65, y: 1.0, z: 0.35 },
+      'library-medcase': { x: -0.9, y: 0.82, z: 0.35 },
       'library-to-hall': { x: -2.2, y: 1.42, z: 3.42 },
       'library-to-pharmacy': { x: -4.28, y: 1.4, z: 1.1 }
     },
@@ -77,7 +79,7 @@
       /* 木地板 */
       const floorTex = canvasTex(512, 512, function (g, w, h) {
         const r = rng(601);
-        g.fillStyle = '#2c1f14';
+        g.fillStyle = '#403021';
         g.fillRect(0, 0, w, h);
         const plankH = 64;
         for (let y = 0; y < h; y += plankH) {
@@ -134,7 +136,7 @@
           g.fillRect(r() * w, r() * h, 2 + r() * 10, 1 + r() * 3);
         }
         const baseY = h * 0.53;
-        g.fillStyle = '#22150d';
+        g.fillStyle = '#352419';
         g.fillRect(0, baseY, w, h - baseY);
         g.strokeStyle = 'rgba(0,0,0,.55)';
         g.lineWidth = 3;
@@ -156,7 +158,7 @@
       /* 书脊 */
       const shelfTex = canvasTex(512, 512, function (g, w, h) {
         const r = rng(613);
-        g.fillStyle = '#1a110a';
+        g.fillStyle = '#2c1f15';
         g.fillRect(0, 0, w, h);
         const rows = 7;
         const rowH = h / rows;
@@ -381,10 +383,10 @@
 
       const matFloor = new T.MeshStandardMaterial({ map: floorTex, roughness: 0.72, metalness: 0.08 });
       const matWall = new T.MeshStandardMaterial({ map: wallTex, roughness: 0.92 });
-      const matCeil = new T.MeshStandardMaterial({ color: 0x17100b, roughness: 0.95 });
-      const matWood = new T.MeshStandardMaterial({ color: 0x3d2817, roughness: 0.66, metalness: 0.1 });
-      const matWoodDark = new T.MeshStandardMaterial({ color: 0x20140c, roughness: 0.76 });
-      const matWoodLight = new T.MeshStandardMaterial({ color: 0x5e4126, roughness: 0.66 });
+      const matCeil = new T.MeshStandardMaterial({ color: 0x2b221a, roughness: 0.95 });
+      const matWood = new T.MeshStandardMaterial({ color: 0x5a3c24, roughness: 0.66, metalness: 0.1 });
+      const matWoodDark = new T.MeshStandardMaterial({ color: 0x39281b, roughness: 0.76 });
+      const matWoodLight = new T.MeshStandardMaterial({ color: 0x7c5834, roughness: 0.66 });
       const matGold = new T.MeshStandardMaterial({ color: 0xb18a48, roughness: 0.38, metalness: 0.82 });
       const matSteel = new T.MeshStandardMaterial({ color: 0x9aa4ac, roughness: 0.4, metalness: 0.78 });
       const matStone = new T.MeshStandardMaterial({ color: 0x5c615e, roughness: 0.88 });
@@ -470,7 +472,7 @@
       cyl(0.08, 0.1, 0.04, 12, matGold, -0.35, 0.94, -0.1);
       cyl(0.025, 0.03, 0.24, 8, matGold, -0.35, 1.08, -0.1);
       cyl(0.075, 0.09, 0.22, 12, matGlow, -0.35, 1.3, -0.1);
-      const deskLight = new T.PointLight(0xffc17a, 4.6, 5.5, 2);
+      const deskLight = new T.PointLight(0xffc17a, 8.5, 7.5, 2);
       deskLight.position.set(-0.25, 1.42, -0.05);
       group.add(deskLight);
 
@@ -501,7 +503,7 @@
       plane(0.52, 0.36, matBorrow, 3.35, 0.99, -1.03, -Math.PI / 2, 0, 0.08);
       box(0.05, 0.3, 0.05, matWoodDark, 3.02, 1.08, -1.28);
       cyl(0.07, 0.085, 0.18, 12, matGlow, 3.02, 1.3, -1.28);
-      const readLight = new T.PointLight(0xffbf76, 2.8, 4.5, 2);
+      const readLight = new T.PointLight(0xffbf76, 5.5, 6.5, 2);
       readLight.position.set(3.05, 1.35, -1.15);
       group.add(readLight);
 
@@ -520,20 +522,21 @@
       box(0.44, 0.06, 1.5, matStone, -4.46, 0.03, 1.1);
       /* 门旁壁灯 */
       cyl(0.085, 0.105, 0.2, 12, matGlow, -4.5, 2.05, 2.05);
-      const doorLight = new T.PointLight(0xffb86e, 2.4, 4.5, 2);
+      const doorLight = new T.PointLight(0xffb86e, 4.5, 6.5, 2);
       doorLight.position.set(-4.2, 2.05, 2.05);
       group.add(doorLight);
 
       /* ---------- 灯光 ---------- */
 
-      group.add(new T.HemisphereLight(0x9a8868, 0x0e0a07, 0.48));
-      const ceilLamp = new T.PointLight(0xffcd96, 4.6, 8.5, 2);
+      group.add(new T.AmbientLight(0x8a7c66, 0.45));
+      group.add(new T.HemisphereLight(0xcbb68e, 0x3a2e22, 1.15));
+      const ceilLamp = new T.PointLight(0xffcd96, 9.5, 11.0, 2);
       ceilLamp.position.set(0, 3.15, 1.1);
       group.add(ceilLamp);
-      const shelfLight = new T.PointLight(0xffb870, 2.6, 5.0, 2);
+      const shelfLight = new T.PointLight(0xffb870, 5.5, 7.0, 2);
       shelfLight.position.set(-1.95, 2.5, -2.5);
       group.add(shelfLight);
-      const cacheLight = new T.PointLight(0xffb870, 2.0, 4.2, 2);
+      const cacheLight = new T.PointLight(0xffb870, 4.5, 6.0, 2);
       cacheLight.position.set(2.9, 2.0, -2.9);
       group.add(cacheLight);
 

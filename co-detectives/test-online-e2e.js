@@ -1453,6 +1453,18 @@ async function main() {
     await CG.waitForSelector('.online-landing [data-act="online-open-entry"]', { timeout: 6000 });
     check(CH.url().indexOf('case=xiuchun-dao') >= 0, '选定绣春刀后联机首页 URL 带上 case=xiuchun-dao');
     check((await CH.locator('.landing-title').innerText()).trim() === '绣春刀', '绣春刀联机首页标题正确');
+    check(await CH.locator('.online-landing [data-act="toggle-music"]').count() === 1, '绣春刀联机大厅显示音乐开关按钮');
+    await CH.waitForFunction(function () {
+      const a = document.getElementById('case-bgm');
+      return a && a.paused === false;
+    }, null, { timeout: 4000 }).catch(function () {});
+    const c3BgmState = await CH.evaluate(function () {
+      const a = document.getElementById('case-bgm');
+      return a ? { loop: a.loop, src: decodeURI(a.src || ''), paused: a.paused } : null;
+    });
+    check(!!c3BgmState && c3BgmState.loop === true, '绣春刀联机大厅自动创建循环背景音乐');
+    check(!!c3BgmState && c3BgmState.src.indexOf('assets/case-003/XiuChunDao.m4a') >= 0, '绣春刀联机大厅加载对应 BGM');
+    check(!!c3BgmState && c3BgmState.paused === false, '绣春刀联机大厅自动播放背景音乐');
     check(await CH.locator('.landing-roles .landing-role').count() === 4, '绣春刀联机首页展示 4 种身份');
     check((await CH.locator('.meta-chip').allInnerTexts()).join('|').indexOf('1~4 人联机') >= 0, '绣春刀联机首页展示联机人数标签');
     await CH.click('[data-act="online-open-entry"]');
