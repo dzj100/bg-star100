@@ -369,8 +369,8 @@
       const matPaper = new T.MeshStandardMaterial({ color: 0xc9c2a8, roughness: 0.92, metalness: 0.02 });
       const matWire = new T.MeshStandardMaterial({ color: 0x9a3327, roughness: 0.7, metalness: 0.15 });
       const matWireB = new T.MeshStandardMaterial({ color: 0x2f5f8a, roughness: 0.7, metalness: 0.15 });
-      const matPodGlass = new T.MeshStandardMaterial({ color: 0x4f9a8c, roughness: 0.16, metalness: 0.35, transparent: true, opacity: 0.38 });
-      const matPodCore = new T.MeshBasicMaterial({ color: 0x36d69a, transparent: true, opacity: 0.5, toneMapped: false });
+      const matPodGlass = new T.MeshStandardMaterial({ color: 0x4f9a8c, roughness: 0.16, metalness: 0.35, transparent: true, opacity: 0.38, depthWrite: false });
+      const matPodCore = new T.MeshBasicMaterial({ color: 0x36d69a, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
       const matPodCap = new T.MeshStandardMaterial({ color: 0x2c3a3a, roughness: 0.5, metalness: 0.62 });
       const matScreen = new T.MeshBasicMaterial({ map: screenTex, toneMapped: false });
       const matCarve = new T.MeshStandardMaterial({ map: carveTex, roughness: 0.94, metalness: 0.05 });
@@ -444,8 +444,8 @@
         const z = -4.45;
         cyl(0.27, 0.29, 0.18, 16, matDark, x, 0.09, z);
         cyl(0.24, 0.26, 0.12, 16, matSteel, x, 0.22, z);
-        cyl(0.235, 0.235, 1.82, 16, matPodGlass, x, 1.16, z);
-        cyl(0.125, 0.125, 1.5, 12, matPodCore, x, 1.1, z);
+        cyl(0.125, 0.125, 1.5, 12, matPodCore, x, 1.1, z).renderOrder = 1;
+        cyl(0.235, 0.235, 1.82, 16, matPodGlass, x, 1.16, z).renderOrder = 2;
         cyl(0.255, 0.255, 0.14, 16, matPodCap, x, 2.12, z);
         cyl(0.26, 0.26, 0.06, 16, matSteel, x, 2.02, z);
         /* 舱体正面指示灯与面板 */

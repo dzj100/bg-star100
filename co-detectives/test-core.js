@@ -3,6 +3,7 @@
 
 require('./case-001-rainy-study.js');
 require('./case-002-zero-shelter.js');
+require('./case-003-xiuchun-dao.js');
 const CD = globalThis.CD_CASES['rainy-study'];
 const CD2 = globalThis.CD_CASES['zero-shelter'];
 const G = require('./game.js');
@@ -42,6 +43,21 @@ function exploreHotspots(state) {
   });
 }
 
+function prepareCase2Depot(state, opts) {
+  const withCrowbar = !opts || opts.crowbar !== false;
+  ok(G.searchHotspot(state, CD2, 'control', 'control-airlock').ok, '顺序准备：搜查气闸记录');
+  ok(G.searchHotspot(state, CD2, 'control', 'control-console').ok, '顺序准备：搜查通风总控台');
+  if (withCrowbar) ok(G.searchHotspot(state, CD2, 'control', 'control-toolbox').ok, '顺序准备：取得短撬棍');
+  ok(G.moveTo(state, CD2, 'quarters').ok, '顺序准备：前往生活舱');
+  ok(G.searchHotspot(state, CD2, 'quarters', 'quarters-powerbox').ok, '顺序准备：取得保险丝');
+  ok(G.searchHotspot(state, CD2, 'quarters', 'quarters-he-locker').ok, '顺序准备：搜查何工铺位');
+  ok(G.searchHotspot(state, CD2, 'quarters', 'quarters-purifier').ok, '顺序准备：搜查净水器');
+  ok(G.moveTo(state, CD2, 'medbay').ok, '顺序准备：前往医疗舱');
+  ok(G.searchHotspot(state, CD2, 'medbay', 'medbay-archive').ok, '顺序准备：搜查病历档案柜');
+  ok(G.solvePuzzle(state, CD2, 'medbay', 'medbay-cabinet', '317').ok, '顺序准备：打开药柜');
+  ok(G.moveTo(state, CD2, 'depot').ok, '顺序准备：前往物资库');
+}
+
 function perfectAnswers() {
   return answersOf(CD);
 }
@@ -75,6 +91,11 @@ section('2. 地点移动与用时');
 {
   const s = G.createState(CD);
   ok(!G.moveTo(s, CD, 'nowhere').ok, '不存在的地点应失败');
+  const lockedCorridor = G.moveTo(s, CD, 'corridor');
+  ok(!lockedCorridor.ok && lockedCorridor.locked && lockedCorridor.roomLock, '未满足前置条件时走廊锁定');
+  eq(G.getClock(s), 0, '锁定拒绝不扣时间');
+  G.addEvidence(s, CD, 'E01', 'test');
+  G.addEvidence(s, CD, 'E03', 'test');
   const r1 = G.moveTo(s, CD, 'corridor');
   ok(r1.ok && r1.moved && r1.firstVisit, '首次前往走廊成功');
   eq(r1.cost, CD.clock.costs.move, '首次移动消耗 move 成本');
@@ -148,6 +169,9 @@ section('5. 完整单人流程');
   const s = G.createState(CD);
   exploreHotspots(s);
   ok(s.visitedLocations.length === CD.locations.length, '所有地点均已访问');
+  const allOpenBack = G.moveTo(s, CD, 'parlor');
+  ok(allOpenBack.ok && allOpenBack.cost === 0, '全部地点解锁后可自由回访');
+  ok(G.moveTo(s, CD, 'courtyard').ok, '全部解锁后可返回最后地点');
   eq(G.getClock(s), CD.clock.costs.search * 23 + CD.clock.costs.move * 4, '搜证与移动用时正确');
   let hotspotEvidenceCount = 0;
   CD.locations.forEach(function (loc) {
@@ -317,13 +341,15 @@ section('7. 状态序列化与恢复');
 {
   const s = G.createState(CD);
   G.searchHotspot(s, CD, 'study', 'study-body');
-  G.moveTo(s, CD, 'parlor');
+  G.addEvidence(s, CD, 'E03', 'test');
+  ok(G.moveTo(s, CD, 'corridor').ok, '满足条件后移动');
   const raw = JSON.parse(JSON.stringify(s));
   const loaded = G.normalizeState(raw, CD);
   ok(loaded !== null, '合法存档可恢复');
   eq(G.getClock(loaded), 6, '恢复后用时一致');
-  eq(loaded.location, 'parlor', '恢复后地点一致');
+  eq(loaded.location, 'corridor', '恢复后地点一致');
   ok(G.hasEvidence(loaded, 'E01'), '恢复后证物一致');
+  ok(G.addEvidence(loaded, CD, 'E03', 'test').added === false, '恢复后证物不重复');
   ok(G.normalizeState({ version: 999, caseId: 'rainy-study' }, CD) === null, '错误版本被拒绝');
   ok(G.normalizeState({ version: 1, caseId: 'other' }, CD) === null, '错误案件被拒绝');
   ok(G.normalizeState({ version: 1, caseId: 'rainy-study', phase: 'closed' }, CD) === null, '已结案但无结果被拒绝');
@@ -396,8 +422,8 @@ section('9. 零号避难所：初始状态与道具');
 section('10. 零号避难所：requiresItem 门槛');
 {
   const s = G.createState(CD2);
-  const mv = G.moveTo(s, CD2, 'depot');
-  ok(mv.ok && mv.firstVisit, '首次进入物资库');
+  prepareCase2Depot(s, { crowbar: false });
+  ok(s.location === 'depot', '顺序解锁后首次进入物资库');
   const before = G.getClock(s);
   const deny = G.searchHotspot(s, CD2, 'depot', 'depot-hatch', { roles: ['expert'] });
   ok(!deny.ok && deny.needItem === 'crowbar', '没有撬棍无法搜查检修盖板');
@@ -424,9 +450,8 @@ section('11. 零号避难所：B2 门禁链');
   eq(G.getClock(s), 0, '门禁拒绝不扣移动时间');
   eq(s.location, 'control', '门禁拒绝不改变位置');
 
-  G.moveTo(s, CD2, 'quarters');
-  const pickFuse = G.searchHotspot(s, CD2, 'quarters', 'quarters-powerbox');
-  ok(pickFuse.ok && pickFuse.item && pickFuse.item.id === 'fuse' && G.hasItem(s, 'fuse'), '获得备用保险丝');
+  prepareCase2Depot(s, { crowbar: true });
+  ok(G.hasItem(s, 'fuse'), '获得备用保险丝');
 
   const wrongStep = G.applyDoorItem(s, CD2, 'b2-door', 'card-b2');
   ok(!wrongStep.ok && wrongStep.needItem === 'fuse', '未到步骤时使用门禁卡被拒绝');
@@ -447,8 +472,6 @@ section('11. 零号避难所：B2 门禁链');
   ok(!earlyCode.ok && earlyCode.nextStep && earlyCode.nextStep.flag === 'card', '前序步骤未完成不能输入权限码');
   eq(G.doorStatus(s, CD2, 'b2-door').failures, 0, '前序拒绝不计密码失败');
 
-  G.moveTo(s, CD2, 'control');
-  G.moveTo(s, CD2, 'depot');
   const pickCard = G.searchHotspot(s, CD2, 'depot', 'depot-belt');
   ok(pickCard.ok && pickCard.item && pickCard.item.id === 'card-b2', '从死者腰带获得 B2 门禁卡');
 
@@ -491,7 +514,13 @@ section('11. 零号避难所：B2 门禁链');
   ok(openAgain.ok && openAgain.already, '重复输入正确密码幂等');
   eq(G.getClock(s), clockBeforeOpen, '重复解锁不扣时');
 
-  G.moveTo(s, CD2, 'control');
+  const flowBlocked = G.moveTo(s, CD2, 'abandoned');
+  ok(!flowBlocked.ok && flowBlocked.locked && flowBlocked.roomLock, '门禁打开但顺序前置未完成时仍不能进入废弃区');
+  ok(G.searchHotspot(s, CD2, 'depot', 'depot-body').ok, '搜查物资库遗体 E01');
+  ok(G.searchHotspot(s, CD2, 'depot', 'depot-door').ok, '搜查物资库内门 E02');
+  ok(G.searchHotspot(s, CD2, 'depot', 'depot-hatch').ok, '撬开物资库地板盖板 E03');
+  ok(G.locationUnlocked(s, CD2, 'abandoned'), '完成顺序前置后废弃区解锁');
+  ok(G.moveTo(s, CD2, 'control').ok, '返回已访问的控制室');
   const clockBeforeAb = G.getClock(s);
   const ab = G.moveTo(s, CD2, 'abandoned');
   ok(ab.ok && ab.moved && ab.firstVisit, '解锁后可进入废弃区');
@@ -503,15 +532,14 @@ section('11. 零号避难所：B2 门禁链');
 section('12. 零号避难所：恢复供氧与结案前置');
 {
   const s = G.createState(CD2);
-  G.searchHotspot(s, CD2, 'control', 'control-toolbox');
-  G.moveTo(s, CD2, 'quarters');
-  G.searchHotspot(s, CD2, 'quarters', 'quarters-powerbox');
-  G.applyDoorItem(s, CD2, 'b2-door', 'fuse');
-  G.moveTo(s, CD2, 'control');
-  G.moveTo(s, CD2, 'depot');
+  prepareCase2Depot(s, { crowbar: true });
   G.searchHotspot(s, CD2, 'depot', 'depot-belt');
   const parts = G.searchHotspot(s, CD2, 'depot', 'depot-parts');
   ok(parts.ok && parts.item && parts.item.id === 'valve-handle' && G.hasItem(s, 'valve-handle'), '获得阀轮手柄');
+  G.searchHotspot(s, CD2, 'depot', 'depot-body');
+  G.searchHotspot(s, CD2, 'depot', 'depot-door');
+  G.searchHotspot(s, CD2, 'depot', 'depot-hatch');
+  G.applyDoorItem(s, CD2, 'b2-door', 'fuse');
   G.applyDoorItem(s, CD2, 'b2-door', 'card-b2');
   G.solveDoorCode(s, CD2, 'b2-door', '0400');
   ok(G.moveTo(s, CD2, 'abandoned').ok, '进入废弃区');
@@ -631,6 +659,230 @@ section('15. 零号避难所：存档兼容与字段保留');
   }), CD2);
   ok(junk !== null && JSON.stringify(junk.doors) === '{}', '过滤掉案件中不存在的门禁');
   eq(G.getClock(junk), G.getClock(s), '恢复后用时一致');
+}
+
+
+/* ---------- 16. 地点顺序解锁与门禁兼容 ---------- */
+section('16. 地点顺序解锁与门禁兼容');
+{
+  const s = G.createState(CD);
+  ok(G.locationUnlocked(s, CD, 'study'), 'case1 首地点默认开放');
+  const c1 = G.moveTo(s, CD, 'corridor');
+  ok(!c1.ok && c1.locked && c1.roomLock, 'case1 初始不能直接前往走廊');
+  eq(c1.roomLock.previousId, 'study', '锁定信息指向顺序前一地点');
+  eq(c1.roomLock.met, 0, '初始前置满足 0 项');
+  eq(c1.roomLock.total, 2, '走廊需要 2 项前置');
+  const jump = G.moveTo(s, CD, 'courtyard');
+  ok(!jump.ok && jump.locked && jump.roomLock && jump.roomLock.previousId === 'guestroom', '不能跳序前往庭院');
+  ok(!G.locationUnlocked(s, CD, 'parlor'), '未走访走廊前客厅锁定');
+  ok(!G.locationUnlocked(s, CD, 'courtyard'), '未解锁前庭院锁定');
+  G.searchHotspot(s, CD, 'study', 'study-body');
+  const partial = G.roomLockInfo(s, CD, 'corridor');
+  ok(partial && partial.met === 1 && partial.total === 2 && !partial.conditionsMet, '完成部分前置时记录进度');
+  G.searchHotspot(s, CD, 'study', 'study-door');
+  ok(G.locationUnlocked(s, CD, 'corridor'), '满足全部前置后走廊解锁');
+  const skipCheck = G.roomLockInfo(s, CD, 'parlor');
+  ok(skipCheck && !skipCheck.previousVisited && skipCheck.previousId === 'corridor', '按顺序检查前一地点是否已走访');
+  ok(G.moveTo(s, CD, 'corridor').ok, '解锁后可进入走廊');
+  ok(G.moveTo(s, CD, 'study').ok, '已访问地点可随时回访');
+
+  const legacy = G.createState(CD);
+  legacy.visitedLocations.push('corridor');
+  ok(G.locationUnlocked(legacy, CD, 'corridor'), '旧存档已访问地点不追溯锁定');
+  ok(G.moveTo(legacy, CD, 'corridor').ok, '旧存档可返回已访问地点');
+
+  const s2 = G.createState(CD2);
+  ok(G.locationUnlocked(s2, CD2, 'control'), 'case2 控制室默认开放');
+  const q1 = G.moveTo(s2, CD2, 'quarters');
+  ok(!q1.ok && q1.roomLock, 'case2 初始不能直接前往生活舱');
+  ok(!G.locationUnlocked(s2, CD2, 'depot'), 'case2 不能跳序前往物资库');
+  G.searchHotspot(s2, CD2, 'control', 'control-airlock');
+  ok(G.roomLockInfo(s2, CD2, 'quarters').met === 1, 'case2 生活舱前置进度 1/2');
+  G.searchHotspot(s2, CD2, 'control', 'control-console');
+  ok(G.locationUnlocked(s2, CD2, 'quarters'), 'case2 生活舱解锁');
+  ok(G.moveTo(s2, CD2, 'quarters').ok, 'case2 可进入生活舱');
+  ok(G.moveTo(s2, CD2, 'control').ok, 'case2 可返回已访问控制室');
+
+  const legacy2 = G.createState(CD2);
+  legacy2.visitedLocations.push('depot');
+  ok(G.locationUnlocked(legacy2, CD2, 'depot'), 'case2 旧存档已访问地点不追溯锁定');
+
+  const bypassState = G.createState(CD2);
+  prepareCase2Depot(bypassState, { crowbar: true });
+  G.searchHotspot(bypassState, CD2, 'depot', 'depot-body');
+  G.searchHotspot(bypassState, CD2, 'depot', 'depot-door');
+  G.searchHotspot(bypassState, CD2, 'depot', 'depot-hatch');
+  ok(G.locationUnlocked(bypassState, CD2, 'abandoned'), '满足顺序前置后废弃区标记解锁');
+  const bypass = G.moveTo(bypassState, CD2, 'abandoned');
+  ok(!bypass.ok && bypass.locked && bypass.door && bypass.door.id === 'b2-door', '从物资库进入废弃区仍需打开 B2 门禁');
+  eq(bypassState.location, 'depot', '绕过门禁失败不改变位置');
+  ok(G.searchHotspot(bypassState, CD2, 'depot', 'depot-belt').ok, '取得 B2 门禁卡');
+  ok(G.applyDoorItem(bypassState, CD2, 'b2-door', 'fuse').ok, '装入保险丝');
+  ok(G.applyDoorItem(bypassState, CD2, 'b2-door', 'card-b2').ok, '刷 B2 门禁卡');
+  ok(G.solveDoorCode(bypassState, CD2, 'b2-door', '0400').ok, '输入权限码开门');
+  ok(G.moveTo(bypassState, CD2, 'abandoned').ok, '打开门禁后可从物资库进入废弃区');
+}
+
+/* ---------- 17. 雨夜书房：嫌疑人逐步开放问话 ---------- */
+section('17. 雨夜书房：嫌疑人逐步开放问话');
+{
+  const s = G.createState(CD);
+  ok(G.suspectUnlocked(s, CD, 'zhou'), '周福开局可问话');
+  const fireLocked = G.askQuestion(s, CD, 'zhou-fire');
+  ok(!fireLocked.ok && fireLocked.missing && fireLocked.missing.indexOf('E07') >= 0, 'zhou-fire 需先获得 E07');
+  const seeLocked = G.askQuestion(s, CD, 'zhou-see', { roles: ['reporter'] });
+  ok(!seeLocked.ok && seeLocked.missing && seeLocked.missing.indexOf('E02') >= 0, 'zhou-see 需先获得 E02');
+  ok(!G.suspectUnlocked(s, CD, 'gu'), '顾怀之需先到二楼走廊');
+  const lockGu = G.suspectLockInfo(s, CD, 'gu');
+  ok(lockGu && lockGu.missing.indexOf('visited:corridor') >= 0, '顾怀之锁定原因是尚未走访二楼走廊');
+  const denied = G.askQuestion(s, CD, 'gu-alibi');
+  ok(!denied.ok && denied.suspectLock, '未解锁嫌疑人问话被引擎拒绝');
+  eq(G.getClock(s), 0, '问话被拒不计时');
+  ok(G.suspectLockInfo(s, CD, 'qiu') && G.suspectLockInfo(s, CD, 'su') && G.suspectLockInfo(s, CD, 'bo'), '林素秋/苏曼卿/沈伯远初始锁定');
+
+  G.addEvidence(s, CD, 'E01', 'test');
+  G.addEvidence(s, CD, 'E03', 'test');
+  ok(G.moveTo(s, CD, 'corridor').ok, '进入二楼走廊');
+  ok(G.conditionMet(s, 'visited:corridor'), 'visited: 条件可识别已访问地点');
+  ok(G.suspectUnlocked(s, CD, 'gu'), '走访走廊后顾怀之开放');
+  ok(G.askQuestion(s, CD, 'gu-alibi').ok, '解锁后可询问顾怀之');
+
+  G.searchHotspot(s, CD, 'corridor', 'corridor-photo');
+  G.searchHotspot(s, CD, 'corridor', 'corridor-rack');
+  G.searchHotspot(s, CD, 'corridor', 'corridor-carpet');
+  ok(G.moveTo(s, CD, 'parlor').ok, '进入客厅');
+  ok(G.suspectUnlocked(s, CD, 'qiu') && G.suspectUnlocked(s, CD, 'su'), '走访客厅后林素秋与苏曼卿开放');
+  const suSeeLocked = G.askQuestion(s, CD, 'su-see', { roles: ['reporter'] });
+  ok(!suSeeLocked.ok && suSeeLocked.missing && suSeeLocked.missing.indexOf('E13') >= 0, 'su-see 需先获得 E13');
+  G.addEvidence(s, CD, 'E13', 'test');
+  const suSeeOk = G.askQuestion(s, CD, 'su-see', { roles: ['reporter'] });
+  ok(suSeeOk.ok && suSeeOk.evidence.id === 'T02', '获得 E13 后可问出 su-see → T02');
+  ok(!G.suspectUnlocked(s, CD, 'bo'), '沈伯远在走访庭院后才开放');
+  ok(G.suspectLockInfo(s, CD, 'bo').message.indexOf('庭院') >= 0, '锁定提示写明需前往庭院');
+  ok(G.conditionLabel(CD, 'visited:parlor').indexOf('客厅') >= 0, '条件说明包含地点名');
+
+  const legacy = G.createState(CD);
+  legacy.interrogations['gu-alibi'] = true;
+  const re = G.askQuestion(legacy, CD, 'gu-alibi');
+  ok(re.ok && re.already, '旧存档已问过的话题保持幂等回看');
+
+  const s2 = G.createState(CD2);
+  ok(G.suspectUnlocked(s2, CD2, 'he') && G.suspectUnlocked(s2, CD2, 'gui'), '零号避难所嫌疑人无需前置解锁');
+}
+
+/* ---------- 18. 绣春刀：门禁顺序、动态热点、密信与纯合作解谜 ---------- */
+section('18. 绣春刀：门禁顺序、动态热点、密信与纯合作解谜');
+{
+  const CD3 = globalThis.CD_CASES['xiuchun-dao'];
+  const s = G.createState(CD3);
+  ok(CD3.noInterrogation === true, '绣春刀声明无问话');
+  ok(!Array.isArray(CD3.suspects) || CD3.suspects.length === 0, '绣春刀没有嫌疑人数据');
+  ok(CD3.navMode === 'doors', '绣春刀使用走门导航');
+  CD3.locations.forEach(function (l) {
+    ok(Array.isArray(l.portals) && l.portals.length > 0, l.id + ' 配置了门传送点');
+  });
+  eq(G.visibleLetters(s, CD3).map(function (l) { return l.id; }).join(','), 'letter-order', '开局只收到第一封密信');
+  eq(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).length, 4, '前院初始只显示 4 个热点');
+  const hiddenWell = G.getHotspot(CD3, 'gate', 'gate-well-bundle').hotspot;
+  ok(G.hotspotVisible(s, CD3, hiddenWell) === false, '井底包裹初始隐藏');
+  const preSearch = G.searchHotspot(s, CD3, 'gate', 'gate-well-bundle');
+  ok(!preSearch.ok && preSearch.hidden, '隐藏热点不可直接搜查');
+  eq(G.getClock(s), 0, '被拒搜查不计时');
+  const gateMove = G.moveTo(s, CD3, 'hall');
+  ok(!gateMove.ok && gateMove.locked && gateMove.door && gateMove.door.id === 'hall-door', '未开门前不能进入万剑厅');
+  ok(!G.locationUnlocked(s, CD3, 'library') && !G.locationUnlocked(s, CD3, 'tower'), '后续房间未解锁');
+
+  function searchAllIn(locId) {
+    const loc = G.getLocation(CD3, locId);
+    const vis = G.visibleHotspots(s, CD3, loc);
+    vis.forEach(function (h) {
+      if (h.puzzle) return;
+      const res = G.searchHotspot(s, CD3, locId, h.id, h.role ? { roles: [h.role] } : undefined);
+      ok(res.ok, '搜查 ' + locId + '/' + h.id);
+    });
+  }
+  function searchNamed(locId, hid) {
+    const h = G.getHotspot(CD3, locId, hid).hotspot;
+    const res = G.searchHotspot(s, CD3, locId, hid, h.role ? { roles: [h.role] } : undefined);
+    ok(res.ok, '搜查 ' + locId + '/' + hid);
+    return res;
+  }
+
+  searchAllIn('gate');
+  eq(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).length, 4, '完成普通线索后隐藏热点仍不出现');
+  ok(G.solveDoorCode(s, CD3, 'hall-door', '7395').ok, '解开前院正门 7395');
+  ok(G.moveTo(s, CD3, 'hall').ok, '打开正门后可进入万剑厅');
+  ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-gate'; }), '开启正门后收到第二封密信');
+  ok(!G.visibleHotspots(s, CD3, G.getLocation(CD3, 'hall')).some(function (h) { return h.id === 'hall-compartment'; }), '暗格初始隐藏');
+
+  searchAllIn('hall');
+  ok(G.solveDoorCode(s, CD3, 'library-door', '3975').ok, '解开藏书阁门 3975');
+  ok(G.moveTo(s, CD3, 'library').ok, '进入藏书阁');
+  searchNamed('library', 'library-shelf');
+  ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'hall')).some(function (h) { return h.id === 'hall-compartment'; }), '调查书架后老房间出现新暗格');
+  ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-hall-key'; }), '发现书架后收到回厅密信');
+  const earlyKey = G.searchHotspot(s, CD3, 'hall', 'hall-compartment');
+  ok(!earlyKey.ok, '不在万剑厅时不能搜查暗格');
+  ok(G.moveTo(s, CD3, 'hall').ok, '可返回万剑厅');
+  const keyRes = searchNamed('hall', 'hall-compartment');
+  ok(keyRes.item && keyRes.item.id === 'bronze-key' && G.hasItem(s, 'bronze-key'), '暗格取得药庐铜钥');
+  ok(G.moveTo(s, CD3, 'library').ok, '返回藏书阁');
+  searchAllIn('library');
+  const keyStep = G.applyDoorItem(s, CD3, 'pharmacy-door', 'bronze-key');
+  ok(keyStep.ok, '药庐门使用铜钥');
+  ok(!G.hasItem(s, 'bronze-key'), '铜钥使用后消耗');
+  ok(G.solveDoorCode(s, CD3, 'pharmacy-door', '4319').ok, '输入药庐门权限码 4319');
+  ok(G.moveTo(s, CD3, 'pharmacy').ok, '进入药庐');
+  searchAllIn('pharmacy');
+  ok(G.hasFlag(s, 'well-drained'), '药炉改道后写入排水标记');
+  ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'gate')).some(function (h) { return h.id === 'gate-well-bundle'; }), '排水后前院古井出现新热点');
+  ok(G.visibleLetters(s, CD3).some(function (l) { return l.id === 'letter-well'; }), '排水后收到古井密信');
+  ok(G.moveTo(s, CD3, 'gate').ok, '返回前院');
+  const fishRes = searchNamed('gate', 'gate-well-bundle');
+  ok(fishRes.item && fishRes.item.id === 'jade-fish' && G.hasItem(s, 'jade-fish'), '井底取得玉鱼符');
+  ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'library')).some(function (h) { return h.id === 'library-cache'; }), '取得玉鱼符后藏书阁暗格出现');
+  ok(G.moveTo(s, CD3, 'library').ok, '返回藏书阁');
+  searchNamed('library', 'library-cache');
+  ok(G.hasEvidence(s, 'E13'), '取得藏书阁暗格关键证物');
+  ok(G.moveTo(s, CD3, 'pharmacy').ok, '回到药庐');
+  const fishStep = G.applyDoorItem(s, CD3, 'tower-door', 'jade-fish');
+  ok(fishStep.ok && G.hasItem(s, 'jade-fish'), '听风塔门使用玉鱼符且不消耗');
+  ok(G.solveDoorCode(s, CD3, 'tower-door', '3752').ok, '输入听风塔门权限码 3752');
+  ok(G.moveTo(s, CD3, 'tower').ok, '进入听风塔');
+  searchAllIn('tower');
+  const earlyChamber = G.searchHotspot(s, CD3, 'tower', 'tower-chamber');
+  ok(!earlyChamber.ok && earlyChamber.hidden, '未解星盘前暗室不可搜查');
+  const pz = G.solvePuzzle(s, CD3, 'tower', 'tower-array', '2955');
+  ok(pz.ok, '解开听风塔星盘 2955');
+  ok(G.visibleHotspots(s, CD3, G.getLocation(CD3, 'tower')).some(function (h) { return h.id === 'tower-chamber'; }), '解开星盘后暗室出现');
+  searchNamed('tower', 'tower-chamber');
+  ok(G.hasFlag(s, 'master-rescued'), '暗室救出庄主写入标记');
+  const letterIds = G.visibleLetters(s, CD3).map(function (l) { return l.id; });
+  eq(letterIds.length, CD3.letters.length, '全部解谜完成后 10 封密信均可见');
+  ok(letterIds.indexOf('letter-array') >= 0 && letterIds.indexOf('letter-rescue') >= 0 && letterIds.indexOf('letter-cache') >= 0, '关键节点密信均可触发');
+  ok(letterIds.indexOf('letter-hall-key') > letterIds.indexOf('letter-library'), '密信按解谜顺序解锁');
+
+  const evCount = Object.keys(s.evidences).length;
+  eq(evCount, CD3.evidences.length, '走完全流程可收集全部 20 件证物');
+  const pending = [];
+  Object.keys(s.searched).forEach(function (id) {});
+  CD3.locations.forEach(function (l) { (l.hotspots || []).forEach(function (h) { if (!s.searched[h.id]) pending.push(h.id); }); });
+  eq(pending.length, 0, '全部热点（含动态隐藏热点）均已搜查');
+  const replay = G.getReplay(s, CD3);
+  ok(replay && replay.missedEvidence.length === 0, '复盘中无遗漏证物');
+
+  const ans = {};
+  CD3.solution.questions.forEach(function (q) { ans[q.id] = q.type === 'multi' ? q.answer.slice() : q.answer; });
+  const noFlag = G.createState(CD3);
+  const flagBlocked = G.submitReport(noFlag, CD3, ans);
+  ok(!flagBlocked.ok && flagBlocked.missingFlags && flagBlocked.missingFlags.indexOf('master-rescued') >= 0, '未救出庄主不能提交结案');
+  const sub = G.submitReport(s, CD3, ans);
+  ok(sub.ok && s.phase === 'closed' && s.result, '救出庄主后提交结案完成');
+  ok(G.getClock(s) <= CD3.clock.budget, '全流程用时不超过预算');
+  ok(!G.isTimedOut(s, CD3), '无截止时间的密室案不会超时');
+
+  const noAnswer = G.submitReport(G.createState(CD3), CD3, {});
+  ok(!noAnswer.ok, '未完成逃生与结案题时被拒绝');
 }
 
 /* ---------- 汇总 ---------- */

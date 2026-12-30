@@ -14,8 +14,10 @@ const { chromium } = require('playwright');
 
 require('./case-001-rainy-study.js');
 require('./case-002-zero-shelter.js');
+require('./case-003-xiuchun-dao.js');
 const CD = globalThis.CD_CASES['rainy-study'];
 const CD2 = globalThis.CD_CASES['zero-shelter'];
+const CD3 = globalThis.CD_CASES['xiuchun-dao'];
 // 步骤 6 生成零号避难所资源前，测试对缺失图片返回占位图；资源落地后自动走真实文件。
 const PLACEHOLDER_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -120,6 +122,43 @@ async function readSave(page, caseId) {
   }, key);
 }
 
+async function seedSave(page, caseId, spec) {
+  const key = 'co-detectives-save-v1:' + (caseId || 'rainy-study');
+  return await page.evaluate(function (args) {
+    try {
+      const raw = localStorage.getItem(args.key);
+      if (!raw) return false;
+      const obj = JSON.parse(raw);
+      const st = obj && obj.state;
+      if (!st) return false;
+      st.visitedLocations = Array.isArray(st.visitedLocations) ? st.visitedLocations : [];
+      st.evidences = st.evidences || {};
+      st.searched = st.searched || {};
+      (args.spec.visited || []).forEach(function (id) {
+        if (st.visitedLocations.indexOf(id) < 0) st.visitedLocations.push(id);
+      });
+      (args.spec.evidences || []).forEach(function (id) {
+        if (!st.evidences[id]) st.evidences[id] = { by: 'any', t: 0 };
+      });
+      (args.spec.searched || []).forEach(function (id) {
+        if (!st.searched[id]) st.searched[id] = { by: 'any', t: 0 };
+      });
+      localStorage.setItem(args.key, JSON.stringify(obj));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }, { key: key, spec: spec || {} });
+}
+
+async function reloadContinue(page, selector, timeout) {
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForSelector('.landing');
+  await page.click('[data-act="continue"]');
+  await page.waitForSelector('.play');
+  if (selector) await page.waitForSelector(selector, { timeout: timeout || 20000 });
+}
+
 async function main() {
   fs.mkdirSync(SHOTS, { recursive: true });
   const server = await startServer();
@@ -173,8 +212,15 @@ async function main() {
     section('1. 案卷选择与落地页');
     await page.goto(base, { waitUntil: 'load' });
     await page.waitForSelector('.cases-page');
+    // 1~12 节验证雨夜书房的 2D 流程，先关闭 3D 漫游；3D 流程在末尾单独验证
+    await page.evaluate(function () {
+      try { localStorage.setItem('co-detectives-room3d', '0'); } catch (e) {}
+    });
     check((await page.title()).indexOf('合议侦探') >= 0, '案卷选择页标题为合议侦探');
-    check(await page.locator('.case-card').count() === 2, '案卷选择页展示 2 个案卷卡片');
+    check(await page.locator('.case-card').count() === 3, '案卷选择页展示 3 个案卷卡片');
+    check((await page.locator('.case-card[data-case="xiuchun-dao"] .case-card-title').innerText()).indexOf('绣春刀') >= 0, '第三卷卡片展示标题《绣春刀》');
+    check((await page.locator('.case-card[data-case="xiuchun-dao"] .case-card-no').innerText()).indexOf('003') >= 0, '第三卷卡片展示案卷 003');
+    check((await page.locator('.case-card[data-case="xiuchun-dao"] .case-card-intro').innerText()).length > 20, '第三卷卡片展示简介');
     check((await page.locator('.case-card[data-case="rainy-study"] .case-card-title').innerText()).indexOf('雨夜书房') >= 0, '案卷卡片展示标题');
     check((await page.locator('.case-card[data-case="rainy-study"] .case-card-intro').innerText()).length > 20, '案卷卡片展示简介');
     check((await page.locator('.case-card[data-case="zero-shelter"] .case-card-title').innerText()).indexOf('零号避难所') >= 0, '第二卷卡片展示标题《零号避难所》');
@@ -220,6 +266,14 @@ async function main() {
     check((await page.locator('.pill-clock b').innerText()) === '0', '初始用时为 0');
     await noOverflow(page, '调查页 390');
     await shot('03-scene-study.png');
+
+    await page.click('[data-act="open-roles"]');
+    await page.waitForSelector('.role-card');
+    check((await page.locator('.note-box').count()) === 4 && (await page.locator('.note-box.is-empty').count()) === 4 && (await page.locator('.note-box li').count()) === 0, '雨夜书房开场 4 个身份的随身笔记均为空白');
+    const rolesStartText = await page.locator('#modal-root').innerText();
+    check(rolesStartText.indexOf('5℃') < 0 && rolesStartText.indexOf('沈家旧档') < 0 && rolesStartText.indexOf('老式铜锁') < 0, '雨夜书房开场不提前展示未解锁的随身笔记');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
     await page.click('[data-hotspot="study-body"]');
     await page.waitForSelector('.sheet');
@@ -271,6 +325,13 @@ async function main() {
     await page.waitForSelector('.role-card');
     check((await page.locator('.role-card').count()) === 4, '案卷展示全部 4 个身份');
     check((await page.locator('.dossier-suspect').count()) === 5, '案卷展示 5 名嫌疑人');
+    check((await page.locator('.note-box').count()) === 4 && (await page.locator('.note-box.is-empty').count()) === 2 && (await page.locator('.note-box li').count()) === 2, '雨夜书房获得尸检报告与控告草稿后仅解锁对应 2 条随身笔记');
+    const forensicEarlyText = await page.locator('.role-card[data-role="forensic"] .note-box').innerText();
+    check(forensicEarlyText.indexOf('O 型') >= 0 && forensicEarlyText.indexOf('5℃') < 0, '法医随身笔记按已获证物逐条解锁');
+    const reporterEarlyText = await page.locator('.role-card[data-role="reporter"] .note-box').innerText();
+    check(reporterEarlyText.indexOf('合伙经营钱庄') >= 0 && reporterEarlyText.indexOf('苏曼卿是沈家世交') < 0, '走访随身笔记按已获证物逐条解锁');
+    const rolesPartialText = await page.locator('#modal-root').innerText();
+    check(rolesPartialText.indexOf('5℃') < 0 && rolesPartialText.indexOf('沈家旧档') < 0 && rolesPartialText.indexOf('老式铜锁') < 0, '雨夜书房未解锁的随身笔记仍不展示');
     await shot('08-roles.png');
     await page.click('.sheet-close');
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
@@ -279,9 +340,14 @@ async function main() {
     section('5. 问话前检查');
     await page.click('.bottom-nav [data-act="open-interrogation"]');
     await page.waitForSelector('.suspect-chip');
+    check((await page.locator('.suspect-chip.is-locked').count()) === 4, '开局仅周福可问话，其余 4 名嫌疑人锁定');
+    check((await page.locator('.suspect-chip.active').getAttribute('data-suspect')) === 'zhou', '问话默认选中已开放的周福');
     await page.click('.suspect-chip[data-suspect="gu"]');
-    await page.waitForSelector('.q-item.locked');
-    check((await page.locator('.q-item.locked').count()) > 0, '缺少证物的话题显示为锁定');
+    await page.waitForFunction(function () {
+      const t = document.getElementById('toast');
+      return t && t.className.indexOf('show') >= 0 && t.innerText.indexOf('顾怀之') >= 0 && t.innerText.indexOf('二楼走廊') >= 0;
+    });
+    check((await page.locator('.suspect-chip.active').getAttribute('data-suspect')) === 'zhou', '点击锁定嫌疑人只提示不切换');
     await page.click('.sheet-close');
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
@@ -328,6 +394,7 @@ async function main() {
     section('7. 问完所有话题');
     await page.click('.bottom-nav [data-act="open-interrogation"]');
     await page.waitForSelector('.suspect-chip');
+    check((await page.locator('.suspect-chip.is-locked').count()) === 0, '走访全部地点后所有嫌疑人问话均已开放');
     let askedClicks = 0;
     for (let pass = 0; pass < 6; pass++) {
       let clickedThisPass = 0;
@@ -356,11 +423,26 @@ async function main() {
     await page.click('.sheet-close');
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
+    await page.click('[data-act="open-roles"]');
+    await page.waitForSelector('.role-card');
+    check((await page.locator('.note-box.is-empty').count()) === 0 && (await page.locator('.note-box li').count()) === 10, '雨夜书房线索齐备后 10 条随身笔记全部补记');
+    check((await page.locator('.role-card[data-role="forensic"] .note-box').innerText()).indexOf('5℃') >= 0 && (await page.locator('.role-card[data-role="inspector"] .note-box li').count()) === 3, '获得对应证物后各身份随身笔记随线索补记');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+
     /* ---------- 8. 证据板与推理配对 ---------- */
     section('8. 证据板与推理配对');
     await page.click('.bottom-nav [data-act="open-board"]');
     await page.waitForSelector('.ev-grid');
     check((await page.locator('.ev-grid .ev-tile').count()) === 20, '证据板展示 20 件证物');
+    const evOrder = await page.locator('.ev-grid .ev-tile').evaluateAll(function (nodes) {
+      return nodes.map(function (n) { return n.getAttribute('data-evidence'); });
+    });
+    const boardSave = await readSave(page);
+    const evTimes = evOrder.map(function (id) { return boardSave.evidences[id] && boardSave.evidences[id].t; });
+    check(evOrder[0] !== 'E01' && evOrder[evOrder.length - 1] === 'E01' && evTimes.every(function (t, i) {
+      return typeof t === 'number' && (i === 0 || evTimes[i - 1] >= t);
+    }), '证据板证物按获得时间倒序排列（最新在前）');
     await shot('11-board-evidence.png');
     await page.click('.ev-grid [data-evidence="E01"]');
     await page.waitForSelector('.ev-detail-img');
@@ -369,6 +451,10 @@ async function main() {
     await page.click('[data-act="board-tab"][data-tab="inference"]');
     await page.waitForSelector('.ev-grid.compact');
     check((await page.locator('.ev-grid.compact .ev-tile').count()) === 20, '推理配对可选 20 件证物');
+    const compactOrder = await page.locator('.ev-grid.compact .ev-tile').evaluateAll(function (nodes) {
+      return nodes.map(function (n) { return n.getAttribute('data-evidence'); });
+    });
+    check(compactOrder.join(',') === evOrder.join(','), '推理配对证物列表同样按获得时间倒序排列');
     await shot('12-board-inference.png');
     await page.evaluate(function () { document.querySelector('.sheet-body').__partial = 'board'; });
 
@@ -533,6 +619,13 @@ async function main() {
     check((await page.locator('.loc-tab').count()) === 5, '零号避难所有 5 个地点标签');
     check((await page.locator('.loc-tab.active[data-location="control"]').count()) === 1, '初始位于中央控制室');
     check((await page.locator('.loc-tab.is-locked[data-location="abandoned"]').count()) === 1, '废弃区 B2 初始显示锁定');
+    await page.click('[data-act="open-roles"]');
+    await page.waitForSelector('.role-card');
+    check((await page.locator('.note-box').count()) === 4 && (await page.locator('.note-box.is-empty').count()) === 4 && (await page.locator('.note-box li').count()) === 0, '零号避难所开场 4 个身份的随身笔记均为空白');
+    const rolesStartText2 = await page.locator('#modal-root').innerText();
+    check(rolesStartText2.indexOf('N-317') < 0 && rolesStartText2.indexOf('机械应急锁') < 0 && rolesStartText2.indexOf('阀轮手柄') < 0, '零号避难所开场不提前展示未解锁的随身笔记');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
     check((await page.locator('.loc-tab[data-location="abandoned"] .loc-lock').innerText()) === '锁', '锁定地点带锁图标');
     check((await page.locator('.pill-oxygen b').innerText()) === '130', '初始供氧剩余 130 分钟');
     check((await page.locator('.item-slot').count()) === 4, '场景底部展示 4 格道具栏');
@@ -654,8 +747,33 @@ async function main() {
     await page.click('.sheet-close');
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
+    check((await page.locator('.loc-tab.is-room-locked[data-location="quarters"]').count()) === 1, '未满足前置时生活舱标签显示顺序未解锁');
+    check((await page.locator('.loc-tab[data-location="quarters"] .loc-tab-meta').innerText()).indexOf('顺序未解锁') >= 0, '生活舱标签 meta 标注顺序未解锁');
+    await page.click('.loc-tab[data-location="quarters"]');
+    await page.waitForFunction(function () {
+      const t = document.getElementById('toast');
+      return t && t.textContent.indexOf('尚未解锁') >= 0;
+    });
+    check((await page.locator('.loc-tab.active[data-location="control"]').count()) === 1, '顺序未解锁时点击生活舱不会移动');
+
+    await page.click('[data-hotspot="control-airlock"]');
+    await page.waitForSelector('.sheet [data-act="do-search"]');
+    await page.click('.sheet [data-act="do-search"]');
+    await page.waitForSelector('.ev-inline');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    await page.click('[data-hotspot="control-console"]');
+    await page.waitForSelector('.sheet [data-act="do-search"]');
+    await page.click('.sheet [data-act="do-search"]');
+    await page.waitForSelector('.ev-inline');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    check((await page.locator('.loc-tab.is-room-locked[data-location="quarters"]').count()) === 0, '获得 E04/E06 后生活舱顺序解锁');
+    check((await page.locator('.pill-oxygen b').innerText()) === '111', '补搜气闸终端与总控台后供氧剩余 111');
+
     await page.click('.loc-tab[data-location="quarters"]');
     await page.waitForSelector('.loc-tab.active[data-location="quarters"]');
+    check((await page.locator('.pill-oxygen b').innerText()) === '108', '首次进入生活舱扣 3 分钟，供氧剩余 108');
     await page.click('.scene-tip [data-act="toggle-scene-tip"]');
     await page.click('[data-hotspot="quarters-powerbox"]');
     await page.waitForSelector('.sheet [data-act="do-search"]');
@@ -668,8 +786,47 @@ async function main() {
     await page.click('.sheet-close');
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
+    check((await page.locator('.loc-tab.is-room-locked[data-location="medbay"]').count()) === 1, '仅搜配电箱时医疗舱仍顺序未解锁');
+    await page.click('[data-hotspot="quarters-he-locker"]');
+    await page.waitForSelector('.sheet [data-act="do-search"]');
+    await page.click('.sheet [data-act="do-search"]');
+    await page.waitForSelector('.ev-inline, .hs-text');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    await page.click('[data-hotspot="quarters-purifier"]');
+    await page.waitForSelector('.sheet [data-act="do-search"]');
+    await page.click('.sheet [data-act="do-search"]');
+    await page.waitForSelector('.ev-inline, .hs-text');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    check((await page.locator('.loc-tab.is-room-locked[data-location="medbay"]').count()) === 0, '搜完生活舱三处前置后医疗舱顺序解锁');
+    check((await page.locator('.pill-oxygen b').innerText()) === '99', '生活舱三处搜查后供氧剩余 99');
+
+    await page.click('.loc-tab[data-location="medbay"]');
+    await page.waitForSelector('.loc-tab.active[data-location="medbay"]');
+    check((await page.locator('.pill-oxygen b').innerText()) === '96', '首次进入医疗舱扣 3 分钟，供氧剩余 96');
+    await page.click('[data-hotspot="medbay-archive"]');
+    await page.waitForSelector('.sheet [data-act="do-search"]');
+    await page.click('.sheet [data-act="do-search"]');
+    await page.waitForSelector('.ev-inline');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+
+    await page.click('[data-hotspot="medbay-cabinet"]');
+    await page.waitForSelector('#puzzleCode');
+    const medbayPuzzleText = await page.locator('.sheet').innerText();
+    check(medbayPuzzleText.indexOf('N-317') < 0 && medbayPuzzleText.indexOf('317') < 0, '药柜密码弹窗不直接写出病历号末三位');
+    check(medbayPuzzleText.indexOf('病历号末三位') >= 0, '药柜密码弹窗仅提示便签规则');
+    await page.fill('#puzzleCode', '317');
+    await page.click('.puzzle-form button[type="submit"]');
+    await page.waitForSelector('.ev-inline');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    check((await page.locator('.loc-tab.is-room-locked[data-location="depot"]').count()) === 0, '获得 E10/E12 后物资库顺序解锁');
+
     await page.click('.loc-tab[data-location="depot"]');
     await page.waitForSelector('.loc-tab.active[data-location="depot"]');
+    check((await page.locator('.pill-oxygen b').innerText()) === '87', '首次进入物资库扣 3 分钟，供氧剩余 87');
     check(await page.locator('.scene-tip.is-collapsed').count() === 1 && await page.locator('.scene-tip-body').isHidden(), '切换地点后现场提示保持折叠');
     await page.click('.scene-tip [data-act="toggle-scene-tip"]');
     check(await page.locator('.scene-tip-body').isVisible(), '切换地点后可手动展开现场提示');
@@ -704,9 +861,33 @@ async function main() {
     await page.click('.sheet-close');
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
+    await page.click('[data-hotspot="depot-body"]');
+    await page.waitForSelector('.sheet [data-act="do-search"]');
+    await page.click('.sheet [data-act="do-search"]');
+    await page.waitForSelector('.ev-inline');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    await page.click('[data-hotspot="depot-door"]');
+    await page.waitForSelector('.sheet [data-act="do-search"]');
+    await page.click('.sheet [data-act="do-search"]');
+    await page.waitForSelector('.ev-inline');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    check((await page.locator('.loc-tab.is-room-locked[data-location="abandoned"]').count()) === 0, '获得 E01/E02/E03 后废弃区顺序解锁');
+
+    await page.click('[data-act="open-roles"]');
+    await page.waitForSelector('.role-card');
+    const expertNoteText = await page.locator('.role-card[data-role="expert"] .note-box').innerText();
+    check((await page.locator('.role-card[data-role="expert"] .note-box li').count()) === 3 && expertNoteText.indexOf('旧检修竖井') >= 0 && expertNoteText.indexOf('外壁') >= 0 && expertNoteText.indexOf('阀轮手柄') >= 0, '获得 E03、E06 与阀轮手柄后技师随身笔记解锁对应三条');
+    const forensicNoteText = await page.locator('.role-card[data-role="forensic"] .note-box').innerText();
+    check((await page.locator('.role-card[data-role="forensic"] .note-box li').count()) === 3 && forensicNoteText.indexOf('凹陷性骨折') >= 0 && forensicNoteText.indexOf('N-317') >= 0, '获得 E01 与 E10 后医官随身笔记解锁对应三条');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+
     await page.click('.loc-tab[data-location="control"]');
     await page.waitForSelector('.loc-tab.active[data-location="control"]');
-    check((await page.locator('.pill-oxygen b').innerText()) === '99', '返回已到访的控制室不额外耗时，供氧剩余 99');
+    check((await page.locator('.pill-oxygen b').innerText()) === '72', '返回已到访的控制室不额外耗时，供氧剩余 72');
+    check((await page.locator('.loc-tab.is-locked[data-location="abandoned"]').count()) === 1 && (await page.locator('.loc-tab[data-location="abandoned"] .loc-tab-meta').innerText()).indexOf('门禁锁定') >= 0, '在控制室看：顺序解锁但门禁未开的废弃区仍显示门禁锁定');
 
     await page.click('.bottom-nav [data-act="open-report"]');
     await page.waitForSelector('#reportForm');
@@ -721,6 +902,7 @@ async function main() {
     await page.click('.door-step.current [data-act="door-use-item"][data-item="fuse"]');
     await page.waitForSelector('.door-step.current [data-act="door-use-item"][data-item="card-b2"]');
     check((await page.locator('.item-slot.is-owned[data-item="fuse"]').count()) === 0, '装入保险丝后面板消耗该道具');
+    check((await page.locator('.item-slot.is-used[data-item="fuse"]').count()) === 1 && (await page.locator('.item-slot[data-item="fuse"] .item-slot-state').innerText()) === '已使用', '装入保险丝后道具栏显示已使用');
     await page.click('.door-step.current [data-act="door-use-item"][data-item="card-b2"]');
     await page.waitForSelector('#doorCode');
     const doorCodeText = await page.locator('.door-sheet').innerText();
@@ -730,7 +912,7 @@ async function main() {
     await page.click('.door-code-form button[type="submit"]');
     await page.waitForSelector('.door-code-form .form-error');
     check((await page.locator('.door-code-form .form-error').innerText()).indexOf('锁死') >= 0, '门禁错误权限码给出提示');
-    check((await page.locator('.pill-oxygen b').innerText()) === '95', '门禁输错扣 4 分钟后供氧剩余 95');
+    check((await page.locator('.pill-oxygen b').innerText()) === '68', '门禁输错扣 4 分钟后供氧剩余 68');
     await page.fill('#doorCode', '0400');
     await page.click('.door-code-form button[type="submit"]');
     await page.waitForSelector('.door-banner.open');
@@ -739,7 +921,7 @@ async function main() {
     await page.click('.door-sheet [data-act="move"][data-location="abandoned"]');
     await page.waitForSelector('.loc-tab.active[data-location="abandoned"]');
     check((await page.locator('.loc-tab.is-locked[data-location="abandoned"]').count()) === 0, '门禁解锁后可进入废弃区 B2');
-    check((await page.locator('.pill-oxygen b').innerText()) === '92', '首次进入废弃区扣 3 分钟，供氧剩余 92');
+    check((await page.locator('.pill-oxygen b').innerText()) === '65', '首次进入废弃区扣 3 分钟，供氧剩余 65');
 
     await page.click('[data-hotspot="abandoned-valve"]');
     await page.waitForSelector('.requires-box.owned');
@@ -781,9 +963,9 @@ async function main() {
     check((await page.locator('.review-item.ok').count()) === 7, '零号避难所 7 题全部正确');
     check((await page.locator('.timeline li').count()) === 11, '零号避难所复盘展示 11 条时间线');
     check((await page.locator('.truth-text').innerText()).indexOf('何志远') >= 0, '零号避难所真相包含凶手');
-    check((await page.locator('.score-total b').innerText()) === '83', '零号避难所总分 83（55 + 20 + 8）');
+    check((await page.locator('.score-total b').innerText()) === '88', '零号避难所总分 88（55 + 20 + 13）');
     check((await page.locator('.grade-stamp span').innerText()) === 'A', '零号避难所评级为 A');
-    check((await page.locator('.replay-card').nth(0).innerText()).indexOf('3/21') >= 0, '复盘显示已获 3/21 证物');
+    check((await page.locator('.replay-card').nth(0).innerText()).indexOf('9/21') >= 0, '复盘显示已获 9/21 证物');
     check((await page.locator('.replay-card').nth(1).innerText()).indexOf('0/14') >= 0, '复盘显示推理 0/14');
     await noOverflow(page, '零号避难所复盘页 390');
     await shot('28-case2-result.png', { fullPage: true });
@@ -856,15 +1038,13 @@ async function main() {
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
 
     await page.setViewportSize({ width: 390, height: 844 });
+    check((await page.locator('.loc-tab.is-room-locked[data-location="medbay"]').count()) === 1, '重新开始后医疗舱保持顺序未解锁');
     await page.click('.loc-tab[data-location="medbay"]');
-    await page.waitForSelector('.loc-tab.active[data-location="medbay"]');
-    await page.click('[data-hotspot="medbay-cabinet"]');
-    await page.waitForSelector('#puzzleCode');
-    const medbayPuzzleText = await page.locator('.sheet').innerText();
-    check(medbayPuzzleText.indexOf('N-317') < 0 && medbayPuzzleText.indexOf('317') < 0, '药柜密码弹窗不直接写出病历号末三位');
-    check(medbayPuzzleText.indexOf('病历号末三位') >= 0, '药柜密码弹窗仅提示便签规则');
-    await page.click('.sheet-close');
-    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    await page.waitForFunction(function () {
+      const t = document.getElementById('toast');
+      return t && t.textContent.indexOf('医疗舱') >= 0 && t.textContent.indexOf('解锁') >= 0;
+    });
+    check((await page.locator('.loc-tab.active[data-location="control"]').count()) === 1, '重新开始后直接前往医疗舱被顺序锁拦截');
 
     /* ---------- 17. 零号避难所：360° 全景层 ---------- */
     section('17. 零号避难所：360° 全景层');
@@ -972,6 +1152,9 @@ async function main() {
       return consoleSpot && consoleSpot.classList.contains('is-visible') && doorSpot && !doorSpot.classList.contains('is-visible');
     });
     check(true, 'resetView 重置回默认视角');
+
+    await seedSave(page, 'zero-shelter', { visited: ['quarters', 'medbay'], evidences: ['E10', 'E12'] });
+    await reloadContinue(page, '.pano-root[data-pano-ready="1"]', 15000);
 
     // 多节点地点：点击地面引导点在房间内走近
     await page.click('.loc-tab[data-location="depot"]');
@@ -1288,6 +1471,17 @@ async function main() {
     }) && fsTapSheet && fsTapSheet.height > 0, '全屏中点击热点自动退出全屏并正常显示检查点弹窗');
     await page.click('.sheet-close');
     await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+
+    // 为后续房间切换准备已解锁前置（不改变当前控制室位置与无道具状态）
+    await seedSave(page, 'zero-shelter', {
+      visited: ['quarters'],
+      evidences: ['E04', 'E06', 'E10', 'E12', 'E01', 'E02', 'E03'],
+      searched: ['quarters-powerbox', 'quarters-he-locker', 'quarters-purifier']
+    });
+    await reloadContinue(page, '.room3d-root[data-room3d-ready="1"][data-room3d-location="control"]', 20000);
+    await page.waitForFunction(function () {
+      return document.querySelectorAll('.room3d-spot').length === 8;
+    });
 
     // 临时移除地点 3D 定义后自动卸载，恢复定义并切回后重新挂载
     await page.evaluate(function () {
@@ -1947,6 +2141,411 @@ async function main() {
     check(savedKeysA.length > 0 && !savedKeysA.some(function (k) { return /room3d|pose|camera|yaw|pitch|player/i.test(k); }), '废弃区 B2 3D 相机与位置不写入存档 state');
 
     await page.waitForTimeout(120);
+
+    /* ---------- 23. 雨夜书房：书房 3D 房间漫游 ---------- */
+    section('23. 雨夜书房：书房 3D 房间漫游');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(function () {
+      try {
+        localStorage.removeItem('co-detectives-save-v1:rainy-study');
+        localStorage.removeItem('co-detectives-pano');
+        localStorage.removeItem('co-detectives-room3d');
+        localStorage.removeItem('co-detectives-case');
+      } catch (e) {}
+    });
+    await page.goto(base + '?case=rainy-study&pano=0', { waitUntil: 'load' });
+    await page.waitForSelector('.landing');
+    await page.click('[data-act="start"]');
+    await page.waitForSelector('.play');
+    await page.waitForSelector('.room3d-root[data-room3d-ready="1"]', { timeout: 20000 });
+    await page.waitForFunction(function () {
+      return document.querySelectorAll('.room3d-spot').length === 9;
+    });
+
+    check(await page.evaluate(function () {
+      const ids = ['study', 'corridor', 'parlor', 'guestroom', 'courtyard'];
+      return ids.every(function (id) {
+        const d = window.CD_ROOM3D_ROOMS && window.CD_ROOM3D_ROOMS[id];
+        return !!(d && typeof d.build === 'function' && d.anchors && d.bounds && d.spawn);
+      });
+    }), '雨夜书房 5 个地点均已注册 3D 房间定义');
+    check((await page.locator('.room3d-root').count()) === 1, '雨夜书房未设置偏好时默认进入并挂载 3D 房间层');
+    check((await page.locator('.room3d-canvas').count()) === 1, '书房 3D 房间层包含 1 个 WebGL canvas');
+    check((await page.locator('.room3d-root').getAttribute('data-room3d-location')) === 'study', '书房 3D 房间层记录当前地点 study');
+    check((await page.locator('.pano-root').count()) === 0, '书房 3D 漫游时不挂载 360° 全景');
+    check((await page.locator('.scene-img').count()) === 0, '书房 3D 漫游时不渲染 2D 场景图');
+    check((await page.locator('.room3d-spot').count()) === 9, '书房 9 个热点全部投影到 3D 叠加层');
+    check(await page.evaluate(function () {
+      const children = Array.prototype.slice.call(document.querySelectorAll('.room3d-layer > *'));
+      return children.length === 9 && children.every(function (el) {
+        return el.classList.contains('room3d-spot');
+      });
+    }), '书房 3D 叠加层只包含热点投影，无实体节点');
+    check((await page.locator('.scene-view-btn[data-act="toggle-room3d"]').count()) === 0, '书房 3D 模式隐藏退出漫游按钮');
+    check((await page.locator('.scene-view-btn[data-act="toggle-pano"]').count()) === 0, '书房 3D 漫游时隐藏全景切换按钮');
+    check((await page.locator('.scene-view-row').count()) === 0, '书房 3D 模式不展示视图切换按钮行');
+    check((await page.locator('.scene-tip').innerText()).indexOf('靠近可调查物时显示光标') >= 0, '书房 3D 模式提示靠近可调查物时显示光标');
+    check((await page.locator('.scene-tip-line').count()) >= 3, '书房 scene-tip 按内容分段展示');
+    check(await page.evaluate(function () {
+      const c = document.querySelector('.room3d-canvas');
+      const cs = getComputedStyle(c);
+      return cs.touchAction === 'none' && c.width > 0 && c.height > 0;
+    }), '书房 3D canvas 已渲染且禁用浏览器手势');
+    check(await page.evaluate(function () {
+      const s = document.querySelector('.room3d-stick');
+      return !!s && getComputedStyle(s).display === 'none';
+    }), '非触屏指针下隐藏虚拟摇杆');
+    check((await page.locator('.room3d-spot.is-visible').count()) === 0, '书房出生点远离热点时隐藏全部 3D 光标');
+    const poseS0 = await page.evaluate(function () { return window.CDRoom3D.getPose(); });
+    check(Math.abs(poseS0.x) < 0.01 && Math.abs(poseS0.z - 2.9) < 0.02 && Math.abs(poseS0.yaw) < 0.01, '书房 3D 初始位置与视角来自场景定义');
+    await shot('49-case1-room3d-study.png');
+
+    // 走近书桌后光标才出现
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(function () {
+      const p = window.CDRoom3D.getPose();
+      return p.z < 0.9 && document.querySelectorAll('.room3d-spot[data-hotspot="study-desk"].is-visible').length > 0;
+    }, null, { timeout: 8000 });
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(120);
+    const poseSNear = await page.evaluate(function () { return window.CDRoom3D.getPose(); });
+    check(poseSNear.z < 0.9 && poseSNear.z > 0.2, '书房前进靠近书桌后停在书桌前');
+    check((await page.locator('.room3d-spot[data-hotspot="study-desk"].is-visible').count()) === 1, '走近书桌后热点光标出现');
+    check((await page.locator('.room3d-spot[data-hotspot="study-books"].is-visible').count()) === 0, '书房远处热点在走近书桌时保持隐藏');
+    const studySpotBox = await page.locator('.room3d-spot.is-visible').first().boundingBox();
+    check(studySpotBox && Math.round(studySpotBox.width) >= 44 && Math.round(studySpotBox.height) >= 44, '书房 3D 热点点击区域 ≥ 44px');
+    await shot('50-case1-room3d-study-near.png');
+
+    // 点击 3D 热点打开检查点
+    await page.click('.room3d-spot[data-hotspot="study-desk"]');
+    await page.waitForSelector('.sheet');
+    check((await page.locator('.sheet-head h2').innerText()).indexOf('镇纸') >= 0, '点击书房 3D 热点打开对应检查点');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    check((await page.locator('.room3d-root[data-room3d-ready="1"][data-room3d-location="study"]').count()) === 1, '书房打开/关闭弹层后复用 3D 房间且保持就绪');
+
+    // 从热点上按下拖动也能转向，且不误触发弹层
+    const studySpotBox2 = await page.locator('.room3d-spot[data-hotspot="study-desk"]').boundingBox();
+    const sSpotCx = studySpotBox2.x + studySpotBox2.width / 2;
+    const sSpotCy = studySpotBox2.y + studySpotBox2.height / 2;
+    await page.mouse.move(sSpotCx, sSpotCy);
+    await page.mouse.down();
+    await page.mouse.move(sSpotCx + 140, sSpotCy, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+    const poseSDrag = await page.evaluate(function () { return window.CDRoom3D.getPose(); });
+    check(Math.abs(poseSDrag.yaw - poseS0.yaw) > 5, '从书房热点上按下拖动也能转动视角');
+    check(await page.evaluate(function () { return document.getElementById('modal-root').children.length === 0; }), '拖动书房热点后不会误触发检查点');
+
+    // 刷新后相机回到出生点，长按 W 前进并被书桌碰撞体阻挡
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('.landing');
+    await page.click('[data-act="continue"]');
+    await page.waitForSelector('.play');
+    await page.waitForSelector('.room3d-root[data-room3d-ready="1"]', { timeout: 20000 });
+    await page.waitForFunction(function () {
+      return document.querySelectorAll('.room3d-spot').length === 9;
+    });
+    const poseSReload = await page.evaluate(function () { return window.CDRoom3D.getPose(); });
+    check(Math.abs(poseSReload.x - poseS0.x) < 0.01 && Math.abs(poseSReload.z - poseS0.z) < 0.02 && Math.abs(poseSReload.yaw - poseS0.yaw) < 0.01, '刷新后书房 3D 相机回到出生点（视角不落盘）');
+    check((await page.locator('.room3d-spot.is-visible').count()) === 0, '刷新回到书房出生点后热点光标重新隐藏');
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(3000);
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(100);
+    const poseSW = await page.evaluate(function () { return window.CDRoom3D.getPose(); });
+    check(poseSW.z < 0.65 && poseSW.z > 0.3, '长按 W 前进并被书桌碰撞体阻挡');
+    const savedKeysS = await page.evaluate(function () {
+      try {
+        const raw = localStorage.getItem('co-detectives-save-v1:rainy-study');
+        return raw ? Object.keys(JSON.parse(raw).state || {}) : [];
+      } catch (e) { return []; }
+    });
+    check(savedKeysS.length > 0 && !savedKeysS.some(function (k) { return /room3d|pose|camera|yaw|pitch|player/i.test(k); }), '书房 3D 相机与位置不写入存档 state');
+    check((await page.locator('.scene-view-btn[data-act="toggle-room3d"]').count()) === 0 && (await page.locator('.scene-view-row').count()) === 0, '书房 3D 模式下不展示退出 3D 与视图切换按钮');
+
+    /* ---------- 24. 雨夜书房：其余 4 个地点 3D 切换 ---------- */
+    section('24. 雨夜书房：其余 4 个地点 3D 切换');
+    await seedSave(page, 'rainy-study', {
+      evidences: ['E01', 'E03', 'E13', 'E09', 'E10'],
+      searched: ['corridor-photo', 'corridor-rack', 'corridor-carpet', 'parlor-clock']
+    });
+    await reloadContinue(page, '.room3d-root[data-room3d-ready="1"][data-room3d-location="study"]', 20000);
+    await page.waitForFunction(function () {
+      return document.querySelectorAll('.room3d-spot').length === 9;
+    });
+    const checkRoom3dSwitch = async function (locId, spotIds, expectSpawn, shotName) {
+      await page.click('.loc-tab[data-location="' + locId + '"]');
+      await page.waitForSelector('.loc-tab.active[data-location="' + locId + '"]');
+      await page.waitForSelector('.room3d-root[data-room3d-ready="1"][data-room3d-location="' + locId + '"]', { timeout: 20000 });
+      await page.waitForFunction(function (n) {
+        return document.querySelectorAll('.room3d-spot').length === n;
+      }, spotIds.length);
+      await page.waitForTimeout(150);
+      const locName = await page.locator('.loc-tab.active').innerText();
+      check((await page.locator('.room3d-root').count()) === 1 && (await page.locator('.room3d-canvas').count()) === 1, locName + ' 复用同一 3D 房间层与 canvas');
+      check((await page.locator('.room3d-root').getAttribute('data-room3d-location')) === locId, locName + ' 3D 房间层记录当前地点 ' + locId);
+      check((await page.locator('.pano-root').count()) === 0 && (await page.locator('.scene-img').count()) === 0, locName + ' 3D 漫游时不挂载全景或 2D 场景图');
+      check((await page.locator('.room3d-spot').count()) === spotIds.length, locName + ' ' + spotIds.length + ' 个热点全部投影到 3D 叠加层');
+      check(await page.evaluate(function (want) {
+        const got = Array.prototype.map.call(document.querySelectorAll('.room3d-spot'), function (el) { return el.getAttribute('data-hotspot'); });
+        return want.every(function (id) { return got.indexOf(id) >= 0; }) && got.length === want.length;
+      }, spotIds), locName + ' 3D 热点与地点检查点一一对应');
+      check(await page.evaluate(function (n) {
+        const children = Array.prototype.slice.call(document.querySelectorAll('.room3d-layer > *'));
+        return children.length === n && children.every(function (el) { return el.classList.contains('room3d-spot'); });
+      }, spotIds.length), locName + ' 3D 叠加层只包含热点投影');
+      check((await page.locator('.room3d-spot.is-visible').count()) === 0, locName + ' 出生点远离热点时隐藏全部 3D 光标');
+      const pose = await page.evaluate(function () { return window.CDRoom3D.getPose(); });
+      check(Math.abs(pose.x - expectSpawn.x) < 0.02 && Math.abs(pose.z - expectSpawn.z) < 0.02 && Math.abs(pose.yaw - expectSpawn.yaw) < 0.5, locName + ' 3D 初始位置与视角来自场景定义');
+      await shot(shotName);
+    };
+    await checkRoom3dSwitch('corridor', ['corridor-photo', 'corridor-rack', 'corridor-carpet'], { x: -4.7, z: 0.55, yaw: -78 }, '51-case1-room3d-corridor.png');
+    await checkRoom3dSwitch('parlor', ['parlor-cardtable', 'parlor-phone', 'parlor-clock'], { x: 0, z: 3.2, yaw: 0 }, '52-case1-room3d-parlor.png');
+    await checkRoom3dSwitch('guestroom', ['guest-bag', 'guest-basin', 'guest-coat', 'guest-letter', 'guest-bed'], { x: 0, z: 2.65, yaw: 0 }, '53-case1-room3d-guestroom.png');
+    await checkRoom3dSwitch('courtyard', ['yard-shed', 'yard-path', 'yard-window'], { x: 0, z: 3.6, yaw: 0 }, '54-case1-room3d-courtyard.png');
+
+    // 切回客厅，320px 窄屏下走近牌桌仍能显示并点击热点
+    await page.click('.loc-tab[data-location="parlor"]');
+    await page.waitForSelector('.loc-tab.active[data-location="parlor"]');
+    await page.waitForSelector('.room3d-root[data-room3d-ready="1"][data-room3d-location="parlor"]', { timeout: 20000 });
+    await page.waitForFunction(function () {
+      return document.querySelectorAll('.room3d-spot').length === 3;
+    });
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.waitForTimeout(150);
+    await noOverflow(page, '客厅 3D 调查页 320');
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(function () {
+      return document.querySelectorAll('.room3d-spot[data-hotspot="parlor-cardtable"].is-visible').length > 0;
+    }, null, { timeout: 12000 });
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(120);
+    const narrowParlorSpotBox = await page.locator('.room3d-spot.is-visible').first().boundingBox();
+    check(narrowParlorSpotBox && Math.round(narrowParlorSpotBox.width) >= 44 && Math.round(narrowParlorSpotBox.height) >= 44, '客厅 3D 320px 下走近后热点点击区域仍 ≥ 44px');
+    check((await page.locator('.room3d-spot[data-hotspot="parlor-cardtable"].is-visible').count()) === 1, '客厅 320px 下走近牌桌后热点光标出现');
+    await shot('55-case1-room3d-320.png');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(120);
+    /* ---------- 25. 绣春刀：走门切换、动态热点、密信与纯合作解谜 ---------- */
+    section('25. 绣春刀：走门切换、动态热点、密信与纯合作解谜');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base, { waitUntil: 'load' });
+    await page.waitForSelector('.cases-page');
+    await page.evaluate(function () {
+      try { localStorage.setItem('co-detectives-room3d', '0'); } catch (e) {}
+    });
+    await page.click('.case-card[data-case="xiuchun-dao"]');
+    await page.waitForSelector('.landing');
+    check((await page.locator('.landing-title').innerText()).indexOf('绣春刀') >= 0, '绣春刀落地页标题正确');
+    check((await page.locator('.landing').innerText()).indexOf('供氧') < 0, '无截止时间的密室案落地页不出现供氧文案');
+    await page.click('[data-act="start"]');
+    await page.waitForSelector('.play');
+    check((await page.locator('.loc-tabs').count()) === 0, '绣春刀调查页不展示地点标签栏');
+    check((await page.locator('.bottom-nav [data-act="open-interrogation"]').count()) === 0, '无问话案件底部导航不显示问话');
+    check((await page.locator('.bottom-nav [data-act="open-letters"]').count()) === 1, '绣春刀底部导航显示密信入口');
+    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '开局密信有未读小红点');
+    check((await page.locator('.pill-oxygen').count()) === 0 && (await page.locator('.timeout-layer').count()) === 0, '无截止时间时不显示供氧与失败层');
+    check((await page.locator('.portal-spot[data-portal="gate-to-hall"]').count()) === 1, '前院 2D 场景显示通往万剑厅的门');
+    check((await page.locator('.hotspot[data-hotspot="gate-well-bundle"]').count()) === 0, '井底隐藏热点初始不渲染');
+    await noOverflow(page, '绣春刀前院 390');
+    await shot('60-case3-gate.png');
+
+    await page.click('.bottom-nav [data-act="open-letters"]');
+    await page.waitForSelector('.letter-card');
+    check((await page.locator('.letter-card').count()) === 1 && (await page.locator('.letter-card').innerText()).indexOf('密令') >= 0, '开局密信展示第一封调查密令');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    check((await page.locator('.letter-dot:not([hidden])').count()) === 0, '查看密信后小红点消失');
+
+    const c3Search = async function (id) {
+      await page.click('.hotspot[data-hotspot="' + id + '"]');
+      await page.waitForSelector('.sheet [data-act="do-search"]');
+      await page.click('.sheet [data-act="do-search"]');
+      await page.waitForSelector('.ev-inline');
+      await page.click('.sheet-close');
+      await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    };
+    const c3Scene = async function (name) {
+      await page.waitForFunction(function (n) {
+        const h = document.querySelector('.scene-caption h2');
+        return h && h.textContent.trim() === n;
+      }, name);
+    };
+    const c3DoorCode = async function (code, targetName, targetId) {
+      await page.waitForSelector('#doorCode');
+      await page.fill('#doorCode', code);
+      await page.click('.door-code-form button[type="submit"]');
+      await page.waitForSelector('.door-banner.open');
+      await page.click('.door-sheet [data-act="move"][data-location="' + targetId + '"]');
+      await page.waitForFunction(function (n) {
+        const h = document.querySelector('.scene-caption h2');
+        return h && h.textContent.trim() === n;
+      }, targetName);
+    };
+
+    await c3Search('gate-east-lantern');
+    await c3Search('gate-south-well');
+    await c3Search('gate-west-rack');
+    await c3Search('gate-north-screen');
+    const saveGate = await readSave(page, 'xiuchun-dao');
+    check(saveGate && Object.keys(saveGate.evidences).length === 4, '前院搜证后获得 E01~E04');
+    check(saveGate && saveGate.searched && !saveGate.searched['gate-well-bundle'], '隐藏热点未被搜查');
+
+    await page.click('.portal-spot[data-portal="gate-to-hall"]');
+    await page.waitForSelector('.door-sheet');
+    check((await page.locator('.door-sheet').innerText()).indexOf('7395') < 0, '正门面板不直接显示密码 7395');
+    await c3DoorCode('7395', '万剑厅', 'hall');
+    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '打开正门后推送新密信红点');
+    check((await page.locator('.hotspot[data-hotspot="hall-compartment"]').count()) === 0, '万剑厅暗格初始隐藏');
+
+    // 刷新恢复：仍停留在万剑厅，不出现地点标签，未读密信保留
+    await reloadContinue(page, '.portal-spot[data-portal="hall-to-gate"]');
+    await c3Scene('万剑厅');
+    check((await page.locator('.loc-tabs').count()) === 0, '刷新恢复后仍不展示地点标签栏');
+    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '刷新恢复后未读密信红点保留');
+    await page.click('.bottom-nav [data-act="open-letters"]');
+    await page.waitForSelector('.letter-card');
+    check((await page.locator('.letter-card').count()) === 2 && (await page.locator('.letter-card.is-new').count()) === 1, '第二封密信标记为新');
+    check((await page.locator('.letter-card.is-new').innerText()).indexOf('万剑厅') >= 0, '第二封密信给出万剑厅指引');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+
+    await c3Search('hall-scroll');
+    await c3Search('hall-altar');
+    await c3Search('hall-missing');
+    await page.click('.portal-spot[data-portal="hall-to-library"]');
+    await c3DoorCode('3975', '藏书阁', 'library');
+    await c3Search('library-shelf');
+    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '调查书架后推送回厅密信');
+    await c3Search('library-medbooks');
+    await c3Search('library-ladder');
+
+    // 回万剑厅取铜钥
+    await page.click('.portal-spot[data-portal="library-to-hall"]');
+    await c3Scene('万剑厅');
+    check((await page.locator('.hotspot[data-hotspot="hall-compartment"]').count()) === 1, '调查书架后万剑厅出现隐藏暗格');
+    await c3Search('hall-compartment');
+    check((await page.locator('.item-slot.is-owned[data-item="bronze-key"]').count()) === 1, '暗格取得药庐铜钥');
+    await page.click('.portal-spot[data-portal="hall-to-library"]');
+    await c3Scene('藏书阁');
+
+    // 药庐门：使用铜钥 + 权限码
+    await page.click('.portal-spot[data-portal="library-to-pharmacy"]');
+    await page.waitForSelector('.door-sheet');
+    await page.click('.door-step.current [data-act="door-use-item"][data-item="bronze-key"]');
+    await page.waitForSelector('#doorCode');
+    check((await page.locator('.item-slot.is-used[data-item="bronze-key"]').count()) === 1, '铜钥使用后道具栏显示已使用');
+    await c3DoorCode('4319', '药庐', 'pharmacy');
+    await c3Search('pharmacy-prescription');
+    await c3Search('pharmacy-cabinet');
+    await c3Search('pharmacy-furnace');
+    const savePharm = await readSave(page, 'xiuchun-dao');
+    check(savePharm && savePharm.flags && savePharm.flags['well-drained'], '药炉改道写入 well-drained 标记');
+    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '药炉改道后推送古井密信');
+
+    // 回前院古井取玉鱼符
+    await page.click('.portal-spot[data-portal="pharmacy-to-library"]');
+    await c3Scene('藏书阁');
+    await page.click('.portal-spot[data-portal="library-to-hall"]');
+    await c3Scene('万剑厅');
+    await page.click('.portal-spot[data-portal="hall-to-gate"]');
+    await c3Scene('前院');
+    check((await page.locator('.hotspot[data-hotspot="gate-well-bundle"]').count()) === 1, '排水后前院古井出现隐藏热点');
+    await c3Search('gate-well-bundle');
+    check((await page.locator('.item-slot.is-owned[data-item="jade-fish"]').count()) === 1, '古井取得玉鱼符');
+
+    // 回藏书阁暗格取得关键证物
+    await page.click('.portal-spot[data-portal="gate-to-hall"]');
+    await c3Scene('万剑厅');
+    await page.click('.portal-spot[data-portal="hall-to-library"]');
+    await c3Scene('藏书阁');
+    check((await page.locator('.hotspot[data-hotspot="library-cache"]').count()) === 1, '取得玉鱼符后藏书阁暗格出现');
+    await c3Search('library-cache');
+    const saveCache = await readSave(page, 'xiuchun-dao');
+    check(saveCache && !!saveCache.evidences['E13'], '藏书阁暗格取得 E13');
+
+    // 听风塔门
+    await page.click('.portal-spot[data-portal="library-to-pharmacy"]');
+    await c3Scene('药庐');
+    await page.click('.portal-spot[data-portal="pharmacy-to-tower"]');
+    await page.waitForSelector('.door-sheet');
+    await page.click('.door-step.current [data-act="door-use-item"][data-item="jade-fish"]');
+    await page.waitForSelector('#doorCode');
+    check((await page.locator('.item-slot.is-owned[data-item="jade-fish"]').count()) === 1, '玉鱼符开门后不消耗');
+    await c3DoorCode('3752', '听风塔', 'tower');
+    await c3Search('tower-inscription');
+    await c3Search('tower-window');
+    check((await page.locator('.hotspot[data-hotspot="tower-chamber"]').count()) === 0, '未解星盘时塔顶暗室隐藏');
+
+    await page.click('.bottom-nav [data-act="open-report"]');
+    await page.waitForSelector('#reportForm');
+    check((await page.locator('.report-prereq').count()) === 1 && (await page.locator('.report-prereq').innerText()).indexOf('庄主') >= 0, '未救出庄主时结案表显示目标提示');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+
+    await page.click('.hotspot[data-hotspot="tower-array"]');
+    await page.waitForSelector('#puzzleCode');
+    await page.fill('#puzzleCode', '2955');
+    await page.click('.puzzle-form button[type="submit"]');
+    await page.waitForSelector('.ev-inline');
+    await page.click('.sheet-close');
+    await page.waitForFunction(function () { return document.getElementById('modal-root').children.length === 0; });
+    check((await page.locator('.hotspot[data-hotspot="tower-chamber"]').count()) === 1, '解开星盘后塔顶暗室出现');
+    await c3Search('tower-chamber');
+    const saveRescue = await readSave(page, 'xiuchun-dao');
+    check(saveRescue && saveRescue.flags && saveRescue.flags['master-rescued'], '暗室救出庄主写入 master-rescued 标记');
+    check((await page.locator('.letter-dot:not([hidden])').count()) === 1, '救出庄主后推送最终密信');
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noOverflow(page, '绣春刀调查页 320');
+    await shot('61-case3-tower-320.png');
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.click('.bottom-nav [data-act="open-report"]');
+    await page.waitForSelector('#reportForm');
+    check((await page.locator('.report-prereq').count()) === 0, '救出庄主后结案目标提示消失');
+    for (let qi = 0; qi < CD3.solution.questions.length; qi++) {
+      const q = CD3.solution.questions[qi];
+      const keys = Array.isArray(q.answer) ? q.answer : [q.answer];
+      for (let ki = 0; ki < keys.length; ki++) {
+        const input = page.locator('input[data-qid="' + q.id + '"][data-key="' + keys[ki] + '"]');
+        await input.evaluate(function (el) { el.click(); });
+      }
+      await page.waitForFunction(function (n) {
+        const el = document.getElementById('reportCount');
+        return el && el.textContent.indexOf((n + 1) + '/6') === 0;
+      }, qi);
+    }
+    check((await page.locator('#reportCount').innerText()) === '6/6', '绣春刀 6 题均已作答');
+    await page.click('#reportForm button[type="submit"]');
+    await page.waitForSelector('.result-page');
+    check((await page.locator('.review-item').count()) === 6 && (await page.locator('.review-item.ok').count()) === 6, '绣春刀复盘 6 题全部正确');
+    check((await page.locator('.timeline li').count()) === 6, '绣春刀复盘展示 6 条时间线');
+    check((await page.locator('.truth-text').innerText()).indexOf('叶知秋') >= 0, '绣春刀真相包含幕后之人');
+    check((await page.locator('.score-total b').innerText()) === '100' && (await page.locator('.grade-stamp span').innerText()) === 'S', '绣春刀全收集全对评级为 S');
+    check((await page.locator('.replay-card').nth(0).innerText()).indexOf('20/20') >= 0, '绣春刀复盘显示 20/20 证物');
+    await noOverflow(page, '绣春刀复盘页 390');
+    await shot('62-case3-result.png', { fullPage: true });
+
+    // 3D 房间层：走门传送点与动态热点过滤
+    await page.click('[data-act="restart-case"]');
+    await page.waitForSelector('.play');
+    check((await page.locator('.loc-tabs').count()) === 0, '绣春刀重新调查后仍无地点标签栏');
+    await page.click('[data-act="toggle-room3d"]');
+    await page.waitForSelector('.room3d-root[data-room3d-ready="1"][data-room3d-location="gate"]', { timeout: 20000 });
+    await page.waitForFunction(function () {
+      return document.querySelectorAll('.room3d-portal').length === 1 && document.querySelectorAll('.room3d-spot[data-hotspot]').length === 4;
+    });
+    check((await page.locator('.room3d-portal[data-portal="gate-to-hall"]').count()) === 1, '前院 3D 叠加层包含通往万剑厅的门');
+    check((await page.locator('.room3d-spot[data-hotspot="gate-well-bundle"]').count()) === 0, '前院 3D 叠加层过滤隐藏热点');
+    check((await page.locator('.loc-tabs').count()) === 0, '前院 3D 模式下无地点标签栏');
+    await page.setViewportSize({ width: 320, height: 700 });
+    await noOverflow(page, '绣春刀 3D 调查页 320');
+    await shot('63-case3-gate-3d.png');
+    await page.setViewportSize({ width: 390, height: 844 });
+
   } catch (err) {
     failures.push('脚本异常：' + (err && err.stack ? err.stack : String(err)));
     console.log('\n脚本异常：' + (err && err.stack ? err.stack : String(err)));

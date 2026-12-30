@@ -263,10 +263,15 @@
       const check = engine.moveTo(probe, cd, to);
       if (!check.ok) {
         if (check.locked) {
-          return {
+          const locked = {
             ok: false, locked: true, door: check.door, doorId: check.doorId,
             message: check.message || (loc.name + '尚未解锁')
           };
+          if (check.roomLock) {
+            locked.roomLock = true;
+            locked.lockInfo = check.roomLock;
+          }
+          return locked;
         }
         if (check.timeout) return { ok: false, error: check.error || '供氧耗尽', timeout: true };
         return { ok: false, error: check.error || '无法前往' };

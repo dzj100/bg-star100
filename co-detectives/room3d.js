@@ -44,8 +44,10 @@
 
   let currentLocation = null;
   let currentState = null;
+  let currentCase = null;
   let currentRoles = [];
   let onHotspotTap = null;
+  let onPortalTap = null;
   let onFallback = null;
 
   let mountedLocationId = null;
@@ -141,8 +143,10 @@
   function applyOptions(options) {
     currentLocation = options.location || null;
     currentState = options.state || null;
+    currentCase = options.caseDef || null;
     currentRoles = Array.isArray(options.roles) ? options.roles.slice() : [];
     onHotspotTap = typeof options.onHotspotTap === 'function' ? options.onHotspotTap : null;
+    onPortalTap = typeof options.onPortalTap === 'function' ? options.onPortalTap : null;
     onFallback = typeof options.onFallback === 'function' ? options.onFallback : null;
   }
 
@@ -238,8 +242,10 @@
     mountPromise = null;
     currentLocation = null;
     currentState = null;
+    currentCase = null;
     currentRoles = [];
     onHotspotTap = null;
+    onPortalTap = null;
     onFallback = null;
   }
 
@@ -274,6 +280,39 @@
     return btn;
   }
 
+  function portalOpen(p) {
+    const doorId = p && p.doorId;
+    if (!doorId) return true;
+    const G = global.CDG;
+    if (!G || !currentCase || !currentState) return true;
+    try { return !!G.doorStatus(currentState, currentCase, doorId).open; } catch (e) { return true; }
+  }
+
+  function buildPortalSpot(p) {
+    const open = portalOpen(p);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hotspot room3d-spot room3d-portal' + (open ? ' is-open' : ' is-locked');
+    btn.setAttribute('data-act', 'portal');
+    btn.setAttribute('data-portal', p.id);
+    btn.setAttribute('aria-label', p.name + (open ? '（前往）' : '（尚未解锁）'));
+    btn.title = p.name + (open ? ' · 前往' : ' · 需先解锁');
+    btn.innerHTML = '<span class="hotspot-ring"></span>'
+      + '<span class="hotspot-core">' + (open ? '往' : '锁') + '</span>'
+      + '<span class="hotspot-label">' + esc(p.name) + '</span>';
+    return btn;
+  }
+
+  function portalAnchor(p, anchors) {
+    const list = [p.id, 'portal:' + p.id, p.to];
+    for (let i = 0; i < list.length; i++) {
+      if (anchors[list[i]]) return anchors[list[i]];
+    }
+    const extra = roomDef && roomDef.portals;
+    if (extra && extra[p.id]) return extra[p.id];
+    return null;
+  }
+
   function setPinVisible(el, visible) {
     if (!el) return;
     if (visible) {
@@ -294,7 +333,9 @@
     const anchors = roomDef.anchors || {};
     const roomReveal = Number(roomDef.hotspotRevealDist) > 0 ? Number(roomDef.hotspotRevealDist) : HOTSPOT_REVEAL_DIST;
     const frag = document.createDocumentFragment();
+    const G = global.CDG;
     (currentLocation.hotspots || []).forEach(function (h) {
+      if (G && currentCase && G.hotspotVisible && currentState && !G.hotspotVisible(currentState, currentCase, h)) return;
       const a = anchors[h.id];
       if (!a) return;
       const btn = buildSpot(h);
@@ -304,6 +345,19 @@
         el: btn,
         pos: new three.Vector3(Number(a.x) || 0, Number(a.y) || 0, Number(a.z) || 0),
         revealDist: Number(a.dist) > 0 ? Number(a.dist) : roomReveal
+      });
+    });
+    const portalReveal = Number(roomDef.portalRevealDist) > 0 ? Number(roomDef.portalRevealDist) : Math.max(roomReveal, 2.6);
+    (currentLocation.portals || []).forEach(function (p) {
+      const a = portalAnchor(p, anchors);
+      if (!a) return;
+      const btn = buildPortalSpot(p);
+      setPinVisible(btn, false);
+      frag.appendChild(btn);
+      pins.push({
+        el: btn,
+        pos: new three.Vector3(Number(a.x) || 0, Number(a.y) || 0, Number(a.z) || 0),
+        revealDist: Number(a.dist) > 0 ? Number(a.dist) : portalReveal
       });
     });
     layer.appendChild(frag);
@@ -569,6 +623,16 @@
     if (performance.now() < suppressSpotClickUntil) {
       e.preventDefault();
       if (e.stopPropagation) e.stopPropagation();
+      return;
+    }
+    const portal = spot.classList.contains('room3d-portal');
+    if (portal) {
+      if (typeof onPortalTap !== 'function') return;
+      e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+      if (isRootFullscreen()) exitFullscreenIfActive();
+      const id = spot.getAttribute('data-portal');
+      if (id) onPortalTap(id);
       return;
     }
     if (typeof onHotspotTap === 'function') {

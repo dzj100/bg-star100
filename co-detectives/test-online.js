@@ -3,8 +3,11 @@
 
 require('./case-001-rainy-study.js');
 require('./case-002-zero-shelter.js');
-const CD = globalThis.CD_CASES['rainy-study'];
-const CD2 = globalThis.CD_CASES['zero-shelter'];
+require('./case-003-xiuchun-dao.js');
+// 旧用例聚焦联机合并语义，使用关闭线性房间顺序的夹具；线性房间与动态线索见末尾绣春刀专节。
+const CD = Object.assign({}, globalThis.CD_CASES['rainy-study'], { roomFlow: null });
+const CD2 = Object.assign({}, globalThis.CD_CASES['zero-shelter'], { roomFlow: null });
+const CD3 = globalThis.CD_CASES['xiuchun-dao'];
 const G = require('./game.js');
 const OS = require('./online-state.js');
 
@@ -335,6 +338,7 @@ section('7. 并发问话 / 推理合并');
   const a = clone(base);
   const b = clone(base);
   eq(G.askQuestion(a, CD, 'zhou-night').ok, true, '甲可问基础话题');
+  b.evidences.E02 = { by: 'forensic', t: 0 };
   eq(G.askQuestion(b, CD, 'zhou-see', { roles: ['expert', 'reporter'] }).ok, true, '乙（走访）可问专属话题');
   const ab = OS.mergeState(a, b, {}, CD, G);
   eq(sortedKeys(ab.interrogations).join(','), 'zhou-night,zhou-see', '并发问话合并');
@@ -913,6 +917,39 @@ section('16. 零号避难所：门禁拦截提议与漂移检测');
   ok(!('camera' in cm2) && !('panoNode' in cm2), '反向合并也不携带本机视角字段');
   eq(OS.checkHostDrift(c1, c2, CD2, G), false, '仅本机视角字段不同不触发漂移补推');
   eq(OS.checkHostDrift(c2, c1, CD2, G), false, '反向仅本机视角字段不同也不触发漂移补推');
+}
+
+/* ---------- 19. 绣春刀：联机走门、顺序解锁与动态线索 ---------- */
+section('19. 绣春刀：联机走门、顺序解锁与动态线索');
+{
+  const st = OS.createOnlineState(CD3, G, twoSeats(), function () { return 0; });
+  eq(G.visibleLetters(st, CD3).map(function (l) { return l.id; }).join(','), 'letter-order', '联机开局共享第一封密信');
+  const gateVis = G.visibleHotspots(st, CD3, G.getLocation(CD3, 'gate')).map(function (h) { return h.id; });
+  ok(gateVis.length === 4 && gateVis.indexOf('gate-well-bundle') < 0, '联机状态动态过滤隐藏热点');
+  const blocked = OS.proposeMove(st, CD3, { seat: 0, name: '甲', at: 1000 }, 'hall', G);
+  ok(!blocked.ok && blocked.locked && blocked.door && blocked.door.id === 'hall-door', '未开正门前不能提议前往万剑厅');
+  ok(!blocked.roomLock, '门禁锁优先于顺序锁提示');
+  ['gate-east-lantern', 'gate-south-well', 'gate-west-rack', 'gate-north-screen'].forEach(function (hid) {
+    const h = G.getHotspot(CD3, 'gate', hid).hotspot;
+    const r = G.searchHotspot(st, CD3, 'gate', hid, h.role ? { roles: [h.role] } : undefined);
+    ok(r.ok, '联机搜查 ' + hid);
+  });
+  ok(G.solveDoorCode(st, CD3, 'hall-door', '7395', { actor: 0 }).ok, '联机解开前院正门');
+  const p = OS.proposeMove(st, CD3, { seat: 0, name: '甲', at: 2000 }, 'hall', G);
+  ok(p.ok && !p.committed, '打开正门后发起前往仍需队友确认');
+  const c = OS.confirmMove(st, CD3, { seat: 1, name: '乙', at: 2100 }, G);
+  ok(c.ok && c.committed && st.location === 'hall', '全员确认后进入万剑厅');
+  ok(G.visibleLetters(st, CD3).some(function (l) { return l.id === 'letter-gate'; }), '共享状态推进后密信可见性自动更新');
+  eq(G.visibleLetters(st, CD3).length, 2, '联机不需要新增共享字段即可派生密信');
+
+  const back = OS.proposeMove(st, CD3, { seat: 1, name: '乙', at: 2200 }, 'gate', G);
+  ok(back.ok, '已访问的前院可自由回访');
+  ok(OS.confirmMove(st, CD3, { seat: 0, name: '甲', at: 2300 }, G).committed && st.location === 'gate', '联机回访前院生效');
+
+  const merged = OS.mergeState(st, st, {}, CD3, G);
+  ok(!!merged.doors['hall-door'].open && merged.doors['hall-door'].open.by === '0', '合并保留门禁开启状态');
+  ok(merged.flags && typeof merged.flags === 'object', '合并保留 flags 字段');
+  eq(merged.caseId, CD3.id, '合并后联机状态保留绣春刀案件 id');
 }
 
 console.log('\n' + '='.repeat(48));

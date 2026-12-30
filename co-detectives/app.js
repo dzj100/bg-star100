@@ -13,6 +13,7 @@
   const PANO_STORE_KEY = 'co-detectives-pano';
   const ROOM3D_STORE_KEY = 'co-detectives-room3d';
   const SCENE_TIP_STORE_KEY = 'co-detectives-scene-tip';
+  const LETTER_STORE_KEY = 'co-detectives-letters';
   const ONLINE_ONLY = !!window.CD_ONLINE_ONLY;
   const OS = window.CDOnline || null;
   const OC = window.CDOnlineController || null;
@@ -44,7 +45,8 @@
     renderedLocation: null,
     panoFailed: false,
     room3dFailed: false,
-    sceneTipCollapsed: sceneTipCollapsedPref()
+    sceneTipCollapsed: sceneTipCollapsedPref(),
+    letterNewIds: []
   };
   let panoSyncSeq = 0;
   let room3dSyncSeq = 0;
@@ -68,7 +70,8 @@
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/>',
     board: '<path d="M6.5 3.5h8l3.5 3.5v13.5h-11.5z"/><path d="M14.5 3.5V7H18"/><path d="M9.5 12h5M9.5 15.5h5"/>',
     chat: '<path d="M4.5 5.5h15v10.5h-7.5L7 20v-4H4.5z"/>',
-    report: '<path d="M12 4v15.5M7.5 19.5h9M5.5 8h13M5.5 8 3 14h5zM18.5 8 16 14h5z"/>'
+    report: '<path d="M12 4v15.5M7.5 19.5h9M5.5 8h13M5.5 8 3 14h5zM18.5 8 16 14h5z"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="1.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>'
   };
 
   function roleMark(id) { return ROLE_MARK[id] || '案'; }
@@ -262,9 +265,12 @@
     const c = CASES[caseId];
     if (!c) return false;
     CD = c;
-    ui.suspectId = (CD.suspects && CD.suspects[0] && CD.suspects[0].id) || null;
+    const openSuspect = (CD.suspects || []).find(function (s) { return !s.unlock; }) || (CD.suspects && CD.suspects[0]);
+    ui.suspectId = openSuspect ? openSuspect.id : null;
     ui.panoFailed = false;
     ui.room3dFailed = false;
+    ui.letterNewIds = [];
+    letterNotified = {};
     try { window.localStorage.setItem(CASE_STORE_KEY, caseId); } catch (e) {}
     applyDocumentMeta();
     if (o.url !== false) replaceQuery({ caseId: caseId, room: o.keepRoom ? roomParamCode() : '' });
@@ -279,11 +285,32 @@
 
   function roleOf(id) { return CD.roles.find(function (r) { return r.id === id; }) || null; }
   function evidenceOf(id) { return CD.evidences.find(function (e) { return e.id === id; }) || null; }
-  function suspectOf(id) { return CD.suspects.find(function (s) { return s.id === id; }) || null; }
+  function suspectOf(id) { return (CD.suspects || []).find(function (s) { return s.id === id; }) || null; }
+  function suspectLockFor(id) { return state ? G.suspectLockInfo(state, CD, id) : null; }
+  function availableSuspectId() {
+    const list = CD.suspects || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (state ? !suspectLockFor(s.id) : !s.unlock) return s.id;
+    }
+    return list[0] ? list[0].id : null;
+  }
+  function resolveSuspectId(id) {
+    if (id && suspectOf(id) && !suspectLockFor(id)) return id;
+    return availableSuspectId();
+  }
   function locationOf(id) { return CD.locations.find(function (l) { return l.id === id; }) || null; }
   function typeKey(t) { return TYPE_CLASS[t] || 'doc'; }
   function isEscapeMode() {
     return !!CD && (CD.mode === 'escape' || (Array.isArray(CD.items) && CD.items.length > 0) || (Array.isArray(CD.doors) && CD.doors.length > 0));
+  }
+  function hasDeadline() { return !!(CD && CD.clock && Number(CD.clock.deadline) > 0); }
+  function isDoorNav() { return !!(CD && CD.navMode === 'doors'); }
+  function noInterrogation() { return !!(CD && CD.noInterrogation); }
+  function lettersEnabled() { return !!(CD && Array.isArray(CD.letters) && CD.letters.length); }
+  function visibleHotspotsIn(loc) {
+    if (!loc || !state) return [];
+    return G.visibleHotspots ? G.visibleHotspots(state, CD, loc) : (loc.hotspots || []);
   }
   function escapeItems() { return (CD && Array.isArray(CD.items)) ? CD.items : []; }
   function escapeDoors() { return (CD && Array.isArray(CD.doors)) ? CD.doors : []; }
@@ -326,6 +353,38 @@
       return covered && !G.doorStatus(state, CD, d.id).open;
     }) || null;
   }
+  function hasRoomFlow() {
+    return !!(CD && G.hasRoomFlow && G.hasRoomFlow(CD));
+  }
+  function roomLockFor(locId) {
+    if (!state || !hasRoomFlow() || !locId || locId === state.location) return null;
+    return G.roomLockInfo(state, CD, locId);
+  }
+  function locTabInfo(l) {
+    const vis = visibleHotspotsIn(l);
+    const done = vis.filter(function (h) { return !!state.searched[h.id]; }).length;
+    const visited = state.visitedLocations.indexOf(l.id) >= 0;
+    const lockedDoor = lockedDoorFor(l.id);
+    const roomLock = roomLockFor(l.id);
+    const active = l.id === state.location;
+    const locked = !!(lockedDoor || roomLock);
+    let meta;
+    let label;
+    if (lockedDoor) {
+      meta = '门禁锁定';
+      label = '门禁锁定';
+    } else if (roomLock) {
+      meta = '顺序未解锁';
+      label = roomLock.message;
+    } else {
+      meta = visited ? '已查 ' + done + '/' + vis.length : '首次 -' + CD.clock.costs.move + ' 分钟';
+      label = '';
+    }
+    return {
+      done: done, visited: visited, active: active, locked: locked,
+      lockedDoor: lockedDoor, roomLock: roomLock, meta: meta, label: label
+    };
+  }
   function doorForHotspot(loc, h) {
     if (!loc || !h || !isEscapeMode()) return null;
     const compact = function (s) { return String(s || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); };
@@ -346,12 +405,67 @@
     if (flagId === 'oxygen-restored') return '恢复供氧';
     return flagId;
   }
+  function letterReadStore() {
+    try {
+      const raw = window.localStorage.getItem(LETTER_STORE_KEY + ':' + (CD ? CD.id : ''));
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) { return {}; }
+  }
+  function saveLetterReadStore(obj) {
+    try { window.localStorage.setItem(LETTER_STORE_KEY + ':' + (CD ? CD.id : ''), JSON.stringify(obj)); } catch (e) {}
+  }
+  function clearLetterReadStore() {
+    try { window.localStorage.removeItem(LETTER_STORE_KEY + ':' + (CD ? CD.id : '')); } catch (e) {}
+  }
+  function visibleLettersNow() {
+    if (!state || !lettersEnabled() || !G.visibleLetters) return [];
+    return G.visibleLetters(state, CD);
+  }
+  function unreadLetters() {
+    const read = letterReadStore();
+    return visibleLettersNow().filter(function (l) { return !read[l.id]; });
+  }
+  let letterNotified = {};
+  function resetLetterNotified(primeAll) {
+    letterNotified = {};
+    if (primeAll) visibleLettersNow().forEach(function (l) { letterNotified[l.id] = true; });
+  }
+  function syncLetterNotifications(announce) {
+    if (!lettersEnabled() || !state) return;
+    const vis = visibleLettersNow();
+    const fresh = vis.filter(function (l) { return !letterNotified[l.id]; });
+    vis.forEach(function (l) { letterNotified[l.id] = true; });
+    updateLetterDot();
+    if (fresh.length && announce) {
+      showToast('新的密信：' + fresh[fresh.length - 1].title + '（点击「密信」查看）');
+    }
+  }
+  function updateLetterDot() {
+    const n = unreadLetters().length;
+    app.querySelectorAll('[data-letter-dot]').forEach(function (dot) {
+      dot.hidden = !n;
+      dot.textContent = n ? String(n) : '';
+    });
+  }
   function missingRequireFlags() {
     const req = (CD && CD.solution && Array.isArray(CD.solution.requireFlags)) ? CD.solution.requireFlags : [];
     if (!isEscapeMode() || !state || !req.length) return [];
     return req.filter(function (f) { return !G.hasFlag(state, f); });
   }
-  function foundEvidences() { return CD.evidences.filter(function (e) { return !!state.evidences[e.id]; }); }
+  function foundEvidences() {
+    const order = {};
+    CD.evidences.forEach(function (e, i) { order[e.id] = i; });
+    return CD.evidences.filter(function (e) { return !!state.evidences[e.id]; }).sort(function (a, b) {
+      const ta = state.evidences[a.id] && state.evidences[a.id].t;
+      const tb = state.evidences[b.id] && state.evidences[b.id].t;
+      const ha = typeof ta === 'number' && isFinite(ta);
+      const hb = typeof tb === 'number' && isFinite(tb);
+      if (ha && hb && ta !== tb) return tb - ta;
+      if (ha !== hb) return ha ? -1 : 1;
+      return order[a.id] - order[b.id];
+    });
+  }
   function foundEvCount() { return state ? Object.keys(state.evidences).length : 0; }
   function isAnswered(q, v) { return q.type === 'multi' ? (Array.isArray(v) && v.length > 0) : !!v; }
 
@@ -615,11 +729,17 @@
       ret = window.CDRoom3D.mount(stage, {
         location: loc,
         state: state,
+        caseDef: CD,
         roles: panoRoleIds(),
         onHotspotTap: function (hotspotId) {
           if (seq !== room3dSyncSeq) return;
           if (isTimedOutNow()) return;
           openHotspot(hotspotId);
+        },
+        onPortalTap: function (portalId) {
+          if (seq !== room3dSyncSeq) return;
+          if (isTimedOutNow()) return;
+          portalClick(portalId);
         },
         onFallback: function (reason) {
           if (seq !== room3dSyncSeq) return;
@@ -849,6 +969,9 @@
     const saved = loadSaved();
     if (saved && !window.confirm('已有调查进度，重新开始会覆盖它，确定吗？')) return;
     state = G.createState(CD);
+    clearLetterReadStore();
+    resetLetterNotified(false);
+    ui.letterNewIds = [];
     ui.screen = 'play';
     ui.modal = null;
     ui.modalStack = [];
@@ -859,7 +982,7 @@
     ui.reportError = null;
     ui.doorError = null;
     ui.lastAsked = null;
-    ui.suspectId = CD.suspects[0].id;
+    ui.suspectId = availableSuspectId();
     save();
     preloadSceneImages();
     render();
@@ -870,6 +993,8 @@
     const saved = loadSaved();
     if (!saved) return;
     state = saved;
+    resetLetterNotified(true);
+    ui.letterNewIds = [];
     ui.screen = (state.phase === 'closed' && state.result) ? 'result' : 'play';
     ui.modal = null;
     ui.modalStack = [];
@@ -924,6 +1049,9 @@
   function restartCase() {
     clearSave();
     state = G.createState(CD);
+    clearLetterReadStore();
+    resetLetterNotified(false);
+    ui.letterNewIds = [];
     ui.screen = 'play';
     ui.modal = null;
     ui.modalStack = [];
@@ -1219,7 +1347,11 @@
       + '      <button type="button" class="btn btn-text" data-act="open-help">玩法说明</button>'
       + '    </div>'
       + '    <p class="landing-foot">' + (isEscapeMode()
-        ? '单人模式将持有全部四份身份简报与专属线索 · 证据全队共享 · 需在供氧耗尽前恢复通风，计时同时影响评级'
+        ? (hasDeadline()
+          ? '单人模式将持有全部四份身份简报与专属线索 · 证据全队共享 · 需在供氧耗尽前恢复通风，计时同时影响评级'
+          : (isDoorNav()
+            ? '单人模式将持有全部四份身份简报与专属线索 · 证据全队共享 · 走到门边逐间探索，计时仅影响评级'
+            : '单人模式将持有全部四份身份简报与专属线索 · 证据全队共享 · 计时仅影响评级'))
         : '单人模式将持有全部四份身份简报与专属线索 · 证据全队共享 · 计时仅影响评级') + '</p>'
       + '    <p class="landing-credit">@imStar100</p>'
       + '  </main>'
@@ -1272,7 +1404,7 @@
   }
 
   function clockPillHTML() {
-    if (!isEscapeMode()) {
+    if (!isEscapeMode() || !hasDeadline()) {
       const time = G.getClock(state);
       const timeGrade = G.timeGradeOf(state, CD);
       const pct = Math.min(100, Math.round(time / CD.clock.budget * 100));
@@ -1288,16 +1420,30 @@
       + '</div>';
   }
 
+  function itemConsumed(itemId) {
+    if (!state || !state.doors || !Array.isArray(CD.doors)) return false;
+    return CD.doors.some(function (door) {
+      const ds = state.doors[door.id];
+      if (!ds || !ds.steps) return false;
+      return (door.steps || []).some(function (step) {
+        return step && step.consume === true && step.item === itemId && !!ds.steps[step.flag];
+      });
+    });
+  }
+
   function itemBarHTML() {
     const items = escapeItems();
     if (!items.length) return '';
     const ownedCount = items.filter(function (it) { return G.hasItem(state, it.id); }).length;
     const slots = items.map(function (it) {
       const owned = G.hasItem(state, it.id);
-      return '<button type="button" class="item-slot' + (owned ? ' is-owned' : '') + '" data-act="open-item" data-item="' + esc(it.id) + '" aria-label="' + esc(it.name + (owned ? '（已持有）' : '（未获得）')) + '">'
+      const consumed = !owned && itemConsumed(it.id);
+      const label = owned ? '已持有' : (consumed ? '已使用' : '未获得');
+      const cls = owned ? ' is-owned' : (consumed ? ' is-used' : '');
+      return '<button type="button" class="item-slot' + cls + '" data-act="open-item" data-item="' + esc(it.id) + '" aria-label="' + esc(it.name + '（' + label + '）') + '">'
         + '<span class="item-slot-ico">' + esc(it.icon || '◆') + '</span>'
         + '<span class="item-slot-name">' + esc(it.name) + '</span>'
-        + '<span class="item-slot-state">' + (owned ? '已持有' : '未获得') + '</span>'
+        + '<span class="item-slot-state">' + label + '</span>'
         + '</button>';
     }).join('');
     return '<section class="item-bar" data-item-bar aria-label="道具栏">'
@@ -1306,23 +1452,42 @@
       + '</section>';
   }
 
+  function portalOf(id) {
+    const loc = locationOf(state.location);
+    return loc && (loc.portals || []).find(function (p) { return p.id === id; }) || null;
+  }
+  function portalDoorStatus(p) {
+    if (!p) return { open: false, locked: true };
+    const door = p.doorId ? doorOf(p.doorId) : null;
+    const doorStatus = door ? G.doorStatus(state, CD, door.id) : { open: true };
+    const roomLock = roomLockFor(p.to);
+    return { open: !!doorStatus.open, door: door, roomLock: roomLock, locked: !doorStatus.open || !!roomLock };
+  }
+  function portalHTML(p) {
+    const st = portalDoorStatus(p);
+    return '<button type="button" class="hotspot portal-spot' + (st.locked ? ' is-locked' : '') + '"'
+      + ' style="left:' + (p.x * 100).toFixed(2) + '%;top:' + (p.y * 100).toFixed(2) + '%"'
+      + ' data-act="portal" data-portal="' + esc(p.id) + '"'
+      + ' aria-label="' + esc(p.name + (st.locked ? '（尚未解锁）' : '（前往）')) + '"'
+      + ' title="' + esc(p.name) + '">'
+      + '<span class="hotspot-ring"></span>'
+      + '<span class="hotspot-core">' + (st.locked ? '锁' : '往') + '</span>'
+      + '<span class="hotspot-label">' + esc(p.name) + '</span>'
+      + '</button>';
+  }
+
   function locTabHTML(l) {
-    const done = l.hotspots.filter(function (h) { return !!state.searched[h.id]; }).length;
-    const visited = state.visitedLocations.indexOf(l.id) >= 0;
-    const lockedDoor = lockedDoorFor(l.id);
-    const active = l.id === state.location;
-    const meta = lockedDoor
-      ? '门禁锁定'
-      : (visited ? '已查 ' + done + '/' + l.hotspots.length : '首次 -' + CD.clock.costs.move + ' 分钟');
-    return '<button type="button" class="loc-tab' + (active ? ' active' : '') + (lockedDoor ? ' is-locked' : '') + '" data-act="move" data-location="' + esc(l.id) + '"'
-      + (lockedDoor ? ' aria-label="' + esc(l.name + '（门禁锁定）') + '"' : '') + '>'
-      + '<span class="loc-tab-name">' + (lockedDoor ? '<i class="loc-lock" aria-hidden="true">锁</i>' : '') + esc(l.name) + '</span>'
-      + '<span class="loc-tab-meta">' + esc(meta) + '</span>'
+    const info = locTabInfo(l);
+    return '<button type="button" class="loc-tab' + (info.active ? ' active' : '') + (info.locked ? ' is-locked' : '') + (info.roomLock ? ' is-room-locked' : '') + '" data-act="move" data-location="' + esc(l.id) + '"'
+      + (info.roomLock ? ' data-room-locked="1"' : '')
+      + (info.locked ? ' aria-label="' + esc(l.name + '（' + info.label + '）') + '"' : '') + '>'
+      + '<span class="loc-tab-name">' + (info.locked ? '<i class="loc-lock" aria-hidden="true">锁</i>' : '') + esc(l.name) + '</span>'
+      + '<span class="loc-tab-meta">' + esc(info.meta) + '</span>'
       + '</button>';
   }
 
   function timeoutLayerHTML() {
-    if (!isEscapeMode()) return '';
+    if (!isEscapeMode() || !hasDeadline()) return '';
     const show = isTimedOutNow();
     return '<div class="timeout-layer"' + (show ? '' : ' hidden') + ' data-timeout-layer role="alertdialog" aria-modal="true" aria-labelledby="timeoutTitle">'
       + '<div class="timeout-card">'
@@ -1341,9 +1506,10 @@
     const loc = locationOf(state.location);
     const useRoom3d = canUseRoom3d();
     const usePano = !useRoom3d && canUsePano();
-    const searchedInLoc = loc.hotspots.filter(function (h) { return !!state.searched[h.id]; }).length;
-    const locTabs = CD.locations.map(locTabHTML).join('');
-    const hotspots = (usePano || useRoom3d) ? '' : loc.hotspots.map(function (h) {
+    const visHotspots = visibleHotspotsIn(loc);
+    const searchedInLoc = visHotspots.filter(function (h) { return !!state.searched[h.id]; }).length;
+    const locTabs = isDoorNav() ? '' : CD.locations.map(locTabHTML).join('');
+    const hotspots = (usePano || useRoom3d) ? '' : visHotspots.map(function (h) {
       const searched = !!state.searched[h.id];
       const role = h.role ? roleOf(h.role) : null;
       return '<button type="button" class="hotspot' + (searched ? ' is-searched' : '') + (role ? ' has-role' : '') + '"'
@@ -1355,17 +1521,22 @@
         + '<span class="hotspot-core">' + (searched ? '✓' : (role ? roleMark(role.id) : '查')) + '</span>'
         + '<span class="hotspot-label">' + esc(h.name) + '</span>'
         + '</button>';
-    }).join('');
+    }).join('') + ((usePano || useRoom3d) ? '' : (loc.portals || []).map(portalHTML).join(''));
     const tipLines = [];
     if (useRoom3d) tipLines.push('靠近可调查物时显示光标');
     else if (usePano) tipLines.push('拖动画面环顾四周，点击房间内的引导点走近');
     tipLines.push('轻点画面中的圆形检查点搜查');
     tipLines.push('方框内的「警 / 医 / 鉴 / 访」需对应身份' + (isOnlineGame() ? '（可请队友代查）' : '（单人模式全身份可用）'));
     if (isOnlineGame()) tipLines.push('切换地点需发起提议并由全员确认');
-    tipLines.push('搜查 -' + CD.clock.costs.search + ' 分钟 / 问话 -' + CD.clock.costs.question + ' 分钟 / 首次前往新地点 -' + CD.clock.costs.move + ' 分钟');
+    if (isDoorNav()) tipLines.push('房间之间需走到门边点击「前往」切换');
+    if (hasRoomFlow()) tipLines.push('地点按顺序解锁，完成当前谜题并打开下一扇门后开放');
+    tipLines.push(noInterrogation()
+      ? '搜查 -' + CD.clock.costs.search + ' 分钟 / 首次前往新地点 -' + CD.clock.costs.move + ' 分钟'
+      : '搜查 -' + CD.clock.costs.search + ' 分钟 / 问话 -' + CD.clock.costs.question + ' 分钟 / 首次前往新地点 -' + CD.clock.costs.move + ' 分钟');
+    if (lettersEnabled()) tipLines.push('推进解谜后，新密信与老房间的新线索会自动出现');
     if (isEscapeMode()) {
-      tipLines.push('点击锁定地点或门禁面板使用道具与权限码');
-      tipLines.push('恢复供氧前供氧归零即失败');
+      tipLines.push('点击门或门禁面板使用道具与权限码');
+      if (hasDeadline()) tipLines.push('恢复供氧前供氧归零即失败');
     }
     const tipCollapsed = !!ui.sceneTipCollapsed;
     const sceneTip = '<div class="scene-tip' + (tipCollapsed ? ' is-collapsed' : '') + '">'
@@ -1381,16 +1552,16 @@
     const sceneFrame = useRoom3d
       ? '<div class="scene-frame room3d-frame">'
         + '<div class="room3d-stage" data-room3d-mount></div>'
-        + '<span class="loc-progress">已查 ' + searchedInLoc + '/' + loc.hotspots.length + '</span>'
+        + '<span class="loc-progress">已查 ' + searchedInLoc + '/' + visHotspots.length + '</span>'
         + '</div>'
       : usePano
       ? '<div class="scene-frame pano-frame">'
         + '<div class="pano-stage" data-pano-mount></div>'
-        + '<span class="loc-progress">已查 ' + searchedInLoc + '/' + loc.hotspots.length + '</span>'
+        + '<span class="loc-progress">已查 ' + searchedInLoc + '/' + visHotspots.length + '</span>'
         + '</div>'
       : '<div class="scene-frame">'
         + '<img class="scene-img" src="' + esc(loc.image) + '" alt="' + esc(loc.name) + '" draggable="false">'
-        + '<span class="loc-progress">已查 ' + searchedInLoc + '/' + loc.hotspots.length + '</span>'
+        + '<span class="loc-progress">已查 ' + searchedInLoc + '/' + visHotspots.length + '</span>'
         + hotspots
         + '</div>';
 
@@ -1415,7 +1586,7 @@
       + '  </header>'
       + onlineStripHTML()
       + '  <main class="scene-wrap">'
-      + '    <nav class="loc-tabs" aria-label="调查地点">' + locTabs + '</nav>'
+      + (isDoorNav() ? '' : '    <nav class="loc-tabs" aria-label="调查地点">' + locTabs + '</nav>')
       + '    <div class="proposal-slot" data-proposal-bar>' + proposalBarHTML() + '</div>'
       + '    <section class="scene-card">'
       + sceneFrame
@@ -1434,7 +1605,9 @@
       + '  <nav class="bottom-nav" aria-label="主导航">'
       + '    <button type="button" class="nav-btn active" data-act="open-scene"><span class="nav-ico">' + ico('search') + '</span><span>现场</span></button>'
       + '    <button type="button" class="nav-btn" data-act="open-board"><span class="nav-ico">' + ico('board') + '</span><span>证据板</span>' + (foundEvCount() ? '<em>' + foundEvCount() + '</em>' : '') + '</button>'
-      + '    <button type="button" class="nav-btn" data-act="open-interrogation"><span class="nav-ico">' + ico('chat') + '</span><span>问话</span></button>'
+      + (lettersEnabled()
+        ? '    <button type="button" class="nav-btn" data-act="open-letters"><span class="nav-ico">' + ico('chat') + '</span><span>密信</span><em class="letter-dot" data-letter-dot' + (unreadLetters().length ? '' : ' hidden') + '>' + (unreadLetters().length || '') + '</em></button>'
+        : (noInterrogation() ? '' : '    <button type="button" class="nav-btn" data-act="open-interrogation"><span class="nav-ico">' + ico('chat') + '</span><span>问话</span></button>'))
       + '    <button type="button" class="nav-btn nav-cta" data-act="open-report"><span class="nav-ico">' + ico('report') + '</span><span>结案</span></button>'
       + '  </nav>'
       + timeoutLayerHTML()
@@ -1469,6 +1642,7 @@
     if (m.type === 'team') return teamModalHTML();
     if (m.type === 'door') return doorModalHTML(m);
     if (m.type === 'item') return itemModalHTML(m);
+    if (m.type === 'letters') return lettersModalHTML();
     if (m.type === 'truth') return truthModalHTML();
     return '';
   }
@@ -1476,31 +1650,68 @@
   function helpModalHTML() {
     const on = isOnlineGame();
     const escape = isEscapeMode();
-    return sheetHeader('玩法说明', on ? '合议侦探 · 联机调查模式' : '合议侦探 · 单人调查模式')
-      + '<div class="sheet-body">'
-      + '  <div class="help-block"><h3><span class="help-no">01</span>调查阶段</h3><p>共有 ' + CD.locations.length + ' 个可调查地点。点击场景照片上的检查点搜查线索，每次搜查消耗 ' + CD.clock.costs.search + ' 分钟；首次前往新地点消耗 ' + CD.clock.costs.move + ' 分钟，之后往返免费。'
+    const doorNav = isDoorNav();
+    const deadline = hasDeadline();
+    const letters = lettersEnabled();
+    const blocks = [];
+    let no = 0;
+    function block(title, text) {
+      no++;
+      return '<div class="help-block"><h3><span class="help-no">' + String(no < 10 ? '0' + no : no) + '</span>' + title + '</h3><p>' + text + '</p></div>';
+    }
+    blocks.push(block('调查阶段',
+      '共有 ' + CD.locations.length + ' 个可调查地点。点击场景中的检查点搜查线索，每次搜查消耗 ' + CD.clock.costs.search + ' 分钟；首次前往新地点消耗 ' + CD.clock.costs.move + ' 分钟，之后往返免费。'
+      + (doorNav ? ' 本卷所有房间切换都必须走到门边点击「前往」；当前谜题未解开前，下一扇门保持锁定，无法提前进入。' : '')
+      + (hasRoomFlow() ? ' 本卷地点需按顺序解锁：先在当前可去地点完成指定前置调查，才会开放下一处；全部地点依次解锁后可自由往返。' : '')
       + (escape
-        ? ' 本卷为密室逃脱模式：顶部显示供氧剩余时间，恢复供氧前归零会立即失败并禁止继续调查；未恢复供氧也无法提交结案。'
+        ? (deadline
+          ? ' 本卷为密室逃脱模式：顶部显示供氧剩余时间，恢复供氧前归零会立即失败并禁止继续调查；未恢复供氧也无法提交结案。'
+          : ' 本卷为密室逃脱模式：通过搜查场景、破解机关与门禁逐间推进；调查计时只影响最终评级，不会强制中断游戏。')
         : '调查计时只影响最终评级，不会强制中断游戏。')
-      + (on ? ' 联机模式下不能独自切换地点：任一成员发起前往后，需要所有在线成员确认，全队才会一起进入新地点。' : '') + '</p></div>'
-      + '  <div class="help-block"><h3><span class="help-no">02</span>四种身份</h3><p>调查组分为警探、法医、鉴证、走访四个身份，部分检查点与话题需要对应身份。'
+      + (on ? ' 联机模式下不能独自切换地点：任一成员发起前往后，需要所有在线成员确认，全队才会一起进入新地点。' : '')));
+    blocks.push(block('四种身份',
+      '调查组分为警探、法医、鉴证、走访四个身份，部分检查点与话题需要对应身份。'
       + (on
         ? ' 联机时按人数分配：1 人持有全部身份；2 人为「警探+法医 / 鉴证+走访」；3 人为「警探 / 法医+走访 / 鉴证」；4 人各持一份。有队友离席时，其身份自动由其余成员接管。'
-        : ' 单人模式下你同时持有全部四份身份，不会错过任何线索。')
-      + '</p></div>'
-      + '  <div class="help-block"><h3><span class="help-no">03</span>证物与推理</h3><p>找到的证物自动进入证据板，全队共享' + (on ? '，队友新发现的证物、问话与推理会实时同步并出现在「动态」中' : '') + '。证据板中的「推理配对」允许你任选两条证物尝试关联，配对成立会记录为推理链，不消耗调查时间。</p></div>'
-      + '  <div class="help-block"><h3><span class="help-no">04</span>问话</h3><p>选择嫌疑人查看其背景与口供，再选择话题询问，每次询问消耗 ' + CD.clock.costs.question + ' 分钟。部分话题需要先获得指定证物才会解锁；已问过的话题可以免费回看。</p></div>'
-      + (escape
-        ? '  <div class="help-block"><h3><span class="help-no">05</span>道具与门禁</h3><p>场景底部常驻道具栏，未获得的道具置灰；点击道具可查看获取来源。点击锁定地点或场景中的门禁打开面板，按提示使用道具、刷卡或输入权限码；部分检查点需要持有指定道具才能搜查。恢复供氧后倒计时压力解除。</p></div>'
-          + '  <div class="help-block"><h3><span class="help-no">06</span>结案与评分</h3><p>完成逃生目标后填写 ' + CD.solution.questions.length + ' 道结案题并提交。评分由结案题（' + CD.scoring.questionScore + ' 分）、调查用时（' + CD.scoring.timeScore + ' 分）和关键证据（' + CD.scoring.evidenceScore + ' 分）组成。评级：'
-          + CD.scoring.gradeBands.map(function (b) { return esc(b.grade) + ' ≥ ' + b.min; }).join(' / ')
-          + ' 分。' + (on ? '结案表草稿全员共享，任一人提交后全队一起进入复盘。' : '') + '</p></div>'
-          + '  <div class="help-block"><h3><span class="help-no">07</span>视角说明</h3><p>默认以 3D 房间第一人称呈现场景，仅显示场景与检查点，不渲染自己与队友的实体；相机位置与朝向属于本地状态，不会与他人同步。若设备不支持 3D，将自动改用 360° 全景或 2D 场景图；2D 模式下使用固定的场景热点完成同样的调查。</p></div>'
-        : '  <div class="help-block"><h3><span class="help-no">05</span>结案与评分</h3><p>调查完成后填写 ' + CD.solution.questions.length + ' 道结案题并提交。评分由结案题（' + CD.scoring.questionScore + ' 分）、调查用时（' + CD.scoring.timeScore + ' 分）和关键证据（' + CD.scoring.evidenceScore + ' 分）组成。评级：'
-          + CD.scoring.gradeBands.map(function (b) { return esc(b.grade) + ' ≥ ' + b.min; }).join(' / ')
-          + ' 分。' + (on ? '结案表草稿全员共享，任一人提交后全队一起进入复盘。' : '') + '</p></div>')
+        : ' 单人模式下你同时持有全部四份身份，不会错过任何线索。')));
+    blocks.push(block('证物与推理',
+      '找到的证物自动进入证据板，全队共享' + (on ? '，队友新发现的证物、问话与推理会实时同步并出现在「动态」中' : '') + '。证据板中的「推理配对」允许你任选两条证物尝试关联，配对成立会记录为推理链，不消耗调查时间。'));
+    if (letters) {
+      blocks.push(block('密信与动态线索',
+        '随着解谜推进，「密信」栏目会收到新的指引并亮起小红点，点击即可查看下一步方向。已解锁的密信会一直保留；旧房间也可能因为机关变化而出现新的可调查之处，届时会重新出现在场景中，记得回头看看。'));
+    }
+    if (!noInterrogation()) {
+      blocks.push(block('问话',
+        '选择嫌疑人查看其背景与口供，再选择话题询问，每次询问消耗 ' + CD.clock.costs.question + ' 分钟。部分话题需要先获得指定证物才会解锁；部分嫌疑人需完成前置调查后才会开放问话；已问过的话题可以免费回看。'));
+    }
+    if (escape) {
+      blocks.push(block('道具与门禁',
+        '场景底部常驻道具栏，未获得的道具置灰；点击道具可查看获取来源。点击门或门禁面板，按提示使用道具并输入权限码；解锁后点击「前往」即可进入下一间；部分检查点需要持有指定道具才能搜查。'
+        + (deadline ? '恢复供氧后倒计时压力解除。' : '')));
+      blocks.push(block('结案与评分',
+        '完成逃生目标后填写 ' + CD.solution.questions.length + ' 道结案题并提交。评分由结案题（' + CD.scoring.questionScore + ' 分）、调查用时（' + CD.scoring.timeScore + ' 分）和关键证据（' + CD.scoring.evidenceScore + ' 分）组成。评级：'
+        + CD.scoring.gradeBands.map(function (b) { return esc(b.grade) + ' ≥ ' + b.min; }).join(' / ')
+        + ' 分。' + (on ? '结案表草稿全员共享，任一人提交后全队一起进入复盘。' : '') + ''));
+      blocks.push(block('视角说明',
+        '默认以 3D 房间第一人称呈现场景，仅显示场景与检查点，不渲染自己与队友的实体；相机位置与朝向属于本地状态，不会与他人同步。若设备不支持 3D，将自动改用 360° 全景或 2D 场景图；2D 模式下使用固定的场景热点完成同样的调查。'));
+    } else {
+      blocks.push(block('结案与评分',
+        '调查完成后填写 ' + CD.solution.questions.length + ' 道结案题并提交。评分由结案题（' + CD.scoring.questionScore + ' 分）、调查用时（' + CD.scoring.timeScore + ' 分）和关键证据（' + CD.scoring.evidenceScore + ' 分）组成。评级：'
+        + CD.scoring.gradeBands.map(function (b) { return esc(b.grade) + ' ≥ ' + b.min; }).join(' / ')
+        + ' 分。' + (on ? '结案表草稿全员共享，任一人提交后全队一起进入复盘。' : '') + ''));
+    }
+    return sheetHeader('玩法说明', on ? '合议侦探 · 联机调查模式' : '合议侦探 · 单人调查模式')
+      + '<div class="sheet-body">'
+      + blocks.join('')
       + '  <button type="button" class="btn btn-primary btn-block" data-act="close-modal">明白了</button>'
       + '</div>';
+  }
+
+  function noteUnlocked(unlock) {
+    const keys = Array.isArray(unlock) ? unlock : [unlock];
+    return keys.length > 0 && keys.every(function (key) {
+      return G.conditionMet(state || {}, key);
+    });
   }
 
   function rolesModalHTML() {
@@ -1508,13 +1719,19 @@
     const on = isOnlineGame();
     const roles = on ? CD.roles.filter(function (r) { return hasRole(r.id); }) : CD.roles;
     const roleCards = roles.map(function (r) {
+      const notes = r.privateNotes.filter(function (n) { return noteUnlocked(n.unlock); }).map(function (n) {
+        return '<li>' + esc(n.text) + '</li>';
+      }).join('');
       return '<article class="role-card" data-role="' + esc(r.id) + '">'
         + '<div class="role-card-head"><span class="role-ico">' + roleMark(r.id) + '</span><div><h3>' + esc(r.name) + '</h3><p>' + esc(r.tagline) + '</p></div></div>'
         + '<p class="role-brief">' + esc(r.briefing) + '</p>'
-        + '<div class="note-box"><b>随身笔记</b><ul>' + r.privateNotes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>'
+        + '<div class="note-box' + (notes ? '' : ' is-empty') + '"><b>随身笔记</b>'
+        + (notes ? '<ul>' + notes + '</ul>' : '<p class="note-empty">尚无记录，调查中获得对应线索后会自动记下。</p>')
+        + '</div>'
         + '</article>';
     }).join('');
-    const suspectCards = CD.suspects.map(function (s) {
+    const suspects = CD.suspects || [];
+    const suspectCards = suspects.map(function (s) {
       return '<article class="dossier-suspect">'
         + '<img src="' + esc(s.portrait) + '" alt="' + esc(s.name) + '" loading="lazy">'
         + '<div><h3>' + esc(s.name) + ' <small>' + s.age + ' 岁 · ' + esc(s.role) + '</small></h3>'
@@ -1534,13 +1751,12 @@
       + onlineNote
       + '  <section class="victim-card">'
       + '    <img src="' + esc(v.portrait) + '" alt="' + esc(v.name) + '" loading="lazy">'
-      + '    <div><span class="type-badge type-autopsy">死者</span><h3>' + esc(v.name) + ' <small>' + v.age + ' 岁</small></h3>'
+      + '    <div><span class="type-badge type-autopsy">' + esc(v.label || '死者') + '</span><h3>' + esc(v.name) + (v.age ? ' <small>' + v.age + ' 岁</small>' : '') + '</h3>'
       + '    <p class="muted">' + esc(v.role) + '</p><p>' + esc(v.summary) + '</p></div>'
       + '  </section>'
       + '  <h3 class="sub-title">调查组身份</h3>'
       + '  <div class="role-list">' + roleCards + '</div>'
-      + '  <h3 class="sub-title">嫌疑人档案</h3>'
-      + '  <div class="dossier-list">' + suspectCards + '</div>'
+      + (suspects.length ? '  <h3 class="sub-title">嫌疑人档案</h3>\n      <div class="dossier-list">' + suspectCards + '</div>' : '')
       + '</div>';
   }
 
@@ -1548,6 +1764,9 @@
     const loc = locationOf(state.location);
     const h = loc ? loc.hotspots.find(function (x) { return x.id === m.hotspotId; }) : null;
     if (!loc || !h) return sheetHeader('搜查', '') + '<div class="sheet-body"><p class="muted">检查点不存在。</p></div>';
+    if (G.hotspotVisible && !G.hotspotVisible(state, CD, h)) {
+      return sheetHeader('搜查 · ' + h.name, loc.name) + '<div class="sheet-body"><p class="muted">此处暂时没有可调查的内容。</p></div>';
+    }
     const searched = !!state.searched[h.id];
     const role = h.role ? roleOf(h.role) : null;
     const req = h.requiresItem ? itemOf(h.requiresItem) : null;
@@ -1690,15 +1909,17 @@
     const it = itemOf(m.itemId);
     if (!it) return sheetHeader('道具', '') + '<div class="sheet-body"><p class="muted">道具不存在。</p></div>';
     const owned = G.hasItem(state, it.id);
+    const consumed = !owned && itemConsumed(it.id);
+    const label = owned ? '已持有' : (consumed ? '已使用' : '未获得');
     const rec = (state.inventory && state.inventory[it.id]) || null;
     const src = itemSourceInfo(it.id);
     const img = it.image
       ? '<div class="item-detail-img"><img src="' + esc(it.image) + '" alt="' + esc(it.name) + '" loading="lazy"></div>'
       : '<div class="item-detail-ico">' + esc(it.icon || '◆') + '</div>';
-    return sheetHeader('道具 · ' + it.name, owned ? '已持有' : '尚未获得')
+    return sheetHeader('道具 · ' + it.name, owned ? '已持有' : (consumed ? '已使用' : '尚未获得'))
       + '<div class="sheet-body item-detail">'
       + img
-      + '<div class="item-detail-head"><span class="item-detail-badge' + (owned ? ' owned' : '') + '">' + (owned ? '已持有' : '未获得') + '</span>'
+      + '<div class="item-detail-head"><span class="item-detail-badge' + (owned ? ' owned' : (consumed ? ' used' : '')) + '">' + label + '</span>'
       + (rec && rec.t != null ? '<small>第 ' + rec.t + ' 分钟取得</small>' : '') + '</div>'
       + '<h3 class="item-detail-name">' + esc(it.icon || '◆') + ' ' + esc(it.name) + '</h3>'
       + '<p class="ev-summary">' + esc(it.desc || '') + '</p>'
@@ -1722,6 +1943,45 @@
       + '    <button type="button" class="btn btn-text btn-block" data-act="close-modal">关闭</button>'
       + '  </div>'
       + '</div>';
+  }
+
+  function lettersModalHTML() {
+    const letters = visibleLettersNow().slice().reverse();
+    const newIds = ui.letterNewIds || [];
+    const cards = letters.map(function (l, idx) {
+      const isNew = newIds.indexOf(l.id) >= 0;
+      return '<article class="letter-card' + (isNew ? ' is-new' : '') + (idx === 0 ? ' is-latest' : '') + '" data-letter="' + esc(l.id) + '">'
+        + '<div class="letter-head">'
+        + '<span class="letter-seal">密</span>'
+        + '<div class="letter-head-text"><h3>' + esc(l.title) + '</h3><small>' + esc(l.from || '') + '</small></div>'
+        + '<span class="letter-tag' + (isNew ? ' new' : '') + '">' + (isNew ? '新' : (idx === 0 ? '最新' : '已读')) + '</span>'
+        + '</div>'
+        + '<p class="letter-text">' + esc(l.text).replace(/\n/g, '<br>') + '</p>'
+        + '</article>';
+    }).join('');
+    return sheetHeader('密信', '随调查推进收到的指引 · 共 ' + letters.length + ' 封')
+      + '<div class="sheet-body">'
+      + (cards || '<div class="empty-state"><span class="empty-mark">信</span><p>暂时还没有收到密信。</p></div>')
+      + '  <button type="button" class="btn btn-primary btn-block" data-act="close-modal">收起密信</button>'
+      + '</div>';
+  }
+
+  function openLettersModal() {
+    if (!lettersEnabled()) {
+      if (!noInterrogation()) {
+        ui.suspectId = resolveSuspectId(ui.suspectId);
+        ui.lastAsked = null;
+        openModal({ type: 'interrogation' });
+      }
+      return;
+    }
+    const unread = unreadLetters().map(function (l) { return l.id; });
+    const read = letterReadStore();
+    visibleLettersNow().forEach(function (l) { read[l.id] = true; });
+    saveLetterReadStore(read);
+    ui.letterNewIds = unread;
+    openModal({ type: 'letters' });
+    updateLetterDot();
   }
 
   function evidenceInlineHTML(ev) {
@@ -1892,19 +2152,27 @@
     }).join('');
   }
 
-  function interrogationModalHTML() {
-    const sid = ui.suspectId && suspectOf(ui.suspectId) ? ui.suspectId : CD.suspects[0].id;
-    const s = suspectOf(sid);
-    const chunks = CD.suspects.map(function (x) {
-      return '<button type="button" class="suspect-chip' + (x.id === s.id ? ' active' : '') + '" data-act="pick-suspect" data-suspect="' + x.id + '">'
+  function suspectStripHTML(sid) {
+    return CD.suspects.map(function (x) {
+      const lock = suspectLockFor(x.id);
+      const cls = 'suspect-chip' + (x.id === sid ? ' active' : '') + (lock ? ' is-locked' : '');
+      const label = lock ? lock.message : ('询问 ' + x.name);
+      return '<button type="button" class="' + cls + '" data-act="pick-suspect" data-suspect="' + x.id + '"'
+        + (lock ? ' data-locked="1"' : '')
+        + ' aria-label="' + esc(label) + '" title="' + esc(label) + '">'
         + '<img src="' + esc(x.portrait) + '" alt="' + esc(x.name) + '" loading="lazy">'
+        + (lock ? '<i class="suspect-lock" aria-hidden="true">' + ico('lock') + '</i>' : '')
         + '<span>' + esc(x.name) + '</span>'
         + '</button>';
     }).join('');
+  }
 
+  function interrogationModalHTML() {
+    const sid = resolveSuspectId(ui.suspectId);
+    const s = suspectOf(sid) || CD.suspects[0];
     return sheetHeader('问话', '选择嫌疑人并询问；已问过的话题可免费回看')
       + '<div class="sheet-body">'
-      + '  <div class="suspect-strip">' + chunks + '</div>'
+      + '  <div class="suspect-strip">' + suspectStripHTML(s.id) + '</div>'
       + suspectMainHTML(s)
       + '  <div class="q-list">' + questionItemsHTML(s.id) + '</div>'
       + '</div>';
@@ -1938,8 +2206,9 @@
     }).join('');
 
     const missingFlags = missingRequireFlags();
+    const reqText = (CD.solution && CD.solution.requireFlagsText) || ('请先' + missingFlags.map(flagLabel).join('、'));
     const prereq = missingFlags.length
-      ? '<p class="report-prereq" role="status">尚未完成逃生目标：请先' + esc(missingFlags.map(flagLabel).join('、')) + '，再提交结案。</p>'
+      ? '<p class="report-prereq" role="status">尚未完成目标：' + esc(reqText) + '，再提交结案。</p>'
       : '';
     return sheetHeader('结案表', '完成全部 ' + qs.length + ' 题后提交，提交即进入复盘')
       + '<div class="sheet-body">'
@@ -2166,7 +2435,7 @@
   function updateHud() {
     if (!state || ui.screen !== 'play') return;
     const clock = app.querySelector('.pill-clock');
-    if (clock && isEscapeMode()) {
+    if (clock && isEscapeMode() && hasDeadline()) {
       const v = oxygenView();
       clock.className = 'pill pill-clock pill-oxygen ' + v.cls;
       clock.title = v.title;
@@ -2188,6 +2457,7 @@
     const itemBar = app.querySelector('[data-item-bar]');
     if (itemBar) itemBar.outerHTML = itemBarHTML();
     syncTimeoutLayer();
+    updateLetterDot();
     const count = foundEvCount();
     const pillBtn = app.querySelector('.pill-btn');
     if (pillBtn) {
@@ -2207,8 +2477,13 @@
   }
 
   function updateQuestionList(focusId) {
-    const sid = ui.suspectId && suspectOf(ui.suspectId) ? ui.suspectId : CD.suspects[0].id;
+    const sid = resolveSuspectId(ui.suspectId);
+    ui.suspectId = sid;
     const root = document.getElementById('modal-root');
+    const strip = root && root.querySelector('.suspect-strip');
+    if (strip) strip.innerHTML = suspectStripHTML(sid);
+    const main = root && root.querySelector('.suspect-main');
+    if (main) main.outerHTML = suspectMainHTML(suspectOf(sid));
     const list = root && root.querySelector('.q-list');
     if (list) list.innerHTML = questionItemsHTML(sid);
     updateHud();
@@ -2219,7 +2494,13 @@
   }
 
   function selectSuspect(sid) {
-    if (!suspectOf(sid)) return;
+    const s = suspectOf(sid);
+    if (!s) return;
+    const lock = suspectLockFor(sid);
+    if (lock) {
+      showToast(lock.message);
+      return;
+    }
     ui.suspectId = sid;
     ui.lastAsked = null;
     const root = document.getElementById('modal-root');
@@ -2227,7 +2508,6 @@
     root.querySelectorAll('.suspect-chip').forEach(function (chip) {
       chip.classList.toggle('active', chip.getAttribute('data-suspect') === sid);
     });
-    const s = suspectOf(sid);
     const main = root.querySelector('.suspect-main');
     if (main) main.outerHTML = suspectMainHTML(s);
     const list = root.querySelector('.q-list');
@@ -2332,6 +2612,7 @@
     syncPano();
     syncRoom3d();
     renderModal(!!opts.resetModalScroll);
+    if (state && ui.screen === 'play' && lettersEnabled()) syncLetterNotifications(true);
     if (ui.focusSel) {
       const el = document.querySelector(ui.focusSel);
       if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
@@ -2396,18 +2677,17 @@
       const id = tab.getAttribute('data-location');
       const l = locationOf(id);
       if (!l) return;
-      const done = l.hotspots.filter(function (h) { return !!state.searched[h.id]; }).length;
-      const visited = state.visitedLocations.indexOf(l.id) >= 0;
-      const lockedDoor = lockedDoorFor(l.id);
-      tab.classList.toggle('active', l.id === state.location);
-      tab.classList.toggle('is-locked', !!lockedDoor);
+      const info = locTabInfo(l);
+      tab.classList.toggle('active', info.active);
+      tab.classList.toggle('is-locked', info.locked);
+      tab.classList.toggle('is-room-locked', !!info.roomLock);
+      if (info.roomLock) tab.setAttribute('data-room-locked', '1');
+      else tab.removeAttribute('data-room-locked');
       const name = tab.querySelector('.loc-tab-name');
-      if (name) name.innerHTML = (lockedDoor ? '<i class="loc-lock" aria-hidden="true">锁</i>' : '') + esc(l.name);
+      if (name) name.innerHTML = (info.locked ? '<i class="loc-lock" aria-hidden="true">锁</i>' : '') + esc(l.name);
       const meta = tab.querySelector('.loc-tab-meta');
-      if (meta) meta.textContent = lockedDoor
-        ? '门禁锁定'
-        : (visited ? '已查 ' + done + '/' + l.hotspots.length : '首次 -' + CD.clock.costs.move + ' 分钟');
-      if (lockedDoor) tab.setAttribute('aria-label', l.name + '（门禁锁定）');
+      if (meta) meta.textContent = info.meta;
+      if (info.locked) tab.setAttribute('aria-label', l.name + '（' + info.label + '）');
       else tab.removeAttribute('aria-label');
     });
   }
@@ -2416,12 +2696,13 @@
     if (!state) return;
     const loc = locationOf(state.location);
     if (!loc) return;
-    const searchedCount = loc.hotspots.filter(function (h) { return !!state.searched[h.id]; }).length;
+    const vis = visibleHotspotsIn(loc);
+    const searchedCount = vis.filter(function (h) { return !!state.searched[h.id]; }).length;
     const progress = app.querySelector('.loc-progress');
-    if (progress) progress.textContent = '已查 ' + searchedCount + '/' + loc.hotspots.length;
+    if (progress) progress.textContent = '已查 ' + searchedCount + '/' + vis.length;
     app.querySelectorAll('.hotspot[data-hotspot]').forEach(function (btn) {
       const id = btn.getAttribute('data-hotspot');
-      const h = loc.hotspots.filter(function (x) { return x.id === id; })[0];
+      const h = vis.filter(function (x) { return x.id === id; })[0];
       if (!h) return;
       const searched = !!state.searched[h.id];
       const role = h.role ? roleOf(h.role) : null;
@@ -2514,21 +2795,40 @@
     });
   }
 
+  function sceneStructureKeyFor(s) {
+    if (!s || !CD) return '';
+    const loc = locationOf(s.location);
+    const visHot = loc && G.visibleHotspots ? G.visibleHotspots(s, CD, loc).map(function (h) { return h.id; }) : [];
+    const visLetters = lettersEnabled() && G.visibleLetters ? G.visibleLetters(s, CD).map(function (l) { return l.id; }) : [];
+    const doorOpen = escapeDoors().filter(function (d) { return G.doorStatus(s, CD, d.id).open; }).map(function (d) { return d.id; });
+    const roomLocks = CD.locations.filter(function (l) { return l.id !== s.location && hasRoomFlow() && !!G.roomLockInfo(s, CD, l.id); }).map(function (l) { return l.id; });
+    const items = escapeItems().filter(function (it) { return G.hasItem(s, it.id); }).map(function (it) { return it.id; });
+    return JSON.stringify({ loc: s.location, visHot: visHot, visLetters: visLetters, doorOpen: doorOpen, roomLocks: roomLocks, items: items });
+  }
+
   function updateAfterRemoteChange(prev, next) {
+    const structureChanged = sceneStructureKeyFor(prev) !== sceneStructureKeyFor(next);
+    if (structureChanged) {
+      render();
+      syncLetterNotifications(true);
+      return;
+    }
     updateHud();
     updateHotspotMarks();
     updateLocTabs();
     updateOnlineStrip();
+    updateLetterDot();
     if (ui.modal) {
       if (ui.modal.type === 'board') refreshBoardModal();
       else if (ui.modal.type === 'interrogation') updateQuestionList();
       else if (ui.modal.type === 'hotspot') renderModal(false);
       else if (ui.modal.type === 'evidence') renderModal(false);
-      else if (ui.modal.type === 'door' || ui.modal.type === 'item') renderModal(false);
+      else if (ui.modal.type === 'door' || ui.modal.type === 'item' || ui.modal.type === 'letters') renderModal(false);
       else if (ui.modal.type === 'report') syncReportFormFromState();
       else if (ui.modal.type === 'team' || ui.modal.type === 'feed' || ui.modal.type === 'roles') renderModal(false);
     }
     updateProposalUI();
+    syncLetterNotifications(true);
   }
 
   function mergeAppliedPushState(next) {
@@ -2585,6 +2885,7 @@
       ui.puzzleError = null;
       ui.reportError = null;
       ui.lastAsked = null;
+      resetLetterNotified(false);
       document.body.classList.remove('modal-open');
       online.unreadFeed = 0;
       online.feedSeen = {};
@@ -2632,6 +2933,9 @@
     online.view = view;
     online.netOnline = OC ? OC.getNetOnline() : true;
     state = null;
+    clearLetterReadStore();
+    resetLetterNotified(false);
+    ui.letterNewIds = [];
     ui.screen = 'waiting';
     ui.modal = null;
     ui.modalStack = [];
@@ -2682,6 +2986,8 @@
     online.starting = true;
     const initial = OS.createOnlineState(CD, G, OC.getSeats());
     state = initial;
+    clearLetterReadStore();
+    resetLetterNotified(false);
     const btn = app.querySelector('[data-act="online-start"]');
     if (btn) { btn.disabled = true; btn.textContent = '正在开启调查…'; }
     OC.startGame(initial).then(function (ok) {
@@ -2807,6 +3113,11 @@
       showToast(lockedDoor.lockedText || '门禁锁定');
       return;
     }
+    const roomLock = roomLockFor(locationId);
+    if (roomLock) {
+      showToast(roomLock.message);
+      return;
+    }
     openModal({ type: 'move', locationId: locationId });
   }
 
@@ -2824,6 +3135,15 @@
       if (res.locked && res.door) {
         openDoorModal(res.door.id || res.doorId || (lockedDoorFor(locationId) || {}).id);
         showToast(res.message || res.error || '门禁锁定');
+        return;
+      }
+      if (res.locked && res.roomLock) {
+        if (ui.modal && ui.modal.type === 'move') {
+          ui.modal = null;
+          ui.modalStack = [];
+          renderModal();
+        }
+        showToast(res.message || '地点尚未解锁');
         return;
       }
       showToast(res.error || '无法发起前往');
@@ -2902,6 +3222,23 @@
   function openHotspot(hotspotId) {
     ui.puzzleError = null;
     openModal({ type: 'hotspot', hotspotId: hotspotId });
+  }
+
+  function portalClick(portalId) {
+    if (!state || ui.screen !== 'play') return;
+    const p = portalOf(portalId);
+    if (!p) return;
+    const st = portalDoorStatus(p);
+    if (st.door && !st.open) {
+      openDoorModal(st.door.id);
+      showToast(st.door.lockedText || '门禁锁定');
+      return;
+    }
+    if (st.roomLock) {
+      showToast(st.roomLock.message);
+      return;
+    }
+    moveLocation(p.to);
   }
 
   function doSearch(hotspotId) {
@@ -3003,6 +3340,10 @@
       if (res.locked && res.door) {
         openDoorModal(res.door.id || res.doorId);
         showToast(res.message || res.error || '门禁锁定');
+        return;
+      }
+      if (res.locked && res.roomLock) {
+        showToast(res.message || '地点尚未解锁');
         return;
       }
       showToast(res.error || '无法前往');
@@ -3339,10 +3680,16 @@
       ui.pairSelected = [];
       ui.inferenceMsg = null;
       openModal({ type: 'board' });
+    } else if (act === 'open-letters') {
+      openLettersModal();
     } else if (act === 'open-interrogation') {
-      ui.suspectId = ui.suspectId || CD.suspects[0].id;
-      ui.lastAsked = null;
-      openModal({ type: 'interrogation' });
+      if (noInterrogation()) {
+        if (lettersEnabled()) openLettersModal();
+      } else {
+        ui.suspectId = resolveSuspectId(ui.suspectId);
+        ui.lastAsked = null;
+        openModal({ type: 'interrogation' });
+      }
     } else if (act === 'open-report') {
       openModal({ type: 'report' });
     } else if (act === 'close-modal') {
@@ -3359,6 +3706,8 @@
       if (window.CDPano && typeof window.CDPano.setNode === 'function') window.CDPano.setNode(el.getAttribute('data-node'));
     } else if (act === 'open-hotspot') {
       openHotspot(el.getAttribute('data-hotspot'));
+    } else if (act === 'portal') {
+      portalClick(el.getAttribute('data-portal'));
     } else if (act === 'open-door') {
       openDoorModal(el.getAttribute('data-door'));
     } else if (act === 'open-item') {

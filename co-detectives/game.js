@@ -311,6 +311,150 @@
     return { ok: false, error: '供氧耗尽', timeout: true };
   }
 
+  /* ---------- 地点顺序解锁 ---------- */
+
+  function hasRoomFlow(cd) {
+    return !!(cd && cd.roomFlow && cd.roomFlow.mode === 'sequence'
+      && Array.isArray(cd.roomFlow.order) && cd.roomFlow.order.length > 0);
+  }
+
+  function conditionMet(state, key) {
+    if (!state || typeof key !== 'string' || !key) return false;
+    if (key.indexOf('item:') === 0) return hasItem(state, key.slice(5));
+    if (key.indexOf('spot:') === 0) return !!(state.searched && state.searched[key.slice(5)]);
+    if (key.indexOf('ask:') === 0) return !!(state.interrogations && state.interrogations[key.slice(4)]);
+    if (key.indexOf('visited:') === 0) return isLocationVisited(state, key.slice(8));
+    if (key.indexOf('flag:') === 0) return hasFlag(state, key.slice(5));
+    if (key.indexOf('door:') === 0) return isDoorOpen(state, key.slice(5));
+    return hasEvidence(state, key);
+  }
+
+  function conditionsMet(state, keys) {
+    const list = Array.isArray(keys) ? keys : (keys === undefined || keys === null ? [] : [keys]);
+    return list.every(function (key) { return conditionMet(state, key); });
+  }
+
+  function hotspotVisible(state, cd, h) {
+    if (!h) return false;
+    if (h.requires === undefined || h.requires === null) return true;
+    return conditionsMet(state, h.requires);
+  }
+
+  function visibleHotspots(state, cd, loc) {
+    if (!loc || !Array.isArray(loc.hotspots)) return [];
+    return loc.hotspots.filter(function (h) { return hotspotVisible(state, cd, h); });
+  }
+
+  function letterVisible(state, cd, letter) {
+    if (!letter) return false;
+    return conditionsMet(state, letter.when);
+  }
+
+  function visibleLetters(state, cd) {
+    return (cd && Array.isArray(cd.letters) ? cd.letters : []).filter(function (letter) {
+      return letterVisible(state, cd, letter);
+    });
+  }
+
+  function conditionLabel(cd, key) {
+    if (typeof key !== 'string' || !key) return '';
+    if (key.indexOf('visited:') === 0) {
+      const loc = getLocation(cd, key.slice(8));
+      return '前往「' + (loc ? loc.name : key.slice(8)) + '」调查';
+    }
+    if (key.indexOf('spot:') === 0) {
+      const spotId = key.slice(5);
+      const hit = findHotspot(cd, spotId);
+      return '调查「' + (hit && hit.hotspot ? hit.hotspot.name : spotId) + '」';
+    }
+    if (key.indexOf('ask:') === 0) {
+      const it = getInterrogation(cd, key.slice(4));
+      return '询问「' + (it ? it.prompt : key.slice(4)) + '」';
+    }
+    if (key.indexOf('item:') === 0) {
+      const itemId = key.slice(5);
+      const item = (cd && cd.items || []).find(function (x) { return x.id === itemId; });
+      return '获得道具「' + (item ? item.name : itemId) + '」';
+    }
+    if (key.indexOf('flag:') === 0) {
+      const flagId = key.slice(5);
+      let hs = null;
+      (cd && cd.locations || []).forEach(function (loc) {
+        (loc.hotspots || []).forEach(function (h) { if (!hs && h.flag === flagId) hs = h; });
+      });
+      return '完成「' + (hs ? hs.name : flagId) + '」';
+    }
+    if (key.indexOf('door:') === 0) {
+      const door = getDoor(cd, key.slice(5));
+      return '开启「' + (door ? door.name : key.slice(5)) + '」';
+    }
+    const ev = getEvidence(cd, key);
+    return '获得证物「' + (ev ? ev.name : key) + '」';
+  }
+
+  function roomConditions(cd, locationId) {
+    if (!hasRoomFlow(cd)) return [];
+    const raw = cd.roomFlow.unlock ? cd.roomFlow.unlock[locationId] : null;
+    if (raw === undefined || raw === null) return [];
+    return (Array.isArray(raw) ? raw : [raw]).slice();
+  }
+
+  function isLocationVisited(state, locationId) {
+    return !!(state && Array.isArray(state.visitedLocations)
+      && state.visitedLocations.indexOf(locationId) >= 0);
+  }
+
+  function roomLockInfo(state, cd, locationId) {
+    if (!state || !hasRoomFlow(cd) || !locationId) return null;
+    const order = cd.roomFlow.order;
+    const idx = order.indexOf(locationId);
+    if (idx <= 0) return null;
+    // 已访问地点始终可回访，旧存档不追溯锁死
+    if (isLocationVisited(state, locationId)) return null;
+    const loc = getLocation(cd, locationId);
+    const prevId = order[idx - 1];
+    const prevLoc = getLocation(cd, prevId);
+    const prevVisited = isLocationVisited(state, prevId);
+    const keys = roomConditions(cd, locationId);
+    const met = keys.filter(function (key) { return conditionMet(state, key); }).length;
+    const conditionsMet = met === keys.length;
+    if (prevVisited && conditionsMet) return null;
+    const locName = loc ? loc.name : locationId;
+    const prevName = prevLoc ? prevLoc.name : prevId;
+    let message;
+    if (!prevVisited) {
+      message = '需先前往「' + prevName + '」调查，才能解锁「' + locName + '」。';
+    } else {
+      message = '「' + locName + '」尚未解锁：请完成前置调查（' + met + '/' + keys.length + '）。';
+    }
+    return {
+      locationId: locationId,
+      location: loc,
+      previousId: prevId,
+      previousName: prevName,
+      previousVisited: prevVisited,
+      conditions: keys,
+      met: met,
+      total: keys.length,
+      conditionsMet: conditionsMet,
+      message: message
+    };
+  }
+
+  function locationUnlocked(state, cd, locationId) {
+    return !roomLockInfo(state, cd, locationId);
+  }
+
+  function doorBlocksMove(state, door, fromId, toId) {
+    if (!door || !door.connects || isDoorOpen(state, door.id)) return false;
+    const from = door.connects.from;
+    const to = door.connects.to;
+    if (!from || !to) return false;
+    if ((fromId === from && toId === to) || (fromId === to && toId === from)) return true;
+    // 受门禁保护的一侧只能先开门进入，避免从其他地点绕过门禁
+    return toId === to && fromId !== to;
+  }
+
   /* ---------- 移动 / 搜查 / 机关 ---------- */
 
   function moveTo(state, cd, locationId) {
@@ -322,15 +466,19 @@
       return { ok: true, moved: false, firstVisit: false, cost: 0, location: loc };
     }
     const blockingDoor = (cd.doors || []).find(function (d) {
-      if (!d || !d.connects || isDoorOpen(state, d.id)) return false;
-      const from = d.connects.from;
-      const to = d.connects.to;
-      return (from === state.location && to === locationId) || (from === locationId && to === state.location);
+      return doorBlocksMove(state, d, state.location, locationId);
     }) || null;
     if (blockingDoor) {
       return {
         ok: false, locked: true, door: blockingDoor, doorId: blockingDoor.id,
         message: blockingDoor.lockedText || (blockingDoor.name + '被锁住了。')
+      };
+    }
+    const roomLock = roomLockInfo(state, cd, locationId);
+    if (roomLock) {
+      return {
+        ok: false, locked: true, roomLock: roomLock, location: loc,
+        message: roomLock.message
       };
     }
     state.location = locationId;
@@ -353,6 +501,7 @@
     const loc = entry.location;
     const h = entry.hotspot;
     if (state.location !== locationId) return { ok: false, error: '当前不在此地点' };
+    if (!hotspotVisible(state, cd, h)) return { ok: false, hidden: true, error: '此处暂时没有可调查的内容' };
     if (h.puzzle) return { ok: false, needPuzzle: true, hotspot: h, location: loc };
     if (h.requiresItem && !hasItem(state, h.requiresItem)) {
       return {
@@ -506,6 +655,7 @@
     const h = entry.hotspot;
     const pz = h.puzzle;
     if (state.location !== locationId) return { ok: false, error: '当前不在此地点' };
+    if (!hotspotVisible(state, cd, h)) return { ok: false, hidden: true, error: '此处暂时没有可调查的内容' };
     if (state.searched[h.id]) {
       return {
         ok: true, already: true, cost: 0, hotspot: h, location: loc,
@@ -541,6 +691,32 @@
 
   /* ---------- 问话 ---------- */
 
+  function suspectLockInfo(state, cd, suspectId) {
+    if (!state || !cd || !suspectId) return null;
+    const suspect = getSuspect(cd, suspectId);
+    if (!suspect) return null;
+    const raw = suspect.unlock;
+    const keys = raw === undefined || raw === null ? [] : (Array.isArray(raw) ? raw : [raw]);
+    if (!keys.length) return null;
+    const missing = keys.filter(function (key) { return !conditionMet(state, key); });
+    if (!missing.length) return null;
+    return {
+      suspectId: suspectId,
+      suspect: suspect,
+      conditions: keys.slice(),
+      missing: missing,
+      met: keys.length - missing.length,
+      total: keys.length,
+      message: '「' + suspect.name + '」暂未开放问话：需先' + missing.map(function (key) {
+        return conditionLabel(cd, key);
+      }).join('、') + '。'
+    };
+  }
+
+  function suspectUnlocked(state, cd, suspectId) {
+    return !suspectLockInfo(state, cd, suspectId);
+  }
+
   function questionRequiresMissing(state, it) {
     const reqs = Array.isArray(it.requires) ? it.requires : [];
     return reqs.filter(function (id) { return !hasEvidence(state, id); });
@@ -566,6 +742,10 @@
         evidence: it.reveals ? getEvidence(cd, it.reveals) : null,
         added: false
       };
+    }
+    const suspectLock = suspectLockInfo(state, cd, it.suspect);
+    if (suspectLock) {
+      return { ok: false, error: suspectLock.message, suspectLock: suspectLock };
     }
     const missing = questionRequiresMissing(state, it);
     if (missing.length) {
@@ -776,6 +956,19 @@
     roleName: roleName,
     getInterrogation: getInterrogation,
     getInference: getInference,
+    hasRoomFlow: hasRoomFlow,
+    conditionMet: conditionMet,
+    conditionsMet: conditionsMet,
+    conditionLabel: conditionLabel,
+    hotspotVisible: hotspotVisible,
+    visibleHotspots: visibleHotspots,
+    letterVisible: letterVisible,
+    visibleLetters: visibleLetters,
+    roomConditions: roomConditions,
+    roomLockInfo: roomLockInfo,
+    locationUnlocked: locationUnlocked,
+    suspectLockInfo: suspectLockInfo,
+    suspectUnlocked: suspectUnlocked,
     createState: createState,
     normalizeState: normalizeState,
     sumTimeOps: sumTimeOps,

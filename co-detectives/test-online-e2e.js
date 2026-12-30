@@ -13,6 +13,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+require('./case-003-xiuchun-dao.js');
+const CD3 = globalThis.CD_CASES['xiuchun-dao'];
 
 const ROOT = path.resolve(__dirname, '..');
 const SHOTS = path.join(__dirname, 'shots');
@@ -441,7 +443,7 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   const fake = createFakeServer();
-  let host, guest, invitee;
+  let host, guest, invitee, c3host, c3guest;
 
   try {
     host = await openPlayer(browser, fake, 'host', base);
@@ -453,11 +455,12 @@ async function main() {
     section('0. 案卷选择页');
     await H.waitForSelector('.cases-page', { timeout: 6000 });
     await G.waitForSelector('.cases-page', { timeout: 6000 });
-    check(await H.locator('.case-card').count() === 2, '联机入口展示全部两卷案卷选择瀑布流');
+    check(await H.locator('.case-card').count() === 3, '联机入口展示全部三卷案卷选择瀑布流');
     check((await H.locator('.case-card-title').first().innerText()).indexOf('雨夜书房') >= 0, '案卷卡片展示标题');
     check((await H.locator('.case-card-intro').first().innerText()).length > 20, '案卷卡片展示简介');
-    check(await H.locator('.case-card .case-card-art').count() === 2, '每张案卷卡片展示缩略图');
+    check(await H.locator('.case-card .case-card-art').count() === 3, '每张案卷卡片展示缩略图');
     check((await H.locator('.case-card[data-case="zero-shelter"] .case-card-title').innerText()).indexOf('零号避难所') >= 0, '案卷选择页列出零号避难所');
+    check((await H.locator('.case-card[data-case="xiuchun-dao"] .case-card-title').innerText()).indexOf('绣春刀') >= 0, '案卷选择页列出绣春刀');
     await noOverflow(H, '案卷选择页（390px）');
     await H.screenshot({ path: path.join(SHOTS, 'online-cases.png') });
     await H.click('.case-card[data-case="rainy-study"]');
@@ -715,19 +718,50 @@ async function main() {
 
     /* ---------- 7. 换场提议：撤销 ---------- */
     section('7. 换场提议与撤销');
+    const inspectorPage = hostRoles.indexOf('警探') >= 0 ? H : G;
+    await inspectorPage.click('.hotspot[data-hotspot="study-door"]');
+    await inspectorPage.waitForSelector('#modal-root [data-act="do-search"]');
+    await inspectorPage.click('#modal-root [data-act="do-search"]');
+    await inspectorPage.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 9, 8000);
+    await waitClock(G, 9, 8000);
+    await waitEvidenceCount(H, 3, 8000);
+    await waitEvidenceCount(G, 3, 8000);
+    await closeModal(inspectorPage);
+    await H.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="corridor"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    await G.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="corridor"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    check(true, '获得 E01/E03 后双端二楼走廊顺序解锁');
+
+    // 顺序未解锁的客厅点击后只提示，不打开换场提议
+    check(await H.locator('.loc-tab.is-room-locked[data-location="parlor"]').count() === 1, '未搜完走廊前客厅显示顺序未解锁');
     await H.click('.loc-tab[data-location="parlor"]');
+    await H.waitForFunction(function () {
+      const t = document.getElementById('toast');
+      return t && t.textContent.indexOf('客厅') >= 0 && t.textContent.indexOf('解锁') >= 0;
+    }, null, { timeout: 4000 });
+    check(await H.locator('#modal-root [data-act="propose-move"]').count() === 0 && await H.locator('.proposal-bar').count() === 0, '顺序未解锁地点不能发起换场提议');
+    await waitLocation(H, '书房');
+    await waitClock(H, 9);
+
+    await H.click('.loc-tab[data-location="corridor"]');
     await H.waitForSelector('#modal-root [data-act="propose-move"]');
-    check((await H.locator('#modal-root .proposal-lead').innerText()).indexOf('客厅') >= 0, '前往弹层说明目的地与全员确认规则');
+    check((await H.locator('#modal-root .proposal-lead').innerText()).indexOf('二楼走廊') >= 0, '前往弹层说明目的地与全员确认规则');
     await H.click('#modal-root [data-act="propose-move"]');
     await H.waitForSelector('.proposal-bar', { timeout: 4000 });
     await G.waitForSelector('.proposal-bar', { timeout: 6000 });
     const gBarText = await G.locator('.proposal-bar').innerText();
-    check(gBarText.indexOf('甲') >= 0 && gBarText.indexOf('客厅') >= 0, '成员端看到房主前往客厅的提议');
+    check(gBarText.indexOf('甲') >= 0 && gBarText.indexOf('二楼走廊') >= 0, '成员端看到房主前往二楼走廊的提议');
     check(gBarText.indexOf('1/2') >= 0, '提议显示已确认 1/2');
     await waitLocation(H, '书房');
     await waitLocation(G, '书房');
-    await waitClock(H, 6);
-    await waitClock(G, 6);
+    await waitClock(H, 9);
+    await waitClock(G, 9);
     check(await G.locator('.proposal-actions [data-act="confirm-move"]').count() === 1, '成员端提供确认前往按钮');
     check(await H.locator('.proposal-actions [data-act="cancel-move"]').count() === 1, '提议者端提供撤销按钮');
 
@@ -737,8 +771,8 @@ async function main() {
     await sleep(260);
     await waitLocation(H, '书房');
     await waitLocation(G, '书房');
-    await waitClock(H, 6);
-    await waitClock(G, 6);
+    await waitClock(H, 9);
+    await waitClock(G, 9);
     check(true, '撤销提议后双端仍在书房且未计时');
 
     /* ---------- 8. 全员确认换场 + 过渡动画 ---------- */
@@ -754,8 +788,8 @@ async function main() {
     await sleep(220);
     await waitLocation(H, '书房');
     await waitLocation(G, '书房');
-    await waitClock(H, 6);
-    await waitClock(G, 6);
+    await waitClock(H, 9);
+    await waitClock(G, 9);
 
     await G.click('.proposal-actions [data-act="confirm-move"]');
     // 成员端点击确认后立即出现过渡遮罩
@@ -770,12 +804,12 @@ async function main() {
     check((await H.locator('.scene-transition .st-name').innerText()).trim() === '二楼走廊', '房主端过渡动画显示新场景名');
     await waitLocation(H, '二楼走廊', 6000);
     await waitLocation(G, '二楼走廊', 6000);
-    await waitClock(H, 9, 6000);
-    await waitClock(G, 9, 6000);
+    await waitClock(H, 12, 6000);
+    await waitClock(G, 12, 6000);
     await H.waitForFunction(function () { return !document.querySelector('.proposal-bar'); }, null, { timeout: 4000 });
     await G.waitForFunction(function () { return !document.querySelector('.proposal-bar'); }, null, { timeout: 4000 });
-    check((await H.locator('.pill-clock b').textContent()).trim() === '9', '换场后双端时钟为 9（首次前往 +3）');
-    check((await G.locator('.pill-clock b').textContent()).trim() === '9', '成员端换场时钟为 9');
+    check((await H.locator('.pill-clock b').textContent()).trim() === '12', '换场后双端时钟为 12（首次前往 +3）');
+    check((await G.locator('.pill-clock b').textContent()).trim() === '12', '成员端换场时钟为 12');
     check((await H.locator('.loc-tab.active .loc-tab-name').innerText()).trim() === '二楼走廊', '房主端地点标签激活新场景');
     check((await G.locator('.loc-tab.active .loc-tab-name').innerText()).trim() === '二楼走廊', '成员端地点标签激活新场景');
     await sleep(1300);
@@ -799,8 +833,8 @@ async function main() {
     await G.waitForFunction(function () {
       return document.querySelector('.hotspot[data-hotspot="corridor-photo"]').classList.contains('is-searched');
     }, null, { timeout: 6000 });
-    await waitClock(H, 12, 6000);
-    await waitClock(G, 12, 6000);
+    await waitClock(H, 15, 6000);
+    await waitClock(G, 15, 6000);
     await sleep(300);
     check((await updateCount(fake, 'host')) - preOpenH === 1, '一次搜查只产生一次状态写入（实际 ' + ((await updateCount(fake, 'host')) - preOpenH) + ' 次）');
     check((await updateCount(fake, 'guest')) === preOpenG, '成员端仅接收同步，不重复写入');
@@ -814,8 +848,8 @@ async function main() {
     check((await G.locator('.online-me-name').textContent()).trim() === '乙', '刷新后恢复成员昵称');
     check(await G.locator('.online-me .role-chip').count() === 2, '刷新后恢复成员身份标记');
     await waitLocation(G, '二楼走廊', 6000);
-    await waitClock(G, 12, 6000);
-    await waitEvidenceCount(G, 2, 6000);
+    await waitClock(G, 15, 6000);
+    await waitEvidenceCount(G, 3, 6000);
     // 刷新后已搜查状态仍保留
     await G.click('.hotspot[data-hotspot="corridor-photo"]');
     await G.waitForSelector('#modal-root .sheet');
@@ -862,10 +896,10 @@ async function main() {
     await G.click('.online-landing [data-act="cases-home"]');
     await H.waitForSelector('.cases-page', { timeout: 6000 });
     await G.waitForSelector('.cases-page', { timeout: 6000 });
-    check(await H.locator('.case-card').count() === 2, '返回案卷选择页仍展示两卷案卷');
+    check(await H.locator('.case-card').count() === 3, '返回案卷选择页仍展示三卷案卷');
     check((await H.locator('.case-card[data-case="zero-shelter"] .case-card-title').innerText()).indexOf('零号避难所') >= 0, '案卷选择页展示零号避难所标题');
     check((await H.locator('.case-card[data-case="zero-shelter"] .case-card-intro').innerText()).length > 20, '零号避难所卡片展示简介');
-    await noOverflow(H, '案卷选择页-两卷（390px）');
+    await noOverflow(H, '案卷选择页-三卷（390px）');
     await H.screenshot({ path: path.join(SHOTS, 'online-zero-cases.png') });
 
     await H.click('.case-card[data-case="zero-shelter"]');
@@ -947,11 +981,29 @@ async function main() {
     const ZF = hostIsRecorder ? G : H;
     const zeLabel = hostIsRecorder ? '房主' : '成员';
     const zfLabel = hostIsRecorder ? '成员' : '房主';
+    const case2PageWithRole = function (title) {
+      return zeroHostRoles.indexOf(title) >= 0 ? H : G;
+    };
+    const ZInspector = case2PageWithRole('安全员');
+    const ZExpert = case2PageWithRole('技师');
+    const ZForensic = case2PageWithRole('医官');
     await noOverflow(H, '零号避难所联机现场（390px）');
     await H.screenshot({ path: path.join(SHOTS, 'online-zero-start.png') });
 
     /* ---------- 14. 零号避难所：共享道具、门禁与供氧恢复 ---------- */
     section('14. 零号避难所：共享道具、门禁与供氧恢复');
+    // 顺序未解锁地点点击后只提示，不产生换场提议
+    check(await H.locator('.loc-tab.is-room-locked[data-location="quarters"]').count() === 1, '联机初始生活舱显示顺序未解锁');
+    check(await G.locator('.loc-tab.is-room-locked[data-location="quarters"]').count() === 1, '成员端同步显示生活舱顺序未解锁');
+    await H.click('.loc-tab[data-location="quarters"]');
+    await H.waitForFunction(function () {
+      const t = document.getElementById('toast');
+      return t && t.textContent.indexOf('生活舱') >= 0 && t.textContent.indexOf('解锁') >= 0;
+    }, null, { timeout: 4000 });
+    check(await H.locator('#modal-root [data-act="propose-move"]').count() === 0 && await H.locator('.proposal-bar').count() === 0, '顺序未解锁地点无法发起联机换场提议');
+    await waitLocation(H, '中央控制室');
+    await waitLocation(G, '中央控制室');
+
     // 锁定地点直接打开门禁面板，不产生换场提议
     await H.click('.loc-tab[data-location="abandoned"]');
     await H.waitForSelector('#modal-root .door-banner.locked', { timeout: 6000 });
@@ -978,15 +1030,40 @@ async function main() {
     check((await G.locator('#modal-root .item-detail-badge.owned').innerText()).trim() === '已持有', '成员可查看共享获得的道具详情');
     await closeModal(G);
 
-    // 换场：生活舱取保险丝
-    await onlineMove(H, G, 'quarters', '生活舱', 124);
+    // 控制室补搜 E04/E06 解锁生活舱
+    await ZInspector.click('.hotspot[data-hotspot="control-airlock"]');
+    await ZInspector.waitForSelector('#modal-root [data-act="do-search"]');
+    await ZInspector.click('#modal-root [data-act="do-search"]');
+    await ZInspector.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 124, 8000);
+    await waitClock(G, 124, 8000);
+    await closeModal(ZInspector);
+    await ZExpert.click('.hotspot[data-hotspot="control-console"]');
+    await ZExpert.waitForSelector('#modal-root [data-act="do-search"]');
+    await ZExpert.click('#modal-root [data-act="do-search"]');
+    await ZExpert.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 121, 8000);
+    await waitClock(G, 121, 8000);
+    await closeModal(ZExpert);
+    await H.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="quarters"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    await G.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="quarters"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    check(true, '获得 E04/E06 后双端生活舱顺序解锁');
+
+    // 换场：生活舱取保险丝并完成医疗舱前置
+    await onlineMove(H, G, 'quarters', '生活舱', 118);
     await G.click('.hotspot[data-hotspot="quarters-powerbox"]');
     await G.waitForSelector('#modal-root [data-act="do-search"]');
     await G.click('#modal-root [data-act="do-search"]');
     await waitItemState(H, 'fuse', true);
     await waitItemState(G, 'fuse', true);
-    await waitClock(H, 121, 8000);
-    await waitClock(G, 121, 8000);
+    await waitClock(H, 115, 8000);
+    await waitClock(G, 115, 8000);
     check(await H.locator('.scene-tip.is-collapsed').count() === 1 && await H.locator('.scene-tip-body').isHidden(), '联机换场与同步后本端折叠状态保持');
     check(await G.locator('.scene-tip-body').isVisible(), '本端折叠状态不影响队友界面');
     await H.click('.scene-tip [data-act="toggle-scene-tip"]');
@@ -994,8 +1071,59 @@ async function main() {
     check((await itemBarCountText(H)) === '2 / 4', '拾取保险丝后双端道具栏为 2 / 4');
     await closeModal(G);
 
+    await ZInspector.click('.hotspot[data-hotspot="quarters-he-locker"]');
+    await ZInspector.waitForSelector('#modal-root [data-act="do-search"]');
+    await ZInspector.click('#modal-root [data-act="do-search"]');
+    await ZInspector.waitForSelector('#modal-root .ev-inline, #modal-root .hs-text', { timeout: 4000 });
+    await waitClock(H, 112, 8000);
+    await waitClock(G, 112, 8000);
+    await closeModal(ZInspector);
+    await H.click('.hotspot[data-hotspot="quarters-purifier"]');
+    await H.waitForSelector('#modal-root [data-act="do-search"]');
+    await H.click('#modal-root [data-act="do-search"]');
+    await H.waitForSelector('#modal-root .ev-inline, #modal-root .hs-text', { timeout: 4000 });
+    await waitClock(H, 109, 8000);
+    await waitClock(G, 109, 8000);
+    await closeModal(H);
+    await H.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="medbay"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    await G.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="medbay"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    check(true, '搜完生活舱三处前置后双端医疗舱顺序解锁');
+
+    // 换场：医疗舱获取 E10/E12
+    await onlineMove(H, G, 'medbay', '医疗舱', 106);
+    await ZForensic.click('.hotspot[data-hotspot="medbay-archive"]');
+    await ZForensic.waitForSelector('#modal-root [data-act="do-search"]');
+    await ZForensic.click('#modal-root [data-act="do-search"]');
+    await ZForensic.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 103, 8000);
+    await waitClock(G, 103, 8000);
+    await closeModal(ZForensic);
+    await H.click('.hotspot[data-hotspot="medbay-cabinet"]');
+    await H.waitForSelector('#puzzleCode');
+    await H.fill('#puzzleCode', '317');
+    await H.click('.puzzle-form button[type="submit"]');
+    await H.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 100, 8000);
+    await waitClock(G, 100, 8000);
+    await closeModal(H);
+    await H.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="depot"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    await G.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="depot"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    check(true, '获得 E10/E12 后双端物资库顺序解锁');
+
     // 换场：物资库并发拾取门禁卡与阀轮手柄
-    await onlineMove(H, G, 'depot', '物资库', 118);
+    await onlineMove(H, G, 'depot', '物资库', 97);
     await H.click('.hotspot[data-hotspot="depot-belt"]');
     await H.waitForSelector('#modal-root [data-act="do-search"]');
     await G.click('.hotspot[data-hotspot="depot-parts"]');
@@ -1008,15 +1136,49 @@ async function main() {
     await waitItemState(G, 'card-b2', true);
     await waitItemState(H, 'valve-handle', true);
     await waitItemState(G, 'valve-handle', true);
-    await waitClock(H, 112, 8000);
-    await waitClock(G, 112, 8000);
+    await waitClock(H, 91, 8000);
+    await waitClock(G, 91, 8000);
     check((await itemBarCountText(H)) === '4 / 4', '并发拾取后双端道具栏集齐 4 / 4');
     check((await itemBarCountText(G)) === '4 / 4', '成员端道具栏集齐 4 / 4');
     await closeModal(H);
     await closeModal(G);
 
+    // 物资库补搜 E01/E02/E03 解锁废弃区顺序条件
+    await ZForensic.click('.hotspot[data-hotspot="depot-body"]');
+    await ZForensic.waitForSelector('#modal-root [data-act="do-search"]');
+    await ZForensic.click('#modal-root [data-act="do-search"]');
+    await ZForensic.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 88, 8000);
+    await waitClock(G, 88, 8000);
+    await closeModal(ZForensic);
+    await ZInspector.click('.hotspot[data-hotspot="depot-door"]');
+    await ZInspector.waitForSelector('#modal-root [data-act="do-search"]');
+    await ZInspector.click('#modal-root [data-act="do-search"]');
+    await ZInspector.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 85, 8000);
+    await waitClock(G, 85, 8000);
+    await closeModal(ZInspector);
+    await ZExpert.click('.hotspot[data-hotspot="depot-hatch"]');
+    await ZExpert.waitForSelector('#modal-root .requires-box.owned');
+    await ZExpert.click('#modal-root [data-act="do-search"]');
+    await ZExpert.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(H, 82, 8000);
+    await waitClock(G, 82, 8000);
+    await waitEvidenceCount(H, 7, 8000);
+    await waitEvidenceCount(G, 7, 8000);
+    await closeModal(ZExpert);
+    await H.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="abandoned"]');
+      return !!el && !el.classList.contains('is-room-locked');
+    }, null, { timeout: 6000 });
+    await G.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="abandoned"]');
+      return !!el && !el.classList.contains('is-room-locked');
+    }, null, { timeout: 6000 });
+    check(true, '获得 E01/E02/E03 后双端废弃区顺序解锁');
+
     // 返回控制室，解锁 B2 门禁
-    await onlineMove(H, G, 'control', '中央控制室', 112);
+    await onlineMove(H, G, 'control', '中央控制室', 82);
     await H.click('.loc-tab[data-location="abandoned"]');
     await H.waitForSelector('#modal-root .door-banner.locked', { timeout: 6000 });
     await G.click('.loc-tab[data-location="abandoned"]');
@@ -1025,8 +1187,8 @@ async function main() {
     await H.click('#modal-root .door-step[data-door-step="fuse"] [data-act="door-use-item"][data-item="fuse"]');
     await waitItemState(H, 'fuse', false);
     await waitItemState(G, 'fuse', false);
-    await waitClock(H, 112, 6000);
-    await waitClock(G, 112, 6000);
+    await waitClock(H, 82, 6000);
+    await waitClock(G, 82, 6000);
     await G.waitForSelector('#modal-root .door-step[data-door-step="fuse"].done', { timeout: 8000 });
     await G.waitForSelector('#modal-root .door-step[data-door-step="card"].current [data-act="door-use-item"][data-item="card-b2"]', { timeout: 8000 });
     check((await itemBarCountText(G)) === '3 / 4', '消耗保险丝后双端道具栏为 3 / 4');
@@ -1041,8 +1203,8 @@ async function main() {
     // 输错权限码：失败计数与耗时同步
     await G.fill('#modal-root input[name="code"]', '1234');
     await G.click('#modal-root form[data-form="door-code"] button[type="submit"]');
-    await waitClock(H, 108, 8000);
-    await waitClock(G, 108, 8000);
+    await waitClock(H, 78, 8000);
+    await waitClock(G, 78, 8000);
     await H.waitForFunction(function () {
       const el = document.querySelector('#modal-root .door-banner.locked small');
       return !!el && el.textContent.indexOf('已输错 1 次') >= 0;
@@ -1057,8 +1219,8 @@ async function main() {
     await G.waitForSelector('#modal-root .door-banner.open', { timeout: 8000 });
     check((await H.locator('#modal-root .door-banner.open').innerText()).indexOf('门禁已解锁') >= 0, '正确权限码后房主端显示门禁已解锁');
     check((await G.locator('#modal-root .door-banner.open').innerText()).indexOf('门禁已解锁') >= 0, '门禁解锁状态同步到成员端');
-    await waitClock(H, 108, 6000);
-    await waitClock(G, 108, 6000);
+    await waitClock(H, 78, 6000);
+    await waitClock(G, 78, 6000);
     await closeModal(H);
     await closeModal(G);
     await H.waitForFunction(function () {
@@ -1072,14 +1234,14 @@ async function main() {
     check(true, '门禁解锁后双端废弃区地点标签解除锁定');
 
     // 进入废弃区，搜查 E09
-    await onlineMove(H, G, 'abandoned', '废弃区 B2', 105);
+    await onlineMove(H, G, 'abandoned', '废弃区 B2', 75);
     await H.click('.hotspot[data-hotspot="abandoned-cryo"]');
     await H.waitForSelector('#modal-root [data-act="do-search"]');
     await H.click('#modal-root [data-act="do-search"]');
-    await waitEvidenceCount(H, 1, 8000);
-    await waitEvidenceCount(G, 1, 8000);
-    await waitClock(H, 102, 8000);
-    await waitClock(G, 102, 8000);
+    await waitEvidenceCount(H, 8, 8000);
+    await waitEvidenceCount(G, 8, 8000);
+    await waitClock(H, 72, 8000);
+    await waitClock(G, 72, 8000);
     check((await H.locator('#modal-root .ev-inline').innerText()).indexOf('休眠舱与清零协议') >= 0, '废弃区搜查获得 E09 证物');
     await closeModal(H);
 
@@ -1101,8 +1263,8 @@ async function main() {
     check(await ZE.locator('#modal-root [data-question-item="zhou-zero"] [data-act="ask-question"]').count() === 1, zeLabel + '（记录员）在获得 E09 后可询问专属话题');
     await ZE.click('#modal-root [data-question-item="zhou-zero"] [data-act="ask-question"]');
     await ZE.waitForSelector('#modal-root [data-question-item="zhou-zero"].asked', { timeout: 8000 });
-    await waitClock(H, 100, 8000);
-    await waitClock(G, 100, 8000);
+    await waitClock(H, 70, 8000);
+    await waitClock(G, 70, 8000);
     await closeModal(ZE);
     await ZF.click('.bottom-nav [data-act="open-interrogation"]');
     await ZF.waitForSelector('#modal-root .suspect-chip');
@@ -1126,8 +1288,8 @@ async function main() {
     await ZE.click('#modal-root [data-act="do-search"]');
     await waitOxygenRestored(H, 10000);
     await waitOxygenRestored(G, 10000);
-    await waitEvidenceCount(H, 2, 8000);
-    await waitEvidenceCount(G, 2, 8000);
+    await waitEvidenceCount(H, 9, 8000);
+    await waitEvidenceCount(G, 9, 8000);
     check((await H.locator('.pill-clock.pill-oxygen.is-restored b').innerText()).trim() === '已恢复', '关闭总阀后双端供氧状态同步为已恢复');
     check((await G.locator('.pill-clock.pill-oxygen.is-restored b').innerText()).trim() === '已恢复', '成员端供氧状态同步为已恢复');
     check((await ZE.locator('#modal-root .ev-inline').innerText()).indexOf('总阀延时拉索') >= 0, '搜索总阀获得 E11 证物');
@@ -1168,6 +1330,51 @@ async function main() {
     await S.waitForSelector('.online-strip', { timeout: 6000 });
     await waitLocation(S, '书房', 6000);
 
+    // 书房前置：解锁二楼走廊
+    await S.click('.hotspot[data-hotspot="study-body"]');
+    await S.waitForSelector('#modal-root [data-act="do-search"]');
+    await S.click('#modal-root [data-act="do-search"]');
+    await S.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(S, 3, 6000);
+    await closeModal(S);
+    await S.click('.hotspot[data-hotspot="study-door"]');
+    await S.waitForSelector('#modal-root [data-act="do-search"]');
+    await S.click('#modal-root [data-act="do-search"]');
+    await S.waitForSelector('#modal-root .ev-inline', { timeout: 4000 });
+    await waitClock(S, 6, 6000);
+    await closeModal(S);
+    await S.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="corridor"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    await S.click('.loc-tab[data-location="corridor"]');
+    await S.waitForSelector('#modal-root [data-act="propose-move"]');
+    await S.click('#modal-root [data-act="propose-move"]');
+    await waitLocation(S, '二楼走廊', 6000);
+    await waitClock(S, 9, 6000);
+    await S.waitForFunction(function () { return !document.querySelector('.scene-transition'); }, null, { timeout: 4000 });
+
+    // 走廊前置：解锁客厅
+    const corridorSpots = ['corridor-photo', 'corridor-rack', 'corridor-carpet'];
+    for (let ci = 0; ci < corridorSpots.length; ci++) {
+      await S.click('.hotspot[data-hotspot="' + corridorSpots[ci] + '"]');
+      await S.waitForSelector('#modal-root [data-act="do-search"]');
+      await S.click('#modal-root [data-act="do-search"]');
+      await S.waitForFunction(function () { return !document.querySelector('.sheet [data-act="do-search"]'); }, null, { timeout: 4000 });
+      await waitClock(S, 12 + ci * 3, 6000);
+      await closeModal(S);
+    }
+    await S.waitForFunction(function () {
+      const el = document.querySelector('.loc-tab[data-location="parlor"]');
+      return !!el && !el.classList.contains('is-locked');
+    }, null, { timeout: 6000 });
+    for (let i = 0; i < 80; i++) {
+      const st = fake.rooms[code3] && fake.rooms[code3].state;
+      if (st && st.location === 'corridor' && st.searched && Object.keys(st.searched).length >= 5) break;
+      await sleep(50);
+    }
+    const staleRow = clone(fake.rooms[code3]);
+
     let gateSeenResolve;
     const gateSeen = new Promise(function (resolve) { gateSeenResolve = resolve; });
     let gateRelease;
@@ -1175,26 +1382,13 @@ async function main() {
     let gateArmed = true;
     fake.setUpdateDelay(function (args) {
       const st = args && args[1];
-      if (gateArmed && st && st.location === 'corridor' && st.online && st.online.moveSeq === 1) {
+      if (gateArmed && st && st.location === 'parlor' && st.online && st.online.moveSeq === 2) {
         gateArmed = false;
         gateSeenResolve();
         return gate;
       }
       return null;
     });
-
-    await S.click('.loc-tab[data-location="corridor"]');
-    await S.waitForSelector('#modal-root [data-act="propose-move"]');
-    await S.click('#modal-root [data-act="propose-move"]');
-    await waitLocation(S, '二楼走廊', 6000);
-    await Promise.race([
-      gateSeen,
-      sleep(3000).then(function () { throw new Error('gated updateState not reached'); })
-    ]);
-    check(await S.evaluate(function () {
-      const el = document.querySelector('.scene-transition');
-      return !el || getComputedStyle(el).pointerEvents === 'none';
-    }), '换场过渡层不拦截点击');
 
     await S.evaluate(function () {
       window.__locSeen = [];
@@ -1212,7 +1406,20 @@ async function main() {
     await S.waitForSelector('#modal-root [data-act="propose-move"]');
     await S.click('#modal-root [data-act="propose-move"]');
     await waitLocation(S, '客厅', 6000);
-    await sleep(220);
+    await Promise.race([
+      gateSeen,
+      sleep(3000).then(function () { throw new Error('gated updateState not reached'); })
+    ]);
+    check(await S.evaluate(function () {
+      const el = document.querySelector('.scene-transition');
+      return !el || getComputedStyle(el).pointerEvents === 'none';
+    }), '换场过渡层不拦截点击');
+
+    await S.evaluate(function (payload) {
+      if (typeof window.__fakeDeliver === 'function') window.__fakeDeliver(payload.code, payload.row);
+    }, { code: code3, row: staleRow });
+    await sleep(350);
+    await waitLocation(S, '客厅', 1000);
     gateRelease();
     await sleep(900);
     fake.setUpdateDelay(null);
@@ -1228,15 +1435,195 @@ async function main() {
     }
     check(serverLoc === 'parlor', '延迟推送后服务端最终地点为客厅（实际：' + serverLoc + '）');
 
-    /* ---------- 16. 页面问题检查 ---------- */
-    section('16. 页面错误与资源检查');
+    /* ---------- 16. 绣春刀：联机走门、顺序解锁、动态热点与密信 ---------- */
+    section('16. 绣春刀：联机走门、顺序解锁、动态热点与密信');
+    c3host = await openPlayer(browser, fake, 'c3host', base);
+    c3guest = await openPlayer(browser, fake, 'c3guest', base);
+    const CH = c3host.page;
+    const CG = c3guest.page;
+    await CH.waitForSelector('.cases-page', { timeout: 6000 });
+    await CG.waitForSelector('.cases-page', { timeout: 6000 });
+    check(await CH.locator('.case-card').count() === 3, '绣春刀联机入口展示三卷案卷');
+    check((await CH.locator('.case-card[data-case="xiuchun-dao"] .case-card-title').innerText()).indexOf('绣春刀') >= 0, '联机案卷选择页展示绣春刀标题');
+    await noOverflow(CH, '绣春刀联机案卷选择页（390px）');
+    await CH.screenshot({ path: path.join(SHOTS, 'online-case3-cases.png') });
+    await CH.click('.case-card[data-case="xiuchun-dao"]');
+    await CG.click('.case-card[data-case="xiuchun-dao"]');
+    await CH.waitForSelector('.online-landing [data-act="online-open-entry"]', { timeout: 6000 });
+    await CG.waitForSelector('.online-landing [data-act="online-open-entry"]', { timeout: 6000 });
+    check(CH.url().indexOf('case=xiuchun-dao') >= 0, '选定绣春刀后联机首页 URL 带上 case=xiuchun-dao');
+    check((await CH.locator('.landing-title').innerText()).trim() === '绣春刀', '绣春刀联机首页标题正确');
+    check(await CH.locator('.landing-roles .landing-role').count() === 4, '绣春刀联机首页展示 4 种身份');
+    check((await CH.locator('.meta-chip').allInnerTexts()).join('|').indexOf('1~4 人联机') >= 0, '绣春刀联机首页展示联机人数标签');
+    await CH.click('[data-act="online-open-entry"]');
+    await CG.click('[data-act="online-open-entry"]');
+    await CH.waitForSelector('.online-entry', { timeout: 6000 });
+    await CG.waitForSelector('.online-entry', { timeout: 6000 });
+    await CH.fill('#onlineCreateName', '甲');
+    await CH.click('form[data-form="online-create"] button[type="submit"]');
+    await CH.waitForSelector('.room-code', { timeout: 6000 });
+    const codeX = (await CH.locator('.room-code').textContent()).trim();
+    const inviteLinkX = await CH.locator('.invite-input').inputValue();
+    check(inviteLinkX.indexOf('case=xiuchun-dao') >= 0, '绣春刀邀请链接包含 case=xiuchun-dao');
+    await CG.goto(inviteLinkX, { waitUntil: 'domcontentloaded' });
+    await CG.waitForSelector('.online-entry', { timeout: 6000 });
+    check(await CG.locator('.cases-page').count() === 0, '绣春刀分享链接跳过案卷选择页');
+    await CG.fill('#onlineJoinName', '乙');
+    await CG.click('form[data-form="online-join"] button[type="submit"]');
+    await CG.waitForSelector('.room-code', { timeout: 6000 });
+    await CH.waitForFunction(function () {
+      return document.querySelectorAll('.seat-card:not(.empty)').length === 2;
+    }, null, { timeout: 6000 });
+    await CH.click('[data-act="online-start"]');
+    await CH.waitForSelector('.online-strip', { timeout: 6000 });
+    await CG.waitForSelector('.online-strip', { timeout: 6000 });
+    await waitLocation(CH, '前院', 6000);
+    await waitLocation(CG, '前院', 6000);
+
+    check(await CH.locator('.loc-tabs').count() === 0 && await CG.locator('.loc-tabs').count() === 0, '绣春刀联机现场双端均不展示地点标签栏');
+    check(await CH.locator('.bottom-nav [data-act="open-interrogation"]').count() === 0, '绣春刀联机底部导航不显示问话');
+    check(await CH.locator('.bottom-nav [data-act="open-letters"]').count() === 1, '绣春刀联机底部导航显示密信入口');
+    check(await CH.locator('.portal-spot[data-portal="gate-to-hall"]').count() === 1 && await CG.locator('.portal-spot[data-portal="gate-to-hall"]').count() === 1, '绣春刀联机前院双端显示正门传送点');
+    check(await CH.locator('.portal-spot.is-locked[data-portal="gate-to-hall"]').count() === 1, '未解锁前正门显示锁定态');
+    check(await CH.locator('.hotspot[data-hotspot="gate-well-bundle"]').count() === 0, '绣春刀联机前院初始不渲染隐藏热点');
+
+    for (const pg of [CH, CG]) {
+      check(await pg.locator('.letter-dot:not([hidden])').count() === 1, '绣春刀联机开局显示 1 封未读密信红点');
+      await pg.click('.bottom-nav [data-act="open-letters"]');
+      await pg.waitForSelector('.letter-card');
+      check(await pg.locator('.letter-card').count() === 1, '绣春刀联机开局密信仅第一封调查密令');
+      await closeModal(pg);
+      check(await pg.locator('.letter-dot:not([hidden])').count() === 0, '查看密信后小红点消失');
+    }
+
+    await CH.click('.portal-spot[data-portal="gate-to-hall"]');
+    await CH.waitForSelector('.door-sheet');
+    check((await CH.locator('.door-sheet').innerText()).indexOf('7395') < 0, '绣春刀联机门禁面板不直接显示密码');
+    await closeModal(CH);
+
+    const c3HostRoles = await CH.locator('.online-me .role-chip').evaluateAll(function (els) {
+      return els.map(function (e) { return e.getAttribute('title'); });
+    });
+    const c3GuestRoles = await CG.locator('.online-me .role-chip').evaluateAll(function (els) {
+      return els.map(function (e) { return e.getAttribute('title'); });
+    });
+    function c3PageForRole(roleId) {
+      const role = CD3.roles.filter(function (r) { return r.id === roleId; })[0];
+      const rn = role ? role.name : '';
+      return c3HostRoles.indexOf(rn) >= 0 ? CH : CG;
+    }
+    async function c3SearchOnline(hid) {
+      const entry = CD3.locations.map(function (l) {
+        return (l.hotspots || []).filter(function (h) { return h.id === hid; })[0];
+      }).filter(Boolean)[0];
+      const pg = entry && entry.role ? c3PageForRole(entry.role) : CH;
+      await pg.click('.hotspot[data-hotspot="' + hid + '"]');
+      await pg.waitForSelector('.sheet [data-act="do-search"]');
+      await pg.click('.sheet [data-act="do-search"]');
+      await pg.waitForSelector('.ev-inline', { timeout: 4000 });
+      await closeModal(pg);
+      await sleep(220);
+    }
+    async function c3DoorMove(portalId, code, targetId, targetName) {
+      await CH.click('.portal-spot[data-portal="' + portalId + '"]');
+      await CH.waitForSelector('#doorCode', { timeout: 6000 });
+      await CH.fill('#doorCode', code);
+      await CH.click('.door-code-form button[type="submit"]');
+      await CH.waitForSelector('.door-banner.open', { timeout: 6000 });
+      await CH.click('.door-sheet [data-act="move"][data-location="' + targetId + '"]');
+      await CH.waitForSelector('#modal-root [data-act="propose-move"]', { timeout: 6000 });
+      await CH.click('#modal-root [data-act="propose-move"]');
+      await CG.waitForSelector('.proposal-bar [data-act="confirm-move"]', { timeout: 6000 });
+      await CG.click('.proposal-bar [data-act="confirm-move"]');
+      await waitLocation(CH, targetName, 8000);
+      await waitLocation(CG, targetName, 8000);
+      await CH.waitForFunction(function () { return !document.querySelector('.proposal-bar'); }, null, { timeout: 4000 });
+      await CG.waitForFunction(function () { return !document.querySelector('.proposal-bar'); }, null, { timeout: 4000 });
+      await CH.waitForFunction(function () { return !document.querySelector('.scene-transition'); }, null, { timeout: 4000 });
+      await CG.waitForFunction(function () { return !document.querySelector('.scene-transition'); }, null, { timeout: 4000 });
+    }
+
+    await c3SearchOnline('gate-east-lantern');
+    await c3SearchOnline('gate-south-well');
+    await c3SearchOnline('gate-west-rack');
+    await c3SearchOnline('gate-north-screen');
+    await waitClock(CH, 8, 8000);
+    await waitClock(CG, 8, 8000);
+    await waitEvidenceCount(CH, 4, 8000);
+    await waitEvidenceCount(CG, 4, 8000);
+
+    await c3DoorMove('gate-to-hall', '7395', 'hall', '万剑厅');
+    await waitClock(CH, 10, 8000);
+    await waitClock(CG, 10, 8000);
+    check(await CH.locator('.loc-tabs').count() === 0 && await CG.locator('.loc-tabs').count() === 0, '走门进入万剑厅后双端仍无地点标签栏');
+    check(await CH.locator('.portal-spot[data-portal="hall-to-library"]').count() === 1 && await CH.locator('.portal-spot.is-locked[data-portal="hall-to-library"]').count() === 1, '万剑厅通往藏书阁的门初始锁定');
+    check(await CH.locator('.hotspot[data-hotspot="hall-compartment"]').count() === 0 && await CG.locator('.hotspot[data-hotspot="hall-compartment"]').count() === 0, '万剑厅暗格初始隐藏');
+    check(await CH.locator('.letter-dot:not([hidden])').count() === 1 && await CG.locator('.letter-dot:not([hidden])').count() === 1, '打开正门后双端推送新密信红点');
+    await CH.click('.bottom-nav [data-act="open-letters"]');
+    await CH.waitForSelector('.letter-card');
+    check(await CH.locator('.letter-card').count() === 2, '开门后联机密信累计 2 封');
+    check((await CH.locator('.letter-card.is-new').innerText()).indexOf('万剑厅') >= 0, '第二封密信提示万剑厅');
+    await closeModal(CH);
+    await CH.click('.bottom-nav [data-act="open-letters"]');
+    await CH.waitForSelector('.letter-card');
+    await closeModal(CH);
+
+    await c3DoorMove('hall-to-library', '3975', 'library', '藏书阁');
+    await c3SearchOnline('library-shelf');
+    await waitClock(CH, 14, 8000);
+    await waitClock(CG, 14, 8000);
+    check(await CH.locator('.hotspot[data-hotspot="library-cache"]').count() === 0, '藏书阁暗格在取得玉鱼符前隐藏');
+    check((await CH.locator('.letter-dot').textContent()).trim() === '2', '解锁藏书阁并调查书架后推送 2 封未读密信');
+
+    // 返回老房间：联机状态派生出的新热点必须在双端出现
+    await CH.click('.portal-spot[data-portal="library-to-hall"]');
+    await CH.waitForSelector('#modal-root [data-act="propose-move"]', { timeout: 6000 });
+    await CH.click('#modal-root [data-act="propose-move"]');
+    await CG.waitForSelector('.proposal-bar [data-act="confirm-move"]', { timeout: 6000 });
+    await CG.click('.proposal-bar [data-act="confirm-move"]');
+    await waitLocation(CH, '万剑厅', 8000);
+    await waitLocation(CG, '万剑厅', 8000);
+    await CH.waitForSelector('.hotspot[data-hotspot="hall-compartment"]', { timeout: 8000 });
+    await CG.waitForSelector('.hotspot[data-hotspot="hall-compartment"]', { timeout: 8000 });
+    check(await CH.locator('.hotspot[data-hotspot="hall-compartment"]').count() === 1 && await CG.locator('.hotspot[data-hotspot="hall-compartment"]').count() === 1, '调查书架后双端旧房间出现新暗格');
+    check(await CH.locator('.loc-tabs').count() === 0, '返回万剑厅仍无地点标签栏');
+    await waitClock(CH, 14, 8000);
+    await waitClock(CG, 14, 8000);
+    await CH.click('.bottom-nav [data-act="open-letters"]');
+    await CH.waitForSelector('.letter-card');
+    check(await CH.locator('.letter-card').count() === 4, '解锁书阁与书架后密信累计 4 封');
+    check((await CH.locator('.letter-card').first().innerText()).indexOf('夹层') >= 0, '最新密信给出回厅暗格指引');
+    await closeModal(CH);
+
+    await CH.setViewportSize({ width: 320, height: 720 });
+    await sleep(120);
+    await noOverflow(CH, '绣春刀联机现场（320px）');
+    await CH.setViewportSize({ width: 390, height: 844 });
+    await CH.screenshot({ path: path.join(SHOTS, 'online-case3-hall.png') });
+
+    let c3State = null;
+    for (let i = 0; i < 80; i++) {
+      c3State = fake.rooms[codeX] && fake.rooms[codeX].state;
+      if (c3State && c3State.location === 'hall' && c3State.searched && c3State.searched['library-shelf']) break;
+      await sleep(50);
+    }
+    check(!!c3State && c3State.location === 'hall', '服务端共享状态记录绣春刀返回万剑厅');
+    check(!!c3State && c3State.doors && !!c3State.doors['hall-door'].open && !!c3State.doors['library-door'].open, '服务端共享状态保留两道门禁开启记录');
+    check(!!c3State && !Object.prototype.hasOwnProperty.call(c3State, 'letters'), '密信可见性不依赖额外共享字段');
+
+    /* ---------- 17. 页面问题检查 ---------- */
+    section('17. 页面错误与资源检查');
     check(host.problems.length === 0, '房主页面无 pageerror/console.error/HTTP≥400：' + host.problems.join('; '));
     check(guest.problems.length === 0, '成员页面无 pageerror/console.error/HTTP≥400：' + guest.problems.join('; '));
     check(!invitee || invitee.problems.length === 0, '分享链接页面无 pageerror/console.error/HTTP≥400：' + (invitee ? invitee.problems.join('; ') : ''));
+    check(c3host && c3host.problems.length === 0, '绣春刀房主页面无 pageerror/console.error/HTTP≥400：' + (c3host ? c3host.problems.join('; ') : ''));
+    check(c3guest && c3guest.problems.length === 0, '绣春刀成员页面无 pageerror/console.error/HTTP≥400：' + (c3guest ? c3guest.problems.join('; ') : ''));
   } finally {
     if (host && host.context) await host.context.close().catch(function () {});
     if (guest && guest.context) await guest.context.close().catch(function () {});
     if (invitee && invitee.context) await invitee.context.close().catch(function () {});
+    if (c3host && c3host.context) await c3host.context.close().catch(function () {});
+    if (c3guest && c3guest.context) await c3guest.context.close().catch(function () {});
     await browser.close().catch(function () {});
     server.close();
   }
