@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page-node-id="MTmUZscHmksx0hBzMElU5a">
+<head data-page-node-id="IN0BTAcLcKZaftKH8PFb34">
+  <meta charset="utf-8" data-page-node-id="ypKBTOQD31RPpTHy5O71kM">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" data-page-node-id="6QapbhAtAqzHvHQ3DflKAH">
+  <meta name="theme-color" content="#0d0806" data-page-node-id="VkMnLYKchP45GCsOh5wXPF">
+  <meta name="apple-mobile-web-app-capable" content="yes" data-page-node-id="zZOBZlaLUF61t2mX2wRHvw">
+  <title>密室逃脱</title>
+  <link rel="stylesheet" href="style.css?v=20261231n" data-page-node-id="Q23md7vrHVg1rG5oz6YfcX">
+</head>
+<body data-page-node-id="jY557lDSXiAEFVTTcKirjK">
+  <div id="app" class="es-app" data-page-node-id="K83lC3dJG4q689PAgqBaBM">
+    <canvas id="es-gl" aria-label="3D 场景" data-page-node-id="HSZCWcAHVi47wyJm4Yc7xP"></canvas>
+    <div id="es-labels" class="es-labels" data-page-node-id="fSUtJHFa1LnHudDLhxytGJ"></div>
+
+    <div id="es-hud" class="es-hud" hidden data-page-node-id="5GcakiOiOM9kCm5GlxPGjw">
+      <div class="es-top" data-page-node-id="x0VVK9BauIWSnAfUtAOxNU">
+        <div class="es-pill es-room-name" id="es-room-name" data-page-node-id="azdTOjjZZjIu4YXfSt9HMp">喜堂前厅</div>
+        <div class="es-top-spacer" data-page-node-id="NpCtJXS8k4BzXlXeDgPMpG"></div>
+        <div class="es-players" id="es-players" data-page-node-id="p7a0lWjVppVs9UYamd6Tb4"></div>
+        <div class="es-pill es-timer" id="es-timer" data-page-node-id="rEcBlHMdS1mOMt6hQOW29M">00:00</div>
+        <button class="es-btn small" id="es-hint-btn" type="button" data-page-node-id="eCVs8x0qpNlVsGJFynrGzg">提示</button>
+      </div>
+      <div id="es-solo-banner" class="es-solo-banner" hidden data-page-node-id="YV5tDAhCgAGv6cxQ3LTyy7"></div>
+      <div id="es-exit" class="es-exit" hidden data-page-node-id="88MSXtIY3NUwJ1hONo4RoF"></div>
+      <div id="es-inv" class="es-inv" data-page-node-id="NUbbKoLvNGkM6a34C3J7FV"></div>
+      <div id="es-held" class="es-held" hidden data-page-node-id="x5Pdrm3PNYVknBBCavxNkh"></div>
+      <div class="es-joy" id="es-joy" aria-label="移动摇杆" data-page-node-id="rHhY1VenbcnjOioXAns6eT">
+        <div class="es-joy-base" data-page-node-id="osNtvz4koTmJoyO2jugZ3p"></div>
+        <div class="es-joy-thumb" id="es-joy-thumb" data-page-node-id="LYx5YfGmBnB4Xdkb52P26r"></div>
+        <div class="es-joy-tip" data-page-node-id="CJOsPdhaANL41w3Oxeplgj">移动</div>
+      </div>
+    </div>
+
+    <div id="es-modal-root" class="es-modal-root" data-page-node-id="6BFG0PutY3OiAoOkzrnwBe"></div>
+    <div id="es-toast" class="es-toast" data-page-node-id="s4F1qWxqQ79StuW1mmssiV"></div>
+    <div id="es-cutscene" class="es-cutscene" hidden data-page-node-id="sS0YYySWbQbVmfyo7eAScl"></div>
+  </div>
+
+  <script src="vendor/three.global.js"></script>
+  <script src="engine.js?v=20261231o"></script>
+  <script src="state.js?v=20261231d"></script>
+  <script src="scene-kit.js?v=20261231b"></script>
+  <script src="chapter-001-paper-bride.js?v=20261231g"></script>
+  <script src="chapter-002-midnight-upload.js?v=20261231o"></script>
+  <script src="scenes-r1.js?v=20261231b"></script>
+  <script src="scenes-r2.js?v=20261231b"></script>
+  <script src="scenes-r3.js?v=20261231b"></script>
+  <script src="scenes-r4.js?v=20261231b"></script>
+  <script src="scenes-r5.js?v=20261231b"></script>
+  <script src="scenes-s1.js?v=20261231n"></script>
+  <script src="scenes-s2.js?v=20261231e"></script>
+  <script src="scenes-s3.js?v=20261231e"></script>
+  <script src="scenes-s4.js?v=20261231e"></script>
+  <script src="scenes-s5.js?v=20261231f"></script>
+  <script src="audio.js?v=20261231b"></script>
+  <script src="ui.js?v=20261231p"></script>
+  <script src="app.js?v=20261231p"></script>
+  <script src="supabase.min.js"></script>
+  <script src="../shared/online/transport.js?v=20261220a"></script>
+  <script src="../shared/online/room.js?v=20261220a"></script>
+  <script src="../shared/online/sync.js?v=20261220a"></script>
+  <script src="net.js?v=20261231b"></script>
+  <script src="online.js?v=20261231l"></script>
+  <script src="../track.js?v=20261231b" data-mode="online"></script>
+</body>
+</html>
