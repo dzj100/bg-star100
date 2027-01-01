@@ -10,6 +10,7 @@
     title: '纸新娘',
     subtitle: '民国怪谈 · 中式恐怖',
     cover: 'img/cover-paper-bride.jpg',
+    bgm: 'audio/bgm-paper-bride.mp3',
     tagline: '民国十七年，青溪镇卢宅，子时迎亲。',
     intro: '民国十七年，十月廿三，子时将至。\n你捏着那张无名喜帖踏进卢宅——身后的门，已经被红纸封死了。',
     players: { min: 1, max: 4 },

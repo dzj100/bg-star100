@@ -1,6 +1,6 @@
 /**
- * audio.js — 程序化音效（Web Audio，无外部资源）
- * window.ESAudio: unlock() / play(name) / setEnabled(bool) / isEnabled()
+ * audio.js — 程序化音效 + 背景音乐（Web Audio / HTMLAudioElement）
+ * window.ESAudio: unlock() / play(name) / playBgm(url) / stopBgm() / setEnabled(bool) / isEnabled()
  */
 (function (global) {
   'use strict';
@@ -9,6 +9,48 @@
   var master = null;
   var enabled = true;
   try { enabled = localStorage.getItem('escape-room-sound') !== '0'; } catch (e) {}
+  var bgm = null, bgmUrl = '', bgmWanted = false;
+
+  function tryPlayBgm() {
+    if (!enabled || !bgmWanted || !bgm || !bgm.paused) return;
+    try {
+      var p = bgm.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
+
+  function playBgm(url, opts) {
+    if (!url) { stopBgm(); return; }
+    if (bgm && bgmUrl === url) {
+      bgmWanted = true;
+      tryPlayBgm();
+      return;
+    }
+    stopBgm();
+    bgmUrl = url;
+    bgmWanted = true;
+    try {
+      bgm = new Audio(url);
+      bgm.loop = true;
+      bgm.preload = 'auto';
+      bgm.volume = opts && opts.volume != null ? opts.volume : 0.55;
+    } catch (e) {
+      bgm = null;
+      bgmUrl = '';
+      bgmWanted = false;
+      return;
+    }
+    tryPlayBgm();
+  }
+
+  function stopBgm() {
+    bgmWanted = false;
+    if (!bgm) return;
+    try {
+      bgm.pause();
+      bgm.currentTime = 0;
+    } catch (e) {}
+  }
 
   function ensureCtx() {
     if (ctx) return ctx;
@@ -26,6 +68,7 @@
   function unlock() {
     var c = ensureCtx();
     if (c && c.state === 'suspended') { try { c.resume(); } catch (e) {} }
+    tryPlayBgm();
   }
 
   function tone(freq, dur, opts) {
@@ -96,6 +139,8 @@
   function setEnabled(v) {
     enabled = !!v;
     try { localStorage.setItem('escape-room-sound', enabled ? '1' : '0'); } catch (e) {}
+    if (!enabled && bgm) { try { bgm.pause(); } catch (e) {} }
+    else if (enabled) tryPlayBgm();
   }
 
   /* 首次用户手势后解锁音频 */
@@ -109,7 +154,12 @@
   global.ESAudio = {
     unlock: unlock,
     play: play,
+    playBgm: playBgm,
+    stopBgm: stopBgm,
     setEnabled: setEnabled,
-    isEnabled: function () { return enabled; }
+    isEnabled: function () { return enabled; },
+    getBgmInfo: function () {
+      return { url: bgmUrl, wanted: bgmWanted, paused: bgm ? bgm.paused : true, currentTime: bgm ? bgm.currentTime : 0, loop: bgm ? !!bgm.loop : false };
+    }
   };
 })(window);

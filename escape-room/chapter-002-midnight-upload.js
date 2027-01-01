@@ -10,6 +10,7 @@
     title: '子夜上载',
     subtitle: '科幻悬疑 · 赛博都市',
     cover: 'img/cover-midnight-upload.jpg',
+    bgm: 'audio/bgm-midnight-upload.m4a',
     tagline: '2089 年，永昼城，回声塔第 88 层。',
     intro: '2089 年，永昼城。\n终端通知只有一行字：“备份服务到期，请于子夜前办理续存手续。”\n你按下确认键——第 88 层的灯，应声熄了一半。',
     players: { min: 1, max: 4 },

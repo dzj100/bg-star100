@@ -38,6 +38,12 @@
 
   function $(id) { return document.getElementById(id); }
   function sfx(name) { if (global.ESAudio) global.ESAudio.play(name); }
+  function bgmSync() {
+    if (!global.ESAudio || !global.ESAudio.playBgm) return;
+    if (chapter && chapter.bgm) global.ESAudio.playBgm(chapter.bgm);
+    else global.ESAudio.stopBgm();
+  }
+  function bgmStop() { if (global.ESAudio && global.ESAudio.stopBgm) global.ESAudio.stopBgm(); }
   function isOnlineControlled() {
     return !!(App.online && typeof App.online.active === 'function' && App.online.active());
   }
@@ -607,6 +613,7 @@
     App.lastExitSig = '';
     ESUI.hideLanding();
     ESUI.showHUD(true);
+    bgmSync();
     if (ESEngine.getSceneKey()) ESEngine.unload();
     refreshDerived({ fromRemote: true });
     var vscene = ESState.viewerScene(state, App.actor);
@@ -633,6 +640,7 @@
 
   App.showLanding = function () {
     ESUI.closeModal();
+    bgmStop();
     if (ESEngine.getSceneKey()) ESEngine.unload();
     ESUI.showHUD(false);
     ESUI.setSoloBanner(null);
@@ -644,6 +652,7 @@
 
   App.showChapterSelect = function () {
     setDocTitle(null);
+    bgmStop();
     stopTimers();
     App.state = null;
     App.selectedItem = null;
