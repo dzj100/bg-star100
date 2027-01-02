@@ -13,6 +13,7 @@
   var cutscene = { active: false, timer: null, lines: [], shown: 0, def: null, onDone: null };
   var hintPanelOpen = false;
   var puzzleModalOpen = false;
+  var lastInventory = [];
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -25,6 +26,24 @@
     var m = Math.floor(s / 60);
     var ss = s % 60;
     return (m < 10 ? '0' : '') + m + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+
+  function playerCount() {
+    try {
+      if (global.ESOnline && typeof global.ESOnline.isPlaying === 'function' && global.ESOnline.isPlaying() &&
+          typeof global.ESOnline.getSeats === 'function') {
+        var seats = global.ESOnline.getSeats() || [];
+        if (seats.length) return seats.length;
+      }
+    } catch (e) {}
+    return 4;
+  }
+
+  function loc(text) {
+    if (global.ESState && typeof global.ESState.localizeText === 'function') {
+      return global.ESState.localizeText(text, playerCount());
+    }
+    return text;
   }
 
   function init(opts) {
@@ -45,7 +64,11 @@
     el.soloBanner = $('#es-solo-banner');
     el.hintBtn = $('#es-hint-btn');
     if (el.hintBtn) el.hintBtn.addEventListener('click', function () { if (cb.onHintClick) cb.onHintClick(); });
-
+    el.exitBtn = $('#es-exit-room');
+    if (el.exitBtn) el.exitBtn.addEventListener('click', function () { if (cb.onExitRoomClick) cb.onExitRoomClick(); });
+    el.invInfo = $('#es-inv-info');
+    el.invInfoCount = $('#es-inv-info-count');
+    if (el.invInfo) el.invInfo.addEventListener('click', function () { showInfoPanel(); });
     if (el.cutscene) {
       el.cutscene.addEventListener('click', function (e) {
         if (e.target && e.target.closest && e.target.closest('.es-cutscene-skip')) { finishCutscene(); return; }
@@ -65,7 +88,7 @@
     }
     var cards = (items || []).map(function (it) {
       var c = it.chapter || {};
-      var players = c.players || { min: 1, max: 4 };
+      var players = c.players || { min: 1, max: 6 };
       var dur = c.durationMin || { min: 25, max: 35 };
       var saved = !!it.hasSave;
       var tags = '';
@@ -94,7 +117,7 @@
       + '  <p class="es-chapters-desc">每一部都是独立的密室作品，选定后即可进入探索。</p>'
       + '</div>'
       + '<main class="es-chapters-flow">' + cards + '</main>'
-      + '<div class="es-landing-note">1~4 人联机共同探索 · 摇杆或点击地面移动</div>';
+      + '<div class="es-landing-note">1~6 人联机共同探索 · 摇杆或点击地面移动</div>';
     el.landing.className = 'es-landing es-chapters-page';
     el.landing.innerHTML = '<div class="es-landing-inner es-chapters-inner">' + html + '</div>';
     el.landing.hidden = false;
@@ -120,8 +143,8 @@
     html += '<div class="es-landing-kicker">' + esc(chapter.subtitle || '密室逃脱') + '</div>';
     html += '<h1 class="es-landing-title">' + esc(chapter.title) + '</h1>';
     html += '</div></div>';
-    html += '<div class="es-landing-tag">' + esc(chapter.tagline) + '</div>';
-    html += '<div class="es-landing-intro">' + esc(chapter.intro) + '</div>';
+    html += '<div class="es-landing-tag">' + esc(loc(chapter.tagline)) + '</div>';
+    html += '<div class="es-landing-intro">' + esc(loc(chapter.intro)) + '</div>';
     html += '<div class="es-landing-actions">';
     if (info.hasSave) {
       html += '<button class="es-btn primary" data-act="continue">继续探索</button>';
@@ -131,7 +154,7 @@
     }
     html += '</div>';
     html += '<div id="es-online-box"></div>';
-    html += '<div class="es-landing-note">1~4 人联机共同探索 · 左下摇杆或点击地面移动<br>靠近物品才显示标签，点击标签或物品调查</div>';
+    html += '<div class="es-landing-note">1~6 人联机共同探索 · 左下摇杆或点击地面移动<br>靠近物品才显示标签，点击标签或物品调查</div>';
     html += '</div>';
     el.landing.className = 'es-landing';
     el.landing.innerHTML = html;
@@ -156,6 +179,12 @@
     if (el.hud) el.hud.hidden = !on;
   }
 
+  function setOnlineMode(on) {
+    var active = !!on;
+    if (el.hud) el.hud.classList.toggle('is-online', active);
+    if (el.exitBtn) el.exitBtn.hidden = !active;
+  }
+
   function setRoomName(name) { if (el.roomName) el.roomName.textContent = name || ''; }
   function setTimer(ms) { if (el.timer) el.timer.textContent = fmtTime(ms); }
 
@@ -174,10 +203,64 @@
     return false;
   }
 
+  function splitInventory(inv) {
+    var usable = [], folded = [];
+    (inv || []).forEach(function (id) {
+      if (!chapter || !chapter.items || !chapter.items[id]) return;
+      if (isItemUsable(id)) usable.push(id);
+      else folded.push(id);
+    });
+    return { usable: usable, folded: folded };
+  }
+
+  function infoCardHTML(id) {
+    var it = (chapter.items && chapter.items[id]) || {};
+    return '<button class="es-info-card' + (it.key ? ' key' : '') + '" data-info-item="' + esc(id) + '" type="button">' +
+      '<span class="es-item-icon">' + esc(it.icon || '物') + '</span>' +
+      '<span class="es-item-name">' + esc(it.name || id) + '</span></button>';
+  }
+
+  function showInfoPanel(opts) {
+    opts = opts || {};
+    if (!chapter) return;
+    var parts = splitInventory(lastInventory);
+    var keys = [], clues = [];
+    parts.folded.forEach(function (id) {
+      if (chapter.items[id] && chapter.items[id].key) keys.push(id);
+      else clues.push(id);
+    });
+    var html = headHTML('线索与信物');
+    html += '<div class="es-modal-sub">共 ' + parts.folded.length + ' 件 · 点击查看详情</div>';
+    if (keys.length) {
+      html += '<div class="es-info-group"><div class="es-info-group-title">关键信物</div>' +
+        '<div class="es-info-grid">' + keys.map(infoCardHTML).join('') + '</div></div>';
+    }
+    if (clues.length) {
+      html += '<div class="es-info-group"><div class="es-info-group-title">线索</div>' +
+        '<div class="es-info-grid">' + clues.map(infoCardHTML).join('') + '</div></div>';
+    }
+    if (!parts.folded.length) html += '<div class="es-modal-text">暂无线索或信物。</div>';
+    var modal = openBackdrop(html, { noAnim: !!opts.noAnim });
+    modal.addEventListener('click', function (e) {
+      var card = e.target.closest && e.target.closest('[data-info-item]');
+      if (!card) return;
+      var id = card.getAttribute('data-info-item');
+      if (id && chapter.items[id]) {
+        showItemDetail(id, {
+          noAnim: true,
+          onClose: function () { showInfoPanel({ noAnim: true }); }
+        });
+      }
+    });
+  }
+
   function renderInventory(state) {
     if (!el.inv || !chapter) return;
-    var inv = state.inventory || [];
-    el.inv.innerHTML = inv.map(function (id) {
+    var inv = (state.inventory || []).filter(function (id) { return !!chapter.items[id]; });
+    lastInventory = inv.slice();
+    var parts = splitInventory(inv);
+    var prevScroll = el.inv.scrollLeft;
+    el.inv.innerHTML = parts.usable.map(function (id) {
       var it = chapter.items[id];
       if (!it) return '';
       var cls = 'es-item' + (it.key ? ' key' : '') + (selectedItem === id ? ' is-selected' : '') + (selectedItem === id && usingItem ? ' is-using' : '');
@@ -185,6 +268,12 @@
         '<span class="es-item-icon">' + esc(it.icon || '物') + '</span>' +
         '<span class="es-item-name">' + esc(it.name) + '</span></button>';
     }).join('');
+    el.inv.scrollLeft = prevScroll;
+    if (el.invInfo) {
+      el.invInfo.hidden = parts.folded.length === 0;
+      el.invInfo.setAttribute('aria-label', '查看线索与信物，共 ' + parts.folded.length + ' 件');
+    }
+    if (el.invInfoCount) el.invInfoCount.textContent = String(parts.folded.length);
     if (el.held) {
       if (selectedItem && chapter.items[selectedItem]) {
         var selIt = chapter.items[selectedItem];
@@ -247,6 +336,7 @@
   /* ---------------- Toast ---------------- */
 
   function toast(text, ms) {
+    text = loc(text);
     if (!el.toast || !text) return;
     var div = document.createElement('div');
     div.className = 'es-toast-msg';
@@ -307,7 +397,7 @@
     opts = opts || {};
     clearPlaceHandler();
     modalCloseHandler = opts.onClose || null;
-    el.modalRoot.innerHTML = '<div class="es-backdrop" data-backdrop="1"><div class="es-modal" role="dialog" aria-modal="true">' + panelHTML + '</div></div>';
+    el.modalRoot.innerHTML = '<div class="es-backdrop' + (opts.noAnim ? ' no-anim' : '') + '" data-backdrop="1"><div class="es-modal" role="dialog" aria-modal="true">' + panelHTML + '</div></div>';
     el.modalRoot.classList.add('has-modal');
     var backdrop = $('.es-backdrop', el.modalRoot);
     backdrop.addEventListener('click', function (e) {
@@ -329,16 +419,38 @@
   /* ---------------- 线索 / 道具详情 ---------------- */
 
   function showClue(title, text) {
-    var html = headHTML(title || '线索') + '<div class="es-modal-text">' + esc(text || '') + '</div>';
+    var html = headHTML(title || '线索') + '<div class="es-modal-text">' + esc(loc(text || '')) + '</div>';
     openBackdrop(html);
   }
 
-  function showItemDetail(itemId) {
+  function showExitConfirm(opts) {
+    opts = opts || {};
+    var host = !!opts.isHost;
+    var html = headHTML('退出房间？');
+    html += '<div class="es-modal-text">' + (host
+      ? '你是房主，退出后房间会直接解散，所有队友都会返回大厅。\n当前对局进度不会保留。'
+      : '退出后你将离开当前对局，队友仍可继续探索。\n当前对局进度不会保留。') + '</div>';
+    html += '<div class="es-modal-note">' + (host ? '房主退出会终止整场探索。' : '离开后无法回到本轮对局。') + '</div>';
+    html += '<div class="es-modal-actions" style="justify-content:center">' +
+      '<button class="es-btn primary" data-exit-cancel="1" type="button">继续探索</button>' +
+      '<button class="es-btn danger" data-exit-ok="1" type="button">确认退出</button></div>';
+    openBackdrop(html);
+    var cancel = $('[data-exit-cancel]', el.modalRoot);
+    if (cancel) cancel.addEventListener('click', function () { closeModal(); });
+    var ok = $('[data-exit-ok]', el.modalRoot);
+    if (ok) ok.addEventListener('click', function () {
+      closeModal();
+      if (opts.onConfirm) opts.onConfirm();
+    });
+  }
+
+  function showItemDetail(itemId, opts) {
     var it = chapter.items[itemId];
     if (!it) return;
+    opts = opts || {};
     var html = headHTML(it.name);
-    html += '<div class="es-modal-text">' + esc(it.desc || '') + '</div>';
-    openBackdrop(html);
+    html += '<div class="es-modal-text">' + esc(loc(it.desc || '')) + '</div>';
+    openBackdrop(html, { onClose: opts.onClose || null, noAnim: !!opts.noAnim });
   }
 
   function showGain(items, handlers) {
@@ -353,7 +465,7 @@
       html += '<div class="es-gain-item" data-gain-item="' + esc(g.id || g.item || '') + '">' +
         '<span class="es-gain-icon">' + esc(it.icon || '物') + '</span>' +
         '<div class="es-gain-body"><div class="es-gain-name">' + esc(name) + '</div>' +
-        (it.desc ? '<div class="es-gain-desc">' + esc(it.desc) + '</div>' : '') +
+        (it.desc ? '<div class="es-gain-desc">' + esc(loc(it.desc)) + '</div>' : '') +
         '</div></div>';
     });
     html += '</div>';
@@ -397,8 +509,8 @@
     if (handlers && handlers.watch) {
       html += '<div class="es-watch-banner" data-watch-banner="1">观战中 · ' + esc(handlers.watchBy || '队友') + ' 正在解谜</div>';
     }
-    if (sub) html += '<div class="es-modal-sub">' + esc(sub) + '</div>';
-    if (p.note) html += '<div class="es-modal-note">' + esc(p.note) + '</div>';
+    if (sub) html += '<div class="es-modal-sub">' + esc(loc(sub)) + '</div>';
+    if (p.note) html += '<div class="es-modal-note">' + esc(loc(p.note)) + '</div>';
     return html;
   }
 
@@ -827,7 +939,7 @@
       }
       html += '</div>';
       for (var i = 0; i < hints.length; i++) {
-        if (i < lv) html += '<div class="es-hint-line">' + esc(hints[i]) + '</div>';
+        if (i < lv) html += '<div class="es-hint-line">' + esc(loc(hints[i])) + '</div>';
         else html += '<div class="es-hint-line dim">提示 ' + (i + 1) + '：未解锁</div>';
       }
       html += '</div>';
@@ -872,7 +984,7 @@
     if (cutscene.timer) clearTimeout(cutscene.timer);
     cutscene.active = true;
     cutscene.def = def;
-    cutscene.lines = def.lines || [];
+    cutscene.lines = (def.lines || []).map(function (line) { return loc(line); });
     cutscene.shown = 0;
     cutscene.onDone = onDone || null;
     el.cutscene.className = 'es-cutscene style-' + (def.style || 'candle');
@@ -930,7 +1042,7 @@
     html += '<div class="es-stat"><span>数字锁输错</span><b>' + wrongN + ' 次</b></div>';
     html += '<div class="es-stat"><span>扣分明细</span><b>时长 −' + result.timePenalty + ' / 提示 −' + result.hintsPenalty + ' / 输错 −' + result.wrongPenalty + '</b></div>';
     html += '</div>';
-    html += '<div class="es-truth">' + esc(chapter.truth || '') + '</div>';
+    html += '<div class="es-truth">' + esc(loc(chapter.truth || '')) + '</div>';
     html += '<div class="es-modal-actions" style="justify-content:center">';
     html += '<button class="es-btn primary" data-end="again">' + esc(chapter.replayLabel || '再入一次') + '</button>';
     html += '<button class="es-btn ghost" data-end="home">返回首页</button>';
@@ -992,6 +1104,7 @@
     hideLanding: hideLanding,
     getOnlineBox: getOnlineBox,
     showHUD: showHUD,
+    setOnlineMode: setOnlineMode,
     setRoomName: setRoomName,
     setTimer: setTimer,
     setPlayers: setPlayers,
@@ -1007,6 +1120,8 @@
     closeModal: closeModal,
     anyModalOpen: anyModalOpen,
     showClue: showClue,
+    showExitConfirm: showExitConfirm,
+    showInfoPanel: showInfoPanel,
     showItemDetail: showItemDetail,
     showGain: showGain,
     openPuzzle: openPuzzle,

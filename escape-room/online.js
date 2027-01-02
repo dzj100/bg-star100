@@ -88,6 +88,15 @@
     try { return sync.getSeats() || []; } catch (e) { return []; }
   }
 
+  function _maxPlayers() {
+    try {
+      if (global.ONLINE_NET && ONLINE_NET.config && ONLINE_NET.config.maxPlayers) {
+        return ONLINE_NET.config.maxPlayers;
+      }
+    } catch (e) {}
+    return 6;
+  }
+
   function _activeActors() {
     var seats = _seats();
     if (!seats.length) return ACTOR && ACTOR !== 'local' ? [ACTOR] : [];
@@ -866,7 +875,7 @@
     var savedName = _name || _loadName();
     box.innerHTML =
       '<div class="es-online-box">' +
-        '<div class="es-online-title">👥 联机共同探索 · 1~4 人</div>' +
+        '<div class="es-online-title">👥 联机共同探索 · 1~' + _maxPlayers() + ' 人</div>' +
         '<div class="es-online-row">' +
           '<input class="es-input" id="es-on-name" maxlength="12" autocomplete="off" placeholder="你的昵称" value="' + _esc(savedName) + '">' +
         '</div>' +
@@ -893,15 +902,16 @@
     var sig = _viewSig(view);
     if (sig === _waitingSig && box.querySelector('.es-on-waiting')) return;
     _waitingSig = sig;
+    var maxPlayers = _maxPlayers();
     var seatsHtml = '';
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < maxPlayers; i++) {
       var s = view.seats.filter(function (x) { return x.seatIndex === i; })[0];
       if (s) seatsHtml += '<span class="es-seat">' + (i === 0 ? '👑 ' : '') + _esc(s.name) + '</span>';
       else seatsHtml += '<span class="es-seat empty">空位</span>';
     }
     var html =
       '<div class="es-online-box es-on-waiting">' +
-        '<div class="es-online-title">等待室 · ' + view.seats.length + '/4 人</div>' +
+        '<div class="es-online-title">等待室 · ' + view.seats.length + '/' + maxPlayers + ' 人</div>' +
         '<div class="es-room-code">' + _esc(view.code) + '</div>' +
         '<div class="es-online-tip">把 4 位房间号告诉同伴，输入房间号即可加入</div>' +
         '<div class="es-seats">' + seatsHtml + '</div>';

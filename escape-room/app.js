@@ -569,6 +569,15 @@
     App.dispatch({ type: 'interact', id: id, actor: App.actor });
   };
 
+  App.requestExitRoom = function () {
+    if (!isOnlineControlled() || ESUI.anyModalOpen() || ESUI.isCutsceneActive()) return;
+    var host = !!(global.ESOnline && typeof global.ESOnline.isHost === 'function' && global.ESOnline.isHost());
+    ESUI.showExitConfirm({
+      isHost: host,
+      onConfirm: function () { App.toLanding(); }
+    });
+  };
+
   App.openHints = function () {
     if (!App.state) return;
     var entries = [];
@@ -613,6 +622,7 @@
     App.lastExitSig = '';
     ESUI.hideLanding();
     ESUI.showHUD(true);
+    ESUI.setOnlineMode(isOnlineControlled());
     bgmSync();
     if (ESEngine.getSceneKey()) ESEngine.unload();
     refreshDerived({ fromRemote: true });
@@ -643,6 +653,7 @@
     bgmStop();
     if (ESEngine.getSceneKey()) ESEngine.unload();
     ESUI.showHUD(false);
+    ESUI.setOnlineMode(false);
     ESUI.setSoloBanner(null);
     ESUI.updateExit(null);
     App.lastExitSig = '';
@@ -663,6 +674,7 @@
     if (ESEngine.getSceneKey && ESEngine.getSceneKey()) ESEngine.unload();
     ESUI.closeModal();
     ESUI.showHUD(false);
+    ESUI.setOnlineMode(false);
     var chapters = global.ES_CHAPTERS || {};
     var items = Object.keys(chapters).map(function (id) {
       return { chapter: chapters[id], hasSave: chapterHasSave(id) };
@@ -707,7 +719,8 @@
           if (!App._suppressModalPump) pumpUi();
         },
         onExitClick: function () { App.exitClick(); },
-        onHintClick: function () { App.openHints(); }
+        onHintClick: function () { App.openHints(); },
+        onExitRoomClick: function () { App.requestExitRoom(); }
       }
     });
 

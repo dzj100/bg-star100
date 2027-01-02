@@ -659,6 +659,38 @@ test('状态 JSON 往返后仍可继续归约', function () {
 });
 
 /* ---------------------------------------------------------------- */
+section('9. 联机人数上限与文案人数适配');
+
+test('章节玩家上限均为 1~6', function () {
+  const ch2 = require(path.join(__dirname, 'chapter-002-midnight-upload.js'));
+  assert.strictEqual(chapter.players.min, 1);
+  assert.strictEqual(chapter.players.max, 6);
+  assert.strictEqual(ch2.players.min, 1);
+  assert.strictEqual(ch2.players.max, 6);
+});
+test('localizeText：3/5/6 人展示三/五/六，其余展示 4', function () {
+  assert.strictEqual(ESState.localizeText('你们四人，正是纸人。', 3), '你们三人，正是纸人。');
+  assert.strictEqual(ESState.localizeText('你们四人，正是纸人。', 5), '你们五人，正是纸人。');
+  assert.strictEqual(ESState.localizeText('你们四人，正是纸人。', 6), '你们六人，正是纸人。');
+  [1, 2, 4, 0, undefined].forEach(function (n) {
+    assert.strictEqual(ESState.localizeText('你们四人，正是纸人。', n), '你们4人，正是纸人。', 'count=' + n);
+  });
+});
+test('localizeText：四个人/四个人影/四位客人均按人数适配', function () {
+  assert.strictEqual(ESState.localizeText('倒映出你们四个人影——看起来，却少了一个。', 3), '倒映出你们三个人影——看起来，却少了一个。');
+  assert.strictEqual(ESState.localizeText('倒映出你们四个人影——看起来，却少了一个。', 5), '倒映出你们五个人影——看起来，却少了一个。');
+  assert.strictEqual(ESState.localizeText('倒映出你们四个人影——看起来，却少了一个。', 6), '倒映出你们六个人影——看起来，却少了一个。');
+  assert.strictEqual(ESState.localizeText('来赴宴的四位客人', 3), '来赴宴的三位客人');
+  assert.strictEqual(ESState.localizeText('来赴宴的四位客人', 5), '来赴宴的五位客人');
+  assert.strictEqual(ESState.localizeText('来赴宴的四位客人', 6), '来赴宴的六位客人');
+  assert.strictEqual(ESState.localizeText('来赴宴的四位客人', 1), '来赴宴的4位客人');
+});
+test('固定剧情事实（四只纸人/四个备份舱）不被改写', function () {
+  assert.strictEqual(ESState.localizeText('四只纸人引魂镇宅', 6), '四只纸人引魂镇宅');
+  assert.strictEqual(ESState.localizeText('四个备份舱', 3), '四个备份舱');
+});
+
+/* ---------------------------------------------------------------- */
 console.log('\n———————————————');
 console.log('通过 ' + passed + ' 项，失败 ' + failed + ' 项');
 if (failed) {

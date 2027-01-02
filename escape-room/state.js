@@ -10,6 +10,22 @@
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
   function nowMs() { return Date.now(); }
 
+  ESState.playerWord = function (count) {
+    if (count === 3) return '三';
+    if (count === 5) return '五';
+    if (count === 6) return '六';
+    return '4';
+  };
+
+  ESState.localizeText = function (text, count) {
+    if (text == null) return '';
+    var n = ESState.playerWord(count);
+    return String(text)
+      .replace(/你们四个人/g, '你们' + n + '个人')
+      .replace(/你们四人/g, '你们' + n + '人')
+      .replace(/四位客人/g, n + '位客人');
+  };
+
   ESState.newState = function (chapter, opts) {
     opts = opts || {};
     var inv = [];

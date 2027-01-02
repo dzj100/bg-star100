@@ -95,6 +95,7 @@ button { font-family:inherit; }
 .card-icon .ico-svg.ico-cq { height:40px; }
 .card-icon .ico-svg.ico-jbs { height:46px; }
 .card-icon .ico-svg.ico-hy { height:46px; }
+.card-icon .ico-svg.ico-es { height:46px; }
 .card-icon .ico-svg.ico-abraca { height:42px; }
 .card-icon .ico-svg.ico-som { height:42px; }
 .card-icon .ico-svg.ico-lvqiao { height:42px; }
@@ -756,6 +757,40 @@ var ICO_HY = '<svg class="ico-svg ico-hy" viewBox="0 0 120 120" aria-hidden="tru
   '</g>' +
 '</svg>';
 
+/* 密室逃脱：俯视厚墙围出的密室，暗室内挂着一把黄铜挂锁（锁梁 + 锁身 + 锁孔），南墙唯一出口被红纸门与金封条封死；
+   色值取游戏调色板（#5a3520 木墙 / #8f1b15 朱红 / #d9b15a 金） */
+var ICO_ES = '<svg class="ico-svg ico-es" viewBox="0 0 120 120" aria-hidden="true">' +
+  '<defs>' +
+    '<linearGradient id="erWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5633"/><stop offset="1" stop-color="#5a3520"/></linearGradient>' +
+    '<linearGradient id="erKey" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3b0"/><stop offset="1" stop-color="#c9932f"/></linearGradient>' +
+    '<linearGradient id="erSeal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0432f"/><stop offset="1" stop-color="#8f1b15"/></linearGradient>' +
+    '<radialGradient id="erGlow"><stop offset="0" stop-color="#ffd27a" stop-opacity=".42"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>' +
+    '<clipPath id="erClip"><rect x="33.5" y="41.5" width="53" height="51" rx="2.5"/></clipPath>' +
+  '</defs>' +
+  '<g transform="translate(60 60) scale(1.16) translate(-60 -60)">' +
+  '<rect x="11.5" y="11.5" width="97" height="97" rx="23" fill="none" stroke="#d9b15a" stroke-opacity=".5" stroke-width="2" stroke-dasharray="5 6"/>' +
+  '<rect x="25" y="33" width="70" height="68" rx="7" fill="url(#erWall)" stroke="#0d0605" stroke-width="3.2"/>' +
+  '<rect x="33.5" y="41.5" width="53" height="51" rx="2.5" fill="#24120d" stroke="#0d0605" stroke-width="2.2"/>' +
+  '<circle cx="60" cy="62" r="26" fill="url(#erGlow)" clip-path="url(#erClip)"/>' +
+  '<g clip-path="url(#erClip)" stroke="#d9b15a" stroke-opacity=".12" stroke-width="1.6">' +
+    '<path d="M51 41.5v51M69 41.5v51M33.5 58h53M33.5 76h53"/>' +
+  '</g>' +
+  '<path d="M51 56V51a9 9 0 0 1 18 0v5" fill="none" stroke="#3a1c0c" stroke-width="9.4" stroke-linecap="round"/>' +
+  '<path d="M51 56V51a9 9 0 0 1 18 0v5" fill="none" stroke="#e0b04a" stroke-width="5.2" stroke-linecap="round"/>' +
+  '<rect x="40" y="52" width="40" height="34" rx="8" fill="url(#erKey)" stroke="#3a1c0c" stroke-width="2.8"/>' +
+  '<rect x="44" y="56" width="32" height="26" rx="5" fill="none" stroke="#7a4a14" stroke-opacity=".35" stroke-width="1.8"/>' +
+  '<ellipse cx="48.5" cy="59" rx="2.6" ry="4" fill="#fff2d0" opacity=".7"/>' +
+  '<circle cx="60" cy="64.5" r="5.2" fill="#24120d"/>' +
+  '<path d="M57 67.8h6l3.2 12.6h-12.4z" fill="#24120d"/>' +
+  '<rect x="47.5" y="91" width="25" height="11" fill="#24120d"/>' +
+  '<rect x="48.5" y="91.8" width="23" height="9.4" fill="url(#erSeal)" stroke="#2a0c08" stroke-width="2.2"/>' +
+  '<g stroke-linecap="round">' +
+    '<path d="M50.5 92.8L69.5 100.2M69.5 92.8L50.5 100.2" stroke="#4f0f0b" stroke-width="5.4"/>' +
+    '<path d="M50.5 92.8L69.5 100.2M69.5 92.8L50.5 100.2" stroke="#d9b15a" stroke-width="2.4"/>' +
+  '</g>' +
+  '</g>' +
+'</svg>';
+
 /* ---------------- 数据 ---------------- */
 /* min/max 用于“按人数搜索”，players 为展示标签 */
 var GAMES = [
@@ -801,7 +836,7 @@ var GAMES = [
   { mode:'online', name:'传情画意OL', players:'3~10人', min:3, max:10, type:'聚会绘画猜词', icon:ICO_CQ, url:'telestrations/index.html', released:'2026-12-26' },
   { mode:'online', name:'迷你剧本杀OL', players:'3~6人', min:3, max:6, type:'联机推理剧情', icon:ICO_JBS, url:'mini-jubensha/index.html', released:'2026-12-27' },
   { mode:'online', name:'合议侦探OL', players:'1~4人', min:1, max:4, type:'联机合作推理', icon:ICO_HY, url:'co-detectives/index_ol.html', released:'2026-12-28' },
-  { mode:'online', name:'密室逃脱·纸新娘OL', players:'1~4人', min:1, max:4, type:'联机合作解谜', icon:'🏮', url:'escape-room/index.html', released:'2026-12-31' },
+  { mode:'online', name:'密室逃脱OL', players:'1~6人', min:1, max:6, type:'联机合作解谜', icon:ICO_ES, url:'escape-room/index.html', released:'2026-12-31' },
 ];
 
 /* 热度 = 站点统计里各游戏目录的 opens，仅用于【最热】排序，不在界面展示 */

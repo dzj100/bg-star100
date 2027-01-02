@@ -315,28 +315,51 @@ async function run() {
     check(st.inventory.indexOf('yanghuo') >= 0 && st.taken.o_r1_matches, '拾取洋火后背包与 taken 应更新');
     check(await page.evaluate(function () { return !document.querySelector('.es-inv .es-item[data-item="yanghuo"]') ? false : true; }), '背包应显示洋火');
 
-    // 不可用道具只显示查看，不显示使用；详情弹窗无底部按钮
-    check(await pickItem(page, 'xitie'), '应能选中初始道具喜帖');
-    const heldInfo = await page.evaluate(function () {
-      return {
-        hasDetail: !!document.querySelector('#es-held [data-held="detail"]'),
-        hasUse: !!document.querySelector('#es-held [data-held="use"]')
-      };
-    });
-    check(heldInfo.hasDetail && !heldInfo.hasUse, '不可用道具（喜帖）只显示查看，不显示使用，实际：' + JSON.stringify(heldInfo));
-    await page.click('#es-held [data-held="detail"]');
+    // 底部只展示可使用道具；线索/信物折叠到「线索」面板，点开直接看详情
+    check(await page.evaluate(function () { return !!document.querySelector('.es-inv .es-item[data-item="yanghuo"]'); }), '底部道具栏应显示可使用道具洋火');
+    check(await page.evaluate(function () { return !document.querySelector('.es-inv .es-item[data-item="xitie"]'); }), '线索类喜帖不应占用底部道具栏');
+    check(await page.evaluate(function () {
+      var b = document.getElementById('es-inv-info');
+      return !!b && !b.hidden && document.getElementById('es-inv-info-count').textContent === '1';
+    }), '线索按钮应显示折叠数量 1');
+    await page.click('#es-inv-info');
     await page.waitForTimeout(150);
-    check(await page.evaluate(function () { return window.ESUI.anyModalOpen(); }), '点查看应打开详情弹窗');
+    check(await page.evaluate(function () {
+      return !!document.querySelector('#es-modal-root [data-info-item="xitie"]') &&
+        !document.querySelector('#es-modal-root [data-info-item="yanghuo"]');
+    }), '线索面板应分组展示折叠的线索与信物');
+    await page.click('#es-modal-root [data-info-item="xitie"]');
+    await page.waitForTimeout(150);
+    check(await page.evaluate(function () { return window.ESUI.anyModalOpen(); }), '点击线索应直接打开详情弹窗');
     check(await page.evaluate(function () {
       return !document.querySelector('#es-modal-root [data-item-act]') &&
         !document.querySelector('#es-modal-root .es-modal-actions') &&
         !!document.querySelector('#es-modal-root [data-close="1"]');
     }), '详情弹窗不应有底部放下/关闭按钮，仅保留右上角关闭');
-    await page.evaluate(function () { window.ESUI.closeModal(); });
-    await page.waitForTimeout(80);
-    await page.click('.es-inv .es-item[data-item="xitie"]');
-    await page.waitForTimeout(100);
-    check(await page.evaluate(function () { return window.ESUI.getSelectedItem() === null; }), '再次点击已选中道具应放下');
+    check(await page.evaluate(function () { return window.ESUI.getSelectedItem() === null; }), '查看线索不应进入手持状态');
+    check(await page.evaluate(function () {
+      var b = document.querySelector('#es-modal-root .es-backdrop');
+      var m = document.querySelector('#es-modal-root .es-modal');
+      return !!b && b.classList.contains('no-anim') &&
+        getComputedStyle(b).animationName === 'none' &&
+        getComputedStyle(m).animationName === 'none';
+    }), '从线索面板打开详情不应有渐入动画');
+    await page.click('#es-modal-root [data-close="1"]');
+    await page.waitForTimeout(150);
+    check(await page.evaluate(function () {
+      return !!document.querySelector('#es-modal-root [data-info-item="xitie"]') &&
+        document.querySelector('#es-modal-root .es-modal-title').textContent === '线索与信物';
+    }), '关闭线索详情后应返回线索与信物面板');
+    check(await page.evaluate(function () {
+      var b = document.querySelector('#es-modal-root .es-backdrop');
+      var m = document.querySelector('#es-modal-root .es-modal');
+      return !!b && b.classList.contains('no-anim') &&
+        getComputedStyle(b).animationName === 'none' &&
+        getComputedStyle(m).animationName === 'none';
+    }), '从详情返回线索面板不应有渐入动画');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    check(!(await page.evaluate(function () { return window.ESUI.anyModalOpen(); })), 'Esc 应关闭线索与信物面板');
 
     // 可用道具：选中 → 使用（切换）→ 取消 → 再点道具放下
     check(await pickItem(page, 'yanghuo'), '应能选中洋火');

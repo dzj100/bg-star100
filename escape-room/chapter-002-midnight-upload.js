@@ -13,7 +13,7 @@
     bgm: 'audio/bgm-midnight-upload.m4a',
     tagline: '2089 年，永昼城，回声塔第 88 层。',
     intro: '2089 年，永昼城。\n终端通知只有一行字：“备份服务到期，请于子夜前办理续存手续。”\n你按下确认键——第 88 层的灯，应声熄了一半。',
-    players: { min: 1, max: 4 },
+    players: { min: 1, max: 6 },
     durationMin: { min: 25, max: 35 },
     difficulty: '进阶',
     accent: 'neon',
@@ -62,7 +62,7 @@
           ] },
           { id: 'o_s1_billboard', kind: 'clue', name: '霓虹广告牌', radius: 2.6, texts: [
             { 'if': { flag: 's1_power_on' }, text: '广告牌亮了起来，却在滚动广告的间隙闪过一行涂鸦：“88 层没有活人”。' },
-            { text: '巨幅广告牌完全熄着，玻璃上倒映出你们四个人影——看起来，只有三个。' }
+            { text: '巨幅广告牌完全熄着，玻璃上倒映出你们四个人影——看起来，却少了一个。' }
           ] },
           { id: 'o_s1_poster', kind: 'clue', name: '城市导览壁报', radius: 2.2, text: '壁报是永昼城的旧导览：“天穹合拢，永昼始于 2089。回声塔——记忆安放之处。”右下角的落成年份被描粗过：2089。' },
           { id: 'o_s1_fountain', kind: 'clue', name: '数据喷泉', radius: 2.2, texts: [
@@ -464,7 +464,7 @@
         requires: {}, effects: []
       },
       {
-        item: 'welder', target: 'o_s3sp_line', puzzle: 'p3_3', consume: true,
+        item: 'welder', target: 'o_s3sp_line', puzzle: 'p3_3', consume: false,
         requires: {}, effects: []
       },
       {
@@ -472,7 +472,7 @@
         requires: { flag: 's5_keys_done' }, effects: []
       },
       {
-        item: 'datacore', target: 'o_s5_slot', puzzle: 'p5_3', consume: false,
+        item: 'datacore', target: 'o_s5_slot', puzzle: 'p5_3', consume: true,
         requires: { flag: 's5_signed_erased' }, effects: []
       }
     ],

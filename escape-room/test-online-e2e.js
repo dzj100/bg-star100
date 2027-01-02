@@ -293,7 +293,7 @@ async function run() {
     const code = (await hp.textContent('.es-on-waiting .es-room-code')).trim();
     check(/^\d{4}$/.test(code), '房间号应为 4 位数字，实际：' + code);
     const hostWaitTxt = await hp.textContent('.es-on-waiting');
-    check(hostWaitTxt.indexOf('1/4') >= 0, '等待室应显示 1/4 人');
+    check(hostWaitTxt.indexOf('1/6') >= 0, '等待室应显示 1/6 人');
     check(await hp.$('.es-on-waiting [data-onact="start"]') !== null, '房主应看到开始探索按钮');
     await shot(hp, 'on-01-host-waiting.png');
 
@@ -306,7 +306,7 @@ async function run() {
     check(await gp.$('.es-on-waiting [data-onact="start"]') === null, '成员不应看到开始按钮');
     await hp.waitForFunction(function () {
       var el = document.querySelector('.es-on-waiting');
-      return !!(el && /2\/4/.test(el.textContent));
+      return !!(el && /2\/6/.test(el.textContent));
     }, null, { timeout: 25000 });
     const guestSeats = await gp.textContent('.es-on-waiting .es-seats');
     check(guestSeats.indexOf('房主甲') >= 0 && guestSeats.indexOf('队友乙') >= 0, '等待室应显示两名座位，实际：' + guestSeats);
@@ -524,7 +524,7 @@ async function run() {
     const mirrorTrail = await gp.evaluate(function () {
       return Array.prototype.map.call(document.querySelectorAll('#es-modal-root .es-modal.is-watch .es-trail-chip'), function (c) { return c.textContent; }).join('|');
     });
-    check(mirrorTrail === '春桃|夏荷', '观战弹窗应镜像房主已选顺序，实际：' + mirrorTrail);
+    check(mirrorTrail === '桃|荷', '观战弹窗应镜像房主已选顺序，实际：' + mirrorTrail);
     await gp.click('#es-modal-root .es-modal.is-watch [data-close]');
     await gp.waitForTimeout(200);
     check(!(await gp.$('#es-modal-root .es-modal.is-watch')), '成员可手动关闭排序观战弹窗');

@@ -371,6 +371,7 @@ async function run() {
     await acceptGains(page);
     st = await stateOf(page);
     check(st && st.inventory.indexOf('key3') >= 0, '焊接断线应获得人格密钥·③');
+    check(st && st.inventory.indexOf('welder') >= 0, '绝缘焊枪用后应保留');
     check(await clickExit(page), '应能离开竖井');
     st = await stateOf(page);
     check(st && !st.solo && st.room === 's3', '应回到 s3 主房间');
@@ -439,6 +440,7 @@ async function run() {
     check(againText && againText.indexOf('再次接入') >= 0, '结算按钮应显示“再次接入”');
     st = await stateOf(page);
     check(st && st.phase === 'ended', '章节应结束');
+    check(st && st.inventory.indexOf('datacore') < 0, '数据核用后应被消耗');
     await shot(page, 'mu-09-result.png');
 
     section('8. 运行期问题检查');

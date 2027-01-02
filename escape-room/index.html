@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d0806" data-page-node-id="VkMnLYKchP45GCsOh5wXPF">
   <meta name="apple-mobile-web-app-capable" content="yes" data-page-node-id="zZOBZlaLUF61t2mX2wRHvw">
   <title>密室逃脱</title>
-  <link rel="stylesheet" href="style.css?v=20261231n" data-page-node-id="Q23md7vrHVg1rG5oz6YfcX">
+  <link rel="stylesheet" href="style.css?v=20270102d" data-page-node-id="Q23md7vrHVg1rG5oz6YfcX">
 </head>
 <body data-page-node-id="jY557lDSXiAEFVTTcKirjK">
   <div id="app" class="es-app" data-page-node-id="K83lC3dJG4q689PAgqBaBM">
@@ -20,10 +20,18 @@
         <div class="es-players" id="es-players" data-page-node-id="p7a0lWjVppVs9UYamd6Tb4"></div>
         <div class="es-pill es-timer" id="es-timer" data-page-node-id="rEcBlHMdS1mOMt6hQOW29M">00:00</div>
         <button class="es-btn small" id="es-hint-btn" type="button" data-page-node-id="eCVs8x0qpNlVsGJFynrGzg">提示</button>
+        <button class="es-btn small es-exit-btn" id="es-exit-room" type="button" hidden>退出</button>
       </div>
       <div id="es-solo-banner" class="es-solo-banner" hidden data-page-node-id="YV5tDAhCgAGv6cxQ3LTyy7"></div>
       <div id="es-exit" class="es-exit" hidden data-page-node-id="88MSXtIY3NUwJ1hONo4RoF"></div>
-      <div id="es-inv" class="es-inv" data-page-node-id="NUbbKoLvNGkM6a34C3J7FV"></div>
+      <div class="es-inv-row">
+        <div id="es-inv" class="es-inv" data-page-node-id="NUbbKoLvNGkM6a34C3J7FV"></div>
+        <button class="es-inv-info" id="es-inv-info" type="button" hidden aria-label="查看线索与信物">
+          <span class="es-item-icon">索</span>
+          <span class="es-inv-info-name">线索</span>
+          <span class="es-inv-info-count" id="es-inv-info-count">0</span>
+        </button>
+      </div>
       <div id="es-held" class="es-held" hidden data-page-node-id="x5Pdrm3PNYVknBBCavxNkh"></div>
       <div class="es-joy" id="es-joy" aria-label="移动摇杆" data-page-node-id="rHhY1VenbcnjOioXAns6eT">
         <div class="es-joy-base" data-page-node-id="osNtvz4koTmJoyO2jugZ3p"></div>
@@ -39,29 +47,29 @@
 
   <script src="vendor/three.global.js"></script>
   <script src="engine.js?v=20261231o"></script>
-  <script src="state.js?v=20261231d"></script>
+  <script src="state.js?v=20270102a"></script>
   <script src="scene-kit.js?v=20261231b"></script>
-  <script src="chapter-001-paper-bride.js?v=20270101a"></script>
-  <script src="chapter-002-midnight-upload.js?v=20270101a"></script>
-  <script src="scenes-r1.js?v=20261231b"></script>
-  <script src="scenes-r2.js?v=20261231b"></script>
-  <script src="scenes-r3.js?v=20261231b"></script>
-  <script src="scenes-r4.js?v=20261231b"></script>
-  <script src="scenes-r5.js?v=20261231b"></script>
-  <script src="scenes-s1.js?v=20261231n"></script>
-  <script src="scenes-s2.js?v=20261231e"></script>
-  <script src="scenes-s3.js?v=20261231e"></script>
-  <script src="scenes-s4.js?v=20261231e"></script>
-  <script src="scenes-s5.js?v=20261231f"></script>
+  <script src="chapter-001-paper-bride.js?v=20270102b"></script>
+  <script src="chapter-002-midnight-upload.js?v=20270102b"></script>
+  <script src="scenes/chapter-001-paper-bride/scenes-r1.js?v=20270102a"></script>
+  <script src="scenes/chapter-001-paper-bride/scenes-r2.js?v=20270102a"></script>
+  <script src="scenes/chapter-001-paper-bride/scenes-r3.js?v=20270102a"></script>
+  <script src="scenes/chapter-001-paper-bride/scenes-r4.js?v=20270102a"></script>
+  <script src="scenes/chapter-001-paper-bride/scenes-r5.js?v=20270102a"></script>
+  <script src="scenes/chapter-002-midnight-upload/scenes-s1.js?v=20270102a"></script>
+  <script src="scenes/chapter-002-midnight-upload/scenes-s2.js?v=20270102a"></script>
+  <script src="scenes/chapter-002-midnight-upload/scenes-s3.js?v=20270102a"></script>
+  <script src="scenes/chapter-002-midnight-upload/scenes-s4.js?v=20270102a"></script>
+  <script src="scenes/chapter-002-midnight-upload/scenes-s5.js?v=20270102a"></script>
   <script src="audio.js?v=20270101a"></script>
-  <script src="ui.js?v=20261231p"></script>
-  <script src="app.js?v=20270101a"></script>
+  <script src="ui.js?v=20270102e"></script>
+  <script src="app.js?v=20270102a"></script>
   <script src="supabase.min.js"></script>
   <script src="../shared/online/transport.js?v=20261220a"></script>
   <script src="../shared/online/room.js?v=20261220a"></script>
   <script src="../shared/online/sync.js?v=20261220a"></script>
-  <script src="net.js?v=20261231b"></script>
-  <script src="online.js?v=20261231l"></script>
+  <script src="net.js?v=20261231c"></script>
+  <script src="online.js?v=20261231m"></script>
   <script src="../track.js?v=20261231b" data-mode="online"></script>
 </body>
 </html>

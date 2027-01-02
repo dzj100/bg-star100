@@ -13,7 +13,7 @@
     bgm: 'audio/bgm-paper-bride.mp3',
     tagline: '民国十七年，青溪镇卢宅，子时迎亲。',
     intro: '民国十七年，十月廿三，子时将至。\n你捏着那张无名喜帖踏进卢宅——身后的门，已经被红纸封死了。',
-    players: { min: 1, max: 4 },
+    players: { min: 1, max: 6 },
     durationMin: { min: 25, max: 35 },
     difficulty: '入门',
     accent: 'crimson',
@@ -229,10 +229,10 @@
       p2_1: {
         id: 'p2_1', kind: 'sequence', title: '四季绣屏', name: '四季绣屏',
         options: [
-          { id: 'chun', label: '春桃' },
-          { id: 'xia', label: '夏荷' },
-          { id: 'qiu', label: '秋桂' },
-          { id: 'dong', label: '冬梅' }
+          { id: 'chun', label: '桃' },
+          { id: 'xia', label: '荷' },
+          { id: 'qiu', label: '桂' },
+          { id: 'dong', label: '梅' }
         ],
         order: ['chun', 'xia', 'qiu', 'dong'],
         solvedText: '四幅绣屏已经按四季排好了。',
@@ -244,7 +244,7 @@
         hints: [
           '绷架下压着一张字条，写着刺绣的次序。',
           '“依时令而绣，春启冬藏”——按春、夏、秋、冬的顺序点四幅绣屏。',
-          '依次点击：春桃 → 夏荷 → 秋桂 → 冬梅。'
+          '依次点击：桃 → 荷 → 桂 → 梅。'
         ]
       },
       p2_2: {
