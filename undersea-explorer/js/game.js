@@ -13,7 +13,11 @@ const SHAPES = {
 };
 let state = null;      // 全局游戏状态
 let setupNames = [];   // 设置阶段暂存的玩家昵称列表
+let setupBoost = false; // 设置阶段是否勾选“加速推进”版本
 let screen = 'landing'; // 无存档时的界面：'landing' 落地页 | 'setup' 玩家设置页
+
+// 加速推进版三个骰子的两面：0/3 | 1/3 | 1/2
+const BOOST_DICE_FACES = [[0,3],[1,3],[1,2]];
 
 /* ---- S 形倾斜路径几何参数（单位：板宽百分比）---- */
 const COLS = 8;                       // 每行格子数
@@ -39,7 +43,25 @@ function shuffle(arr){ const a=[...arr]; for(let i=a.length-1;i>0;i--){ const j=
 // 将当前状态持久化到 localStorage
 function saveState(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){} }
 // 从 localStorage 读取状态，无效则返回 null
-function loadState(){ try{ const s=JSON.parse(localStorage.getItem(STORAGE_KEY)); if(s && s.players && s.players.length>=2) return s; }catch(e){} return null; }
+function loadState(){
+  try{
+    const s=JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if(!(s && s.players && s.players.length>=2)) return null;
+    if(s.variant !== 'boost') s.variant = 'classic';
+    if(s.variant === 'boost'){
+      if(!Array.isArray(s.dice) || s.dice.length !== 3) s.dice = [null,null,null];
+      s.accelDecided = !!s.accelDecided;
+      s.accelerated = !!s.accelerated;
+      s.direction = s.direction || null;
+      s.dicePicked = Array.isArray(s.dicePicked) ? s.dicePicked : null;
+      if(typeof s.oxygenZero !== 'boolean') s.oxygenZero = false;
+    } else {
+      if(Array.isArray(s.dice)) s.dice = s.dice.map(v => (v===0 ? null : v));
+    }
+    return s;
+  }catch(e){}
+  return null;
+}
 // 清除存档
 function clearState(){ try{ localStorage.removeItem(STORAGE_KEY); }catch(e){} }
 
@@ -73,17 +95,26 @@ function refreshWaitText(){
   const p = state.players[state.currentPlayerIdx];
   const dirText = p.choseReturn ? '（本轮已选择返舱）' : '';
   const phaseLabel = state.turnPhase==='direction' ? '选择方向'
+                   : state.turnPhase==='pick'      ? '选择生效骰子'
                    : state.turnPhase==='action'    ? '选择行动'
+                   : state.turnPhase==='move'      ? '移动中'
                    : '操作';
   // 只要有缓存就显示可点击的下划线（不论弹窗是否正在显示），让用户能随时重新弹出
   const cache = _lastModalHTML;
-  const actionLink = cache
+  const clickable = state.turnPhase==='pick' || state.turnPhase==='action' || (state.turnPhase==='direction' && !!cache);
+  const actionLink = clickable
     ? `<span class="action-link" onclick="reopenModal()">${phaseLabel}</span>`
     : `<span>${phaseLabel}</span>`;
   wt.innerHTML = `等待 ${p.name} ${actionLink}… ${dirText}`;
 }
 // 重新弹出最近一次缓存的弹窗（由"等待 xxx 操作…"的下划线状态调用）
-function reopenModal(){ if(_lastModalHTML) showModal(_lastModalHTML); }
+function reopenModal(){
+  if(!state) return;
+  if(state.turnPhase==='move') return;
+  if(state.variant==='boost' && state.turnPhase==='pick'){ openPickDiceModal(true); return; }
+  if(state.variant==='boost' && state.turnPhase==='roll' && !state.direction){ openBoostPreRoll(); return; }
+  if(_lastModalHTML) showModal(_lastModalHTML);
+}
 // 初始化遮罩层事件：点击遮罩关闭弹窗；弹窗本体点击冒泡到遮罩时不关闭
 function initModalOverlay(){
   const overlay = document.getElementById('modal-overlay');
@@ -137,11 +168,13 @@ function submarineSVG(size){
     <path d="M744.618639 583.688652a88.551481 53.881075 90 1 0 107.762151 0 88.551481 53.881075 90 1 0-107.762151 0Z" fill="#10325c"/>
   </svg>`;
 }
-// 绘制单个骰子（1~3 点），val 为 0 时显示占位 "?"
-function dieSVG(val){
-  if(!val) return '<div class="die blank"></div>';
+// 绘制单个骰子（0~3 点），val 为 null/undefined 时显示占位 "?"
+function dieSVG(val, extraClass){
+  const cls = extraClass ? ' '+extraClass : '';
+  if(val===null || val===undefined) return `<div class="die blank${cls}"></div>`;
+  if(val===0) return `<div class="die zero${cls}"><span class="zero-num">0</span></div>`;
   const pips = {1:[[50,50]],2:[[30,30],[70,70]],3:[[28,28],[50,50],[72,72]]}[val]||[];
-  return `<div class="die">${pips.map(([x,y])=>`<span class="pip" style="left:${x}%;top:${y}%"></span>`).join('')}</div>`;
+  return `<div class="die${cls}">${pips.map(([x,y])=>`<span class="pip" style="left:${x}%;top:${y}%"></span>`).join('')}</div>`;
 }
 
 /* ================= 游戏初始化 ================= */
@@ -162,16 +195,18 @@ function generatePath(){
   }
   return path;
 }
-// 用玩家昵称列表初始化一局新游戏并进入第一轮
-function initGame(names){
+// 用玩家昵称列表初始化一局新游戏并进入第一轮；boost=true 开启“加速推进”版本
+function initGame(names, boost){
+  const variant = boost ? 'boost' : 'classic';
   state = {
-    phase:'playing', round:1, oxygen:25,
+    phase:'playing', round:1, oxygen:25, variant,
     currentPlayerIdx:0, firstPlayerIdx:0,
-    turnPhase:'roll', dice:[0,0], lastRoll:0, effectiveSteps:0,
+    turnPhase:'roll', dice: variant==='boost' ? [null,null,null] : [null,null], lastRoll:0, effectiveSteps:0,
+    accelerated:false, accelDecided:false, direction:null, dicePicked:null, oxygenZero:false,
     players: names.map(n=>({ name:n, position:-1, score:0, backpack:[], returned:false, choseReturn:false, roundScores:[] })),
     path: generatePath(), bundles:[], pendingBundles:0, roundResults:null,
   };
-  console.log('[新游戏]', names.join(','), '路径已生成');
+  console.log('[新游戏]', names.join(','), variant==='boost' ? '加速推进版' : '经典版', '路径已生成');
   startTurn();
 }
 
@@ -229,11 +264,16 @@ function isBlocked(pos, pIdx){
 
 /* ================= 回合流程 ================= */
 
-// 开始当前玩家的回合：先按持有宝藏数消耗氧气，氧气归零则直接结束本轮
+// 开始当前玩家的回合：先按持有宝藏数消耗氧气；
+// 经典版氧气归零直接结束本轮；加速推进版氧气归零仍可完成本回合，回合结束再结算
 function startTurn(){
   const p = state.players[state.currentPlayerIdx];
+  const boost = state.variant === 'boost';
   state.turnPhase = 'roll';
-  state.dice = [0,0]; state.lastRoll = 0; state.effectiveSteps = 0;
+  state.dice = boost ? [null,null,null] : [null,null];
+  state.lastRoll = 0; state.effectiveSteps = 0;
+  state.accelerated = false; state.accelDecided = false;
+  state.direction = null; state.dicePicked = null; state.oxygenZero = false;
   const n = p.backpack.length;
   if(n > 0){
     const before = state.oxygen;
@@ -241,14 +281,19 @@ function startTurn(){
     console.log(`[氧气] ${before} -> ${state.oxygen} (${p.name}持有${n}个宝藏)`);
     toast(`${p.name} 持有${n}个宝藏，消耗${n}点氧气（剩余${state.oxygen}）`);
     if(state.oxygen <= 0){
-      saveState(); render();
-      setTimeout(()=>endRound('oxygen'), 800);
-      return;
+      if(!boost){
+        saveState(); render();
+        setTimeout(()=>endRound('oxygen'), 800);
+        return;
+      }
+      state.oxygenZero = true;
+      toast(`氧气耗尽！${p.name} 仍可完成本回合，随后结算`);
     }
   }
   saveState(); render();
   // 仅在玩家真的切换时才滚动（_lastScrolledPlayerIdx 会在 render 之外保留）
   scrollToCurrentPlayer(true);
+  if(boost) setTimeout(openBoostPreRoll, 400);
 }
 
 // 将顶部玩家条平滑滚动，使当前玩家卡片落入视口内（不强制居中）
@@ -270,9 +315,26 @@ function scrollToCurrentPlayer(force){
   });
 }
 
-// 投掷两个骰子（面为 1/2/3），计算有效步数并进入方向选择或行动阶段
+// 投掷骰子：经典版掷2个（面1/2/3）后选方向；
+// 加速推进版掷3个（0/3、1/3、1/2）：加速则3个全生效，否则进入选2生效阶段
 function rollDice(){
   if(state.turnPhase !== 'roll') return;
+  if(state.variant === 'boost'){
+    if(!state.direction){ openBoostPreRoll(); return; }
+    const d = BOOST_DICE_FACES.map(f => f[Math.floor(Math.random()*2)]);
+    state.dice = d;
+    state.dicePicked = null;
+    const p = state.players[state.currentPlayerIdx];
+    console.log(`[投骰] ${p.name} 加速推进版: ${d.join('+')}${state.accelerated?'（加速，3骰全生效）':'（选2生效）'}`);
+    if(state.accelerated){
+      resolveBoostRoll(d.reduce((a,b)=>a+b,0), d.join(' + ')+'（加速）');
+    } else {
+      state.turnPhase = 'pick';
+      saveState(); render();
+      setTimeout(openPickDiceModal, 300);
+    }
+    return;
+  }
   const faces = [1,2,3];
   const d1 = faces[Math.floor(Math.random()*3)];
   const d2 = faces[Math.floor(Math.random()*3)];
@@ -294,6 +356,136 @@ function rollDice(){
   }
   state.turnPhase='direction'; saveState(); render();
   setTimeout(openDirectionModal, 500);
+}
+
+/* ================= 加速推进版：投骰前选择 / 3选2 ================= */
+
+// 按已完成的加速决策阶段重新打开对应投骰前弹窗
+function openBoostPreRoll(){
+  if(!state || state.variant!=='boost' || state.phase!=='playing' || state.turnPhase!=='roll' || state.direction) return;
+  if(!state.accelDecided) openBoostAccelModal(); else openBoostDirModal();
+}
+// 重复点击“投骰前选择”时的入口（等待弹窗被遮罩关掉后可重新打开）
+function reopenPreRoll(){ openBoostPreRoll(); }
+
+// 投骰前第一步：是否加速（氧气不足时按钮置灰）
+function openBoostAccelModal(){
+  const canAccel = state.oxygen >= 1;
+  showModal(`
+    <h3>⚡ 投骰前 · 是否加速？</h3>
+    <p class="m-desc">当前氧气 <b style="color:var(--ocean)">${state.oxygen}</b> / 25<br>加速：先消耗 1 点氧气，本次投掷的 3 个骰子<b>全部生效</b><br>不加速：投掷 3 个骰子后，选择其中 <b>2 个</b>生效</p>
+    <button class="m-btn warn" onclick="chooseAccelerate(true)" ${canAccel?'':'disabled'}>${canAccel?'⚡ 加速（消耗 1 点氧气）':'氧气不足，无法加速'}</button>
+    <button class="m-btn ghost" onclick="chooseAccelerate(false)">不加速 · 3 骰选 2</button>
+  `);
+}
+// 确认是否加速：加速先扣 1 点氧气，随后进入方向选择
+function chooseAccelerate(flag){
+  if(!state || state.variant!=='boost' || state.turnPhase!=='roll' || state.direction) return;
+  if(flag && state.oxygen < 1) return;
+  const p = state.players[state.currentPlayerIdx];
+  state.accelDecided = true;
+  state.accelerated = !!flag;
+  if(flag){
+    state.oxygen = Math.max(0, state.oxygen - 1);
+    if(state.oxygen <= 0) state.oxygenZero = true;
+    console.log(`[加速] ${p.name} 消耗1点氧气，剩余${state.oxygen}`);
+    toast(`${p.name} 选择加速，消耗 1 点氧气（剩余${state.oxygen}）`);
+    if(state.oxygenZero) toast(`氧气耗尽！${p.name} 仍可完成本回合，随后结算`);
+    saveState(); render();
+  } else {
+    saveState();
+  }
+  openBoostDirModal();
+}
+// 投骰前第二步：选择方向（已选返舱或仍在潜水艇则自动决定）
+function openBoostDirModal(){
+  if(!state || state.variant!=='boost' || state.phase!=='playing' || state.turnPhase!=='roll' || state.direction) return;
+  const p = state.players[state.currentPlayerIdx];
+  if(p.choseReturn){ pickBoostDirection('return'); return; }
+  if(p.position===-1){ pickBoostDirection('dive'); return; }
+  showModal(`
+    <h3>选择方向</h3>
+    <p class="m-desc">${state.accelerated?'⚡ 已加速：本次 3 个骰子全部生效':'未加速：投掷 3 个骰子后选 2 个生效'}<br>下潜：向深海前进 · 返舱：朝潜水艇后退</p>
+    <button class="m-btn warn" onclick="pickBoostDirection('return')">⬆ 返舱</button>
+    <button class="m-btn go" onclick="pickBoostDirection('dive')">⬇ 下潜</button>
+  `);
+}
+// 确认方向：选返舱后本轮后续回合不再询问；回到投骰按钮
+function pickBoostDirection(dir){
+  if(!state || state.variant!=='boost' || state.turnPhase!=='roll' || state.direction) return;
+  const p = state.players[state.currentPlayerIdx];
+  state.direction = dir;
+  if(dir==='return') p.choseReturn = true;
+  toast(`${p.name} 选择${dir==='dive'?'下潜':'返舱'}`);
+  hideModal();
+  saveState(); render();
+}
+
+// 3 骰选 2 弹窗：点选 2 个生效骰子后确认
+let _pickSel = [];
+function openPickDiceModal(keepSel){
+  if(!state || state.turnPhase !== 'pick') return;
+  _pickSel = keepSel === true ? _pickSel.filter(i => i>=0 && i<3) : [];
+  showModal(`
+    <h3>选择 2 个生效骰子</h3>
+    <p class="m-desc">点选 2 个骰子生效（点已选的可取消）</p>
+    <div class="pick-dice-row">
+      ${state.dice.map((v,i)=>`
+        <button class="pick-die" data-idx="${i}" onclick="togglePick(${i})">
+          <span class="pick-die-val">${v}</span>
+          <span class="pick-die-face">${BOOST_DICE_FACES[i].join('/')}</span>
+        </button>`).join('')}
+    </div>
+    <button class="m-btn go" id="pick-confirm" disabled onclick="confirmPick()">确认（已选 0/2）</button>
+  `);
+  updatePickUI();
+}
+function updatePickUI(){
+  document.querySelectorAll('.pick-die').forEach(btn=>{
+    btn.classList.toggle('selected', _pickSel.includes(+btn.dataset.idx));
+  });
+  const btn = document.getElementById('pick-confirm');
+  if(btn){
+    btn.disabled = _pickSel.length !== 2;
+    btn.textContent = `确认（已选 ${_pickSel.length}/2）`;
+  }
+}
+function togglePick(i){
+  if(!state || state.turnPhase !== 'pick') return;
+  const k = _pickSel.indexOf(i);
+  if(k >= 0) _pickSel.splice(k,1);
+  else if(_pickSel.length < 2) _pickSel.push(i);
+  else { toast('最多选择 2 个骰子'); return; }
+  updatePickUI();
+}
+function confirmPick(){
+  if(!state || state.turnPhase !== 'pick' || _pickSel.length !== 2) return;
+  const idxs = [..._pickSel].sort((a,b)=>a-b);
+  state.dicePicked = idxs;
+  const vals = idxs.map(i=>state.dice[i]);
+  hideModal();
+  resolveBoostRoll(vals.reduce((a,b)=>a+b,0), vals.join(' + ')+'（选2）');
+}
+
+// 加速推进版投骰结算：计算有效步数并按已选方向直接移动
+function resolveBoostRoll(total, label){
+  const p = state.players[state.currentPlayerIdx];
+  const penalty = p.backpack.length;
+  state.lastRoll = total;
+  state.effectiveSteps = Math.max(0, total - penalty);
+  state.turnPhase = 'move';
+  console.log(`[投骰结果] ${p.name}: ${label} = ${total}, 背包${penalty}, 有效${state.effectiveSteps}, 方向${state.direction}`);
+  toast(`${p.name} 投出了 ${label} = ${total}`);
+  if(penalty>0 && state.effectiveSteps>0) toast(`携带${penalty}个宝藏，实际移动${state.effectiveSteps}格`);
+  if(state.effectiveSteps === 0){
+    if(penalty>0) toast('宝藏太重，无法移动！');
+    if(p.position === -1){ saveState(); render(); endTurn(); return; }
+    state.turnPhase = 'action'; saveState(); render();
+    setTimeout(openActionModal, 500);
+    return;
+  }
+  saveState(); render();
+  executeMove(state.direction);
 }
 
 // 打开方向选择弹窗；若本轮已选过返舱则默认返舱、跳过询问；仍在潜水艇内（首次投掷）默认下潜
@@ -515,8 +707,12 @@ function doNothing(){
 }
 
 // 结束当前回合：等待 0.5s 让玩家看到结果，然后切换到下一位未返回的玩家；全部返回则结束本轮
+// 加速推进版：若本回合氧气已归零，完成本回合后立即按氧气耗尽结算
 function endTurn(){
   setTimeout(()=>{
+    if(state.variant==='boost' && (state.oxygenZero || state.oxygen<=0)){
+      endRound('oxygen'); return;
+    }
     const n = state.players.length;
     let next = -1;
     for(let i=1;i<=n;i++){
@@ -657,7 +853,7 @@ function renderLanding(){
 
 // 从落地页进入玩家设置页
 function showSetup(){ state=null; screen='setup'; render(); }
-// 渲染玩家设置页：昵称输入 + 玩家标签 + 开始按钮
+// 渲染玩家设置页：昵称输入 + 玩家标签 + 版本勾选 + 开始按钮
 function renderSetup(){
   return `<div class="setup">
     <h2>添加玩家</h2>
@@ -669,8 +865,21 @@ function renderSetup(){
     <div class="chips">${setupNames.map((n,i)=>`
       <span class="chip"><span class="dot" style="background:${PLAYER_COLORS[i]}"></span>${n}<span class="rm" onclick="removePlayer(${i})">✕</span></span>`).join('')}
     </div>
-    <button class="btn-primary" style="width:100%" onclick="startGame()" ${setupNames.length<2?'disabled style="width:100%;opacity:.4"':''}>开始探险（${setupNames.length}人）</button>
+    <label class="boost-toggle${setupBoost?' on':''}">
+      <input type="checkbox" ${setupBoost?'checked':''} onchange="toggleBoost(this.checked, this)">
+      <span class="boost-text">
+        <b>⚡ 加速推进</b>
+        <small>3 骰选 2（0/3、1/3、1/2）· 投骰前可消耗 1 氧气加速让 3 骰全生效 · 投骰前选下潜/返舱</small>
+      </span>
+    </label>
+    <button class="btn-primary" style="width:100%;${setupNames.length<2?'opacity:.4':''}" onclick="startGame()" ${setupNames.length<2?'disabled':''}>开始探险（${setupNames.length}人）</button>
   </div>`;
+}
+// 勾选/取消“加速推进”版本（仅影响新开局）
+function toggleBoost(checked, el){
+  setupBoost = !!checked;
+  const wrap = el && el.closest ? el.closest('.boost-toggle') : null;
+  if(wrap) wrap.classList.toggle('on', setupBoost);
 }
 // 添加一名玩家（最多 6 人）
 function addPlayer(){
@@ -686,16 +895,17 @@ function removePlayer(i){ setupNames.splice(i,1); render(); }
 // 校验人数后开始游戏
 function startGame(){
   if(setupNames.length<2) return;
-  initGame(setupNames);
+  initGame(setupNames, setupBoost);
 }
 
 // 渲染游戏主界面：顶栏 + 玩家条 + 行动模块 + 游戏版图
 function renderGame(){
   const p = state.players[state.currentPlayerIdx];
   const low = state.oxygen<=5;
+  const boost = state.variant === 'boost';
   return `<div class="game">
     <div class="topbar">
-      <span class="round-info">第 ${state.round} / 3 轮</span>
+      <span class="round-info">第 ${state.round} / 3 轮${boost?'<span class="mode-tag">⚡ 加速推进</span>':''}</span>
       <div class="topbar-btns">
         <button onclick="confirmReset()">🔄 重置</button>
         <button onclick="showRules()">📖 规则</button>
@@ -736,28 +946,59 @@ function renderPlayersStrip(){
 
 // 渲染行动模块：当前玩家 + 骰子 + 步数信息 + 投骰按钮
 function renderActionModule(p){
+  const boost = state.variant === 'boost';
   let body = '';
   if(state.phase!=='playing'){
     body = `<div class="wait-text"><span class="action-link" onclick="showSettlement()">本轮已结束</span></div>`;
   } else if(state.turnPhase==='roll'){
-    // 投骰阶段无弹窗，清掉缓存以免后续误弹出过期内容
-    _lastModalHTML = '';
-    body = `<button class="roll-btn" onclick="rollDice()">🎲 投掷骰子</button>`;
+    if(boost && !state.direction){
+      // 加速推进版：投骰前还有加速/方向待选
+      body = `<div class="wait-text">等待 ${p.name} <span class="action-link" onclick="reopenPreRoll()">投骰前选择</span>…</div>`;
+    } else {
+      // 投骰阶段无弹窗，清掉缓存以免后续误弹出过期内容
+      _lastModalHTML = '';
+      body = `<button class="roll-btn" onclick="rollDice()">🎲 投掷骰子</button>`;
+    }
   } else {
     const dirText = p.choseReturn?'（本轮已选择返舱）':'';
     // 根据当前阶段给出带下划线的可点击状态：点击后重新弹出决策弹窗
     const phaseLabel = state.turnPhase==='direction' ? '选择方向'
+                     : state.turnPhase==='pick'      ? '选择生效骰子'
                      : state.turnPhase==='action'    ? '选择行动'
+                     : state.turnPhase==='move'      ? '移动中'
                      : '操作';
-    const actionLink = _lastModalHTML
+    const clickable = state.turnPhase==='pick' || state.turnPhase==='action' || (state.turnPhase==='direction' && !!_lastModalHTML);
+    const actionLink = clickable
       ? `<span class="action-link" onclick="reopenModal()">${phaseLabel}</span>`
       : `<span>${phaseLabel}</span>`;
     body = `<div class="wait-text">等待 ${p.name} ${actionLink}… ${dirText}</div>`;
   }
-  const stepInfo = state.lastRoll>0 ? `投掷 ${state.dice[0]}+${state.dice[1]}=${state.lastRoll}${p.backpack.length?` − ${p.backpack.length}个宝藏 = 移动 ${state.effectiveSteps} 格`:''}` : '';
+  const diceHTML = boost
+    ? state.dice.map((v,i)=>{
+        const picked = Array.isArray(state.dicePicked) ? state.dicePicked.includes(i) : null;
+        const dim = picked === false ? 'dim' : '';
+        return `<div class="die-slot">${dieSVG(v, dim)}<span class="die-faces">${BOOST_DICE_FACES[i].join('/')}</span></div>`;
+      }).join('')
+    : dieSVG(state.dice[0]) + dieSVG(state.dice[1]);
+  let stepInfo = '';
+  if(state.lastRoll>0){
+    if(boost){
+      let label;
+      if(state.accelerated) label = `${state.dice.join('+')}=${state.lastRoll}（加速·3骰全生效）`;
+      else if(Array.isArray(state.dicePicked)){
+        const vals = state.dicePicked.map(i=>state.dice[i]);
+        label = `${vals.join('+')}=${state.lastRoll}（3选2）`;
+      } else label = `${state.lastRoll}`;
+      stepInfo = `投掷 ${label}${p.backpack.length?` − ${p.backpack.length}个宝藏 = 移动 ${state.effectiveSteps} 格`:''}`;
+    } else {
+      stepInfo = `投掷 ${state.dice[0]}+${state.dice[1]}=${state.lastRoll}${p.backpack.length?` − ${p.backpack.length}个宝藏 = 移动 ${state.effectiveSteps} 格`:''}`;
+    }
+  } else if(boost && state.direction){
+    stepInfo = `方向：${state.direction==='return'?'返舱':'下潜'}${state.accelerated?' · ⚡ 已加速（3 骰全生效）':''}`;
+  }
   return `<div class="action-mod">
     <div class="turn-label">轮到 <b style="color:${PLAYER_COLORS[state.currentPlayerIdx]}">${p.name}</b> 行动</div>
-    <div class="dice-row">${dieSVG(state.dice[0])}${dieSVG(state.dice[1])}</div>
+    <div class="dice-row">${diceHTML}</div>
     <div class="step-info">${stepInfo}</div>
     ${body}
   </div>`;
@@ -840,17 +1081,27 @@ function showRules(){
       <p>3轮制海底寻宝，在氧气耗尽前拾取宝藏并安全返回潜水艇，累计最高分获胜。</p>
       <h3>🧩 组件</h3>
       <ul>
-        <li>2个骰子（面 1/2/3，点数 2~6）</li>
+        <li>经典版：2个骰子（面 1/2/3，点数 2~6）</li>
+        <li>加速推进版：3个骰子，骰面分别为 0/3、1/3、1/2，每个骰子五五开</li>
         <li>32枚宝藏：三角(0~3分)、四角(4~7分)、五角(8~11分)、六角(12~15分) 各8枚</li>
         <li>25格共享氧气条</li>
       </ul>
       <h3>🔄 回合流程</h3>
       <ul>
         <li><b>氧气消耗</b>：持有N个宝藏 → 消耗N点氧气</li>
-        <li><b>投骰</b>：掷2个骰子得到点数</li>
+        <li><b>投骰</b>：掷骰子得到点数</li>
         <li><b>选方向</b>：下潜（前进）或返舱（后退）</li>
         <li><b>移动</b>：有效步数 = 骰子点数 − 持有宝藏数（≥0），跳过已有人的格</li>
         <li><b>行动</b>：拾取脚下宝藏/宝藏包，或在X标记格放置背包中的宝藏</li>
+      </ul>
+      <h3>⚡ 加速推进版</h3>
+      <ul>
+        <li>开局前在玩家设置页勾选「加速推进」开启</li>
+        <li><b>3骰选2</b>：投掷 3 个骰子后，从中选择 2 个生效</li>
+        <li><b>加速</b>：投骰前可选择加速，先扣除 1 点氧气，本次 3 个骰子全部生效（选定后不可撤回）</li>
+        <li><b>氧气不足无法加速</b>：氧气为 0 时加速按钮置灰</li>
+        <li><b>方向前置</b>：投骰前（加速后）选择下潜/返舱；选择返舱后本轮后续回合不再询问</li>
+        <li><b>氧气归零仍可行动</b>：回合开始扣氧气至 0 时，该玩家仍可完成本回合，回合结束后立即结算</li>
       </ul>
       <h3>⚠️ 返舱规则</h3>
       <ul>
@@ -887,6 +1138,8 @@ function boot(){
     state = saved;
     render();
     if(state.phase==='round-end'){ setTimeout(showSettlement, 300); }
+    else if(state.phase==='playing' && state.turnPhase==='roll' && state.variant==='boost' && !state.direction){ setTimeout(openBoostPreRoll, 300); }
+    else if(state.phase==='playing' && state.turnPhase==='pick'){ setTimeout(openPickDiceModal, 300); }
     else if(state.phase==='playing' && state.turnPhase==='direction'){ setTimeout(openDirectionModal, 300); }
     else if(state.phase==='playing' && state.turnPhase==='action'){ setTimeout(openActionModal, 300); }
   } else {

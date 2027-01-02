@@ -201,6 +201,40 @@ button { font-family:inherit; cursor:pointer; border:none; }
 .rank-table tr.first td { color:var(--gold); }
 .rank-medal { font-size:16px; }
 
+/* ===== 加速推进版 ===== */
+.boost-toggle {
+  display:flex; align-items:flex-start; gap:10px; background:var(--surface);
+  border:1px solid rgba(255,255,255,.15); border-radius:var(--radius);
+  padding:12px 14px; margin-bottom:18px; cursor:pointer; transition:border-color .2s, background .2s;
+}
+.boost-toggle.on { border-color:var(--gold); background:rgba(245,197,24,.08); box-shadow:0 0 12px rgba(245,197,24,.18); }
+.boost-toggle input { width:20px; height:20px; margin-top:2px; accent-color:var(--gold); flex:0 0 auto; }
+.boost-toggle .boost-text { display:flex; flex-direction:column; gap:3px; }
+.boost-toggle .boost-text b { font-size:14px; color:var(--text); }
+.boost-toggle.on .boost-text b { color:var(--gold); }
+.boost-toggle .boost-text small { font-size:11px; color:var(--text-dim); line-height:1.55; }
+.topbar .mode-tag {
+  margin-left:6px; font-size:11px; font-weight:700; color:#1a1a2e;
+  background:var(--gold); border-radius:8px; padding:2px 6px; vertical-align:middle;
+}
+.die-slot { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.die-faces { font-size:10px; color:var(--text-dim); }
+.die.zero { display:flex; align-items:center; justify-content:center; }
+.die .zero-num { font-size:26px; font-weight:800; color:#9aa; line-height:1; }
+.die.dim { opacity:.28; filter:grayscale(.6); }
+.pick-dice-row { display:flex; justify-content:center; gap:14px; margin-bottom:16px; }
+.pick-die {
+  display:flex; flex-direction:column; align-items:center; gap:4px; width:76px; padding:10px 0;
+  border-radius:14px; background:var(--card-bg); border:2px solid rgba(255,255,255,.15); color:var(--text);
+  transition:border-color .15s, background .15s, transform .1s;
+}
+.pick-die.selected { border-color:var(--ocean); background:rgba(38,198,218,.18); box-shadow:0 0 12px rgba(38,198,218,.35); }
+.pick-die:active { transform:scale(.96); }
+.pick-die-val { font-size:28px; font-weight:800; line-height:1; color:#fff; }
+.pick-die-face { font-size:10px; color:var(--text-dim); }
+.modal .m-btn:disabled { opacity:.4; filter:grayscale(.6); cursor:not-allowed; }
+.modal .m-btn:active:not(:disabled) { transform:scale(.98); }
+
 /* toast */
 #toast-container {
   position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:300;
