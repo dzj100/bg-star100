@@ -229,11 +229,36 @@ test('init 挂载 App.online 桥接与 sync hooks', function () {
   assert.strictEqual(h.syncOpts.roomClient, h.sandbox.ONLINE_NET.room);
   assert.strictEqual(h.syncOpts.sessionKey, 'escape-room-online');
   assert.strictEqual(h.syncOpts.waitingDebounceMs, 160);
-  ['getState', 'mergeState', 'checkHostDrift', 'checkOwnMismatch', 'beforeWaitingPush', 'statusFor',
+  ['getState', 'mergeState', 'canRestoreRow', 'checkHostDrift', 'checkOwnMismatch', 'beforeWaitingPush', 'statusFor',
     'onWaiting', 'onState', 'onClosed', 'onSeatLeft', 'onPushApplied', 'onBeforeLeave',
     'getPending', 'normalizePending', 'makeWaitingState'].forEach(function (k) {
     assert.strictEqual(typeof h.hooks[k], 'function', '缺少 hook ' + k);
   });
+});
+
+test('canRestoreRow：仅恢复当前章节的会话，跳过其他章节遗留会话', function () {
+  const h = createHarness();
+  const ok = h.hooks.canRestoreRow;
+  assert.strictEqual(ok({ state: fresh() }), true);
+  assert.strictEqual(ok({ state: { schema: 1, chapterId: 'paper-bride', pending: { chapterId: 'paper-bride' }, waiting: true } }), true);
+  assert.strictEqual(ok({ state: { phase: 'playing', chapterId: 'midnight-upload', room: 's1' } }), false);
+  assert.strictEqual(ok({ state: { schema: 1, chapterId: 'paper-bride', pending: { chapterId: 'night-theatre' }, waiting: true } }), false);
+  assert.strictEqual(ok({ state: null, status: 'waiting' }), true);
+  assert.strictEqual(ok(null), true);
+});
+
+test('onState / onPushApplied：忽略其他章节的状态，不进入错误章节场景', function () {
+  const h = createHarness();
+  startPlaying(h, fresh());
+  const before = h.logs.startWithState.length;
+  const beforeEvents = h.logs.events.length;
+  h.hooks.onState({ phase: 'playing', chapterId: 'midnight-upload', room: 's1' }, { status: 'playing' });
+  assert.strictEqual(h.logs.startWithState.length, before);
+  assert.strictEqual(h.logs.events.length, beforeEvents);
+  const h2 = createHarness({ status: 'waiting' });
+  h2.hooks.onPushApplied({ phase: 'playing', chapterId: 'midnight-upload', room: 's1' }, 'playing');
+  assert.strictEqual(h2.logs.startWithState.length, 0);
+  assert.strictEqual(h2.ESOnline.isPlaying(), false);
 });
 
 test('statusFor：无 phase=waiting，playing=playing，ended=finished', function () {

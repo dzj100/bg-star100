@@ -124,6 +124,27 @@
       [261.6, 329.6, 392, 523.3, 659.3].forEach(function (f, i) { tone(f, 1.8, { type: 'sine', vol: 0.22, delay: i * 0.18 }); });
       noise(2.2, { freq: 700, vol: 0.1, delay: 0.3 });
     },
+    gong: function () {
+      [92, 136, 190, 242, 314, 379].forEach(function (f, i) { tone(f, 2.4 - i * 0.18, { type: 'sine', vol: 0.32 / (1 + i * 0.55), delay: i * 0.006 }); });
+      tone(184, 1.6, { type: 'triangle', vol: 0.1, to: 168, delay: 0.02 });
+      noise(0.4, { freq: 900, freqTo: 220, vol: 0.26 });
+    },
+    jinghu: function () {
+      tone(523.3, 0.75, { type: 'sawtooth', vol: 0.2, to: 698.5 });
+      tone(784, 0.5, { type: 'sawtooth', vol: 0.1, to: 880, delay: 0.4 });
+      tone(659.3, 0.6, { type: 'triangle', vol: 0.16, to: 587.3, delay: 0.78 });
+      noise(0.9, { freq: 1400, freqTo: 3200, highpass: true, vol: 0.07 });
+    },
+    gramophone: function () {
+      noise(1.3, { freq: 2600, highpass: true, vol: 0.09 });
+      noise(1.5, { freq: 420, vol: 0.1, delay: 0.04 });
+      [392, 493.9, 587.3, 784].forEach(function (f, i) { tone(f, 1.1, { type: 'triangle', vol: 0.14, delay: 0.08 + i * 0.14 }); });
+    },
+    paper: function () {
+      noise(0.24, { freq: 3600, freqTo: 1500, highpass: true, vol: 0.2 });
+      noise(0.18, { freq: 2600, freqTo: 4200, highpass: true, vol: 0.13, delay: 0.13 });
+      tone(240, 0.09, { type: 'sine', vol: 0.06, to: 180, delay: 0.05 });
+    },
     step: function () { noise(0.05, { freq: 320, vol: 0.06 }); }
   };
 

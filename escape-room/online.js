@@ -204,6 +204,15 @@
     out.inventory = inv;
   }
 
+  function _stateChapterOk(st) {
+    if (!st || typeof st !== 'object') return true;
+    var cid = chapter && chapter.id;
+    if (!cid) return true;
+    if (st.chapterId && st.chapterId !== cid) return false;
+    if (st.pending && st.pending.chapterId && st.pending.chapterId !== cid) return false;
+    return true;
+  }
+
   function _mergeState(local, remote, ctx) {
     if (!remote) return local;
     if (!local) return _clone(remote);
@@ -704,6 +713,10 @@
 
   function _ensureStarted(state) {
     if (_playing || !state) return;
+    if (!_stateChapterOk(state)) {
+      console.warn('[ESOnline] skip start: chapter mismatch', state.chapterId, chapter && chapter.id);
+      return;
+    }
     _playing = true;
     _endingQueued = state.phase === 'ended';
     _cancelDraftTimer();
@@ -720,6 +733,7 @@
   function _onState(merged, meta) {
     if (meta && meta.status === 'waiting') return;
     if (!merged || !merged.phase) return;
+    if (!_stateChapterOk(merged)) return;
     var fin = _finalize(_clone(merged));
     var changed = _coreSig(fin) !== _coreSig(merged);
     if (!_playing) {
@@ -1016,6 +1030,7 @@
       waitingDebounceMs: 160,
       hooks: {
         getState: function () { return _playing ? App.getState() : null; },
+        canRestoreRow: function (row) { return _stateChapterOk(row && row.state); },
         mergeState: _mergeState,
         mergeWaiting: function (local) { return local; },
         beforeWaitingPush: function (last, remote, ctx) {

@@ -662,6 +662,14 @@
         _clearSession();
         return false;
       }
+      if (typeof hooks.canRestoreRow === 'function') {
+        let ok = true;
+        try { ok = !!hooks.canRestoreRow(roomRow, saved); } catch (e) { ok = false; }
+        if (!ok) {
+          console.log(logPrefix + ' restore skipped: incompatible room state');
+          return false;
+        }
+      }
 
       const seatRow = roomRow.seats.filter(function (s) {
         return s && s.seatIndex === saved.seat;

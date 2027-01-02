@@ -219,6 +219,117 @@
         });
       },
 
+      /* ---------- 夜戏台贴图（第三章） ---------- */
+      floorStagePlank: function () {
+        return K.tex('floorStagePlank', 256, 256, function (ctx, w, h) {
+          ctx.fillStyle = '#2e2017'; ctx.fillRect(0, 0, w, h);
+          var rows = 8, rh = h / rows;
+          for (var r = 0; r < rows; r++) {
+            var base = 46 + Math.floor(Math.random() * 20);
+            ctx.fillStyle = 'rgb(' + (base + 22) + ',' + (base + 8) + ',' + (base - 4) + ')';
+            ctx.fillRect(0, r * rh + 1, w, rh - 2);
+            for (var g = 0; g < 5; g++) {
+              var gy = r * rh + 2 + Math.random() * (rh - 4);
+              ctx.strokeStyle = 'rgba(24,12,8,' + (0.16 + Math.random() * 0.22) + ')';
+              ctx.lineWidth = 1;
+              ctx.beginPath(); ctx.moveTo(0, gy);
+              ctx.bezierCurveTo(w * 0.3, gy + (Math.random() - 0.5) * 5, w * 0.6, gy - (Math.random() - 0.5) * 5, w, gy);
+              ctx.stroke();
+            }
+            ctx.fillStyle = 'rgba(10,6,4,0.55)';
+            ctx.fillRect(0, r * rh, w, 1.5);
+            var seam = Math.random() * w;
+            ctx.fillRect(seam, r * rh, 1.5, rh);
+            ctx.fillStyle = 'rgba(18,10,8,0.7)';
+            ctx.beginPath(); ctx.arc(seam - 8, r * rh + rh * 0.35, 1.6, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(seam + 8, r * rh + rh * 0.35, 1.6, 0, Math.PI * 2); ctx.fill();
+          }
+          for (var i = 0; i < 90; i++) {
+            ctx.fillStyle = 'rgba(0,0,0,' + (Math.random() * 0.14) + ')';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 10, 1 + Math.random() * 2);
+          }
+        }, { repeat: [4, 4] });
+      },
+      wallLattice: function () {
+        return K.tex('wallLattice', 256, 256, function (ctx, w, h) {
+          ctx.fillStyle = '#5a4030'; ctx.fillRect(0, 0, w, h);
+          for (var i = 0; i < 120; i++) {
+            ctx.fillStyle = 'rgba(0,0,0,' + (Math.random() * 0.14) + ')';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 6 + Math.random() * 40);
+          }
+          for (var x = 0; x < w; x += 128) {
+            for (var y = 0; y < h; y += 128) {
+              ctx.strokeStyle = '#3a2618'; ctx.lineWidth = 7;
+              ctx.strokeRect(x + 14, y + 14, 100, 100);
+              ctx.strokeStyle = 'rgba(150,108,72,0.9)'; ctx.lineWidth = 4;
+              ctx.beginPath(); ctx.moveTo(x + 14, y + 64); ctx.lineTo(x + 114, y + 64);
+              ctx.moveTo(x + 64, y + 14); ctx.lineTo(x + 64, y + 114); ctx.stroke();
+              ctx.strokeRect(x + 34, y + 34, 60, 60);
+            }
+          }
+          ctx.fillStyle = 'rgba(20,12,8,0.55)';
+          for (var px = 0; px < w; px += 128) ctx.fillRect(px, 0, 5, h);
+          ctx.fillStyle = 'rgba(24,15,10,0.55)'; ctx.fillRect(0, h - 24, w, 24);
+        }, { repeat: [3, 1] });
+      },
+      curtainVelvet: function () {
+        return K.tex('curtainVelvet', 256, 256, function (ctx, w, h) {
+          for (var x = 0; x < w; x++) {
+            var t = Math.sin((x / w) * Math.PI * 12);
+            var v = 0.5 + 0.5 * t;
+            var r = Math.round(74 + v * 50), g = Math.round(14 + v * 14), b = Math.round(12 + v * 10);
+            ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+            ctx.fillRect(x, 0, 1, h);
+          }
+          ctx.globalAlpha = 0.25;
+          for (var k = 0; k < 7; k++) {
+            var fx = (k + 0.5) * w / 7;
+            var grd = ctx.createLinearGradient(fx - 14, 0, fx + 14, 0);
+            grd.addColorStop(0, 'rgba(0,0,0,0)');
+            grd.addColorStop(0.5, 'rgba(0,0,0,0.55)');
+            grd.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grd; ctx.fillRect(fx - 14, 0, 28, h);
+          }
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = 'rgba(15,6,5,0.35)'; ctx.fillRect(0, h - 36, w, 36);
+          for (var i = 0; i < 50; i++) {
+            ctx.fillStyle = 'rgba(0,0,0,' + Math.random() * 0.12 + ')';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 4, 2 + Math.random() * 8);
+          }
+        });
+      },
+      operaMask: function (variant) {
+        var key = 'operaMask:' + (variant || 'red');
+        return K.tex(key, 256, 256, function (ctx, w, h) {
+          ctx.fillStyle = '#150e0b'; ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = '#c9a24a'; ctx.lineWidth = 6; ctx.strokeRect(8, 8, w - 16, h - 16);
+          ctx.fillStyle = '#e9dfc7';
+          ctx.beginPath(); ctx.ellipse(w / 2, h / 2 + 8, 82, 104, 0, 0, Math.PI * 2); ctx.fill();
+          var main = variant === 'blue' ? '#1f4b6e' : variant === 'gold' ? '#c9a24a' : '#a8241b';
+          var dark = '#1a1210';
+          ctx.fillStyle = main;
+          ctx.beginPath(); ctx.ellipse(w / 2, h * 0.33, 48, 36, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = dark; ctx.lineWidth = 12; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(76, 104); ctx.quadraticCurveTo(102, 78, 126, 108); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(180, 104); ctx.quadraticCurveTo(154, 78, 130, 108); ctx.stroke();
+          ctx.fillStyle = dark;
+          ctx.beginPath(); ctx.ellipse(96, 130, 24, 15, -0.25, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(160, 130, 24, 15, 0.25, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f0cf7a';
+          ctx.beginPath(); ctx.arc(96, 130, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(160, 130, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = main; ctx.lineWidth = 8;
+          ctx.beginPath(); ctx.arc(88, 168, 20, 0.2, Math.PI * 1.1); ctx.stroke();
+          ctx.beginPath(); ctx.arc(168, 168, 20, Math.PI * 0.9, Math.PI * 1.8); ctx.stroke();
+          ctx.strokeStyle = dark; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.moveTo(128, 122); ctx.lineTo(120, 170); ctx.lineTo(136, 170); ctx.stroke();
+          ctx.fillStyle = '#6e1a16';
+          ctx.beginPath(); ctx.ellipse(128, 200, 30, 12, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#c9a24a'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.ellipse(128, 200, 30, 12, 0, 0, Math.PI * 2); ctx.stroke();
+        });
+      },
+
       /* ---------- 科幻都市贴图（第二章） ---------- */
       floorMetalGrid: function () {
         return K.tex('floorMetalGrid', 256, 256, function (ctx, w, h) {
@@ -580,6 +691,121 @@
         pl.position.y = r * 0.9;
         g.add(pl);
       }
+      return g;
+    };
+
+    /* ---------- 戏楼组合件（第三章） ---------- */
+
+    K.lanternChain = function (n, opts) {
+      opts = opts || {};
+      n = Math.max(1, n | 0);
+      var g = new T.Group();
+      var spacing = opts.spacing != null ? opts.spacing : 2.1;
+      var r = opts.r != null ? opts.r : 0.26;
+      var cord = opts.cord != null ? opts.cord : 0.54;
+      var axis = opts.axis || 'x';
+      var maxI = opts.intensity != null ? opts.intensity : 1.35;
+      var dist = opts.distance != null ? opts.distance : 9;
+      var color = opts.color != null ? opts.color : 0xffb463;
+      var paper = K.texLib.redPaper();
+      var items = [];
+      for (var i = 0; i < n; i++) {
+        var lg = new T.Group();
+        var off = (i - (n - 1) / 2) * spacing;
+        lg.position.set(axis === 'x' ? off : 0, 0, axis === 'z' ? off : 0);
+        var bodyMat = K.std(0xb3261e, { map: paper, roughness: 0.62, emissive: 0x6e120c, emissiveIntensity: 0.12 });
+        var capMat = K.std(0x201512, { metalness: 0.35, roughness: 0.55 });
+        var goldMat = K.std(0xc9a24a, { metalness: 0.45, roughness: 0.45, emissive: 0x2a1d06, emissiveIntensity: 0.3 });
+        var body = K.cyl(r * 0.78, r * 0.92, r * 1.45, bodyMat, 6);
+        body.position.y = r * 0.08;
+        lg.add(body);
+        var bandT = K.cyl(r * 0.86, r * 0.86, r * 0.1, goldMat, 6); bandT.position.y = r * 1.48; lg.add(bandT);
+        var bandB = K.cyl(r * 0.94, r * 0.94, r * 0.1, goldMat, 6); bandB.position.y = r * 0.02; lg.add(bandB);
+        var capT = K.cyl(r * 0.36, r * 0.44, r * 0.16, capMat, 6); capT.position.y = r * 1.58; lg.add(capT);
+        var capB = K.cyl(r * 0.44, r * 0.34, r * 0.15, capMat, 6); capB.position.y = -r * 0.12; lg.add(capB);
+        var cordMesh = K.cyl(0.008, 0.008, cord, capMat, 5); cordMesh.position.y = r * 1.74; lg.add(cordMesh);
+        var tassel = K.cyl(0.018, 0.032, r * 0.9, goldMat, 6); tassel.position.y = -r * 1.02; lg.add(tassel);
+        var coreMat = K.basic(0xffd28a, { transparent: true, opacity: 0, depthWrite: false });
+        var core = K.sphere(r * 0.34, coreMat, 10);
+        core.position.y = r * 0.8; core.scale.set(1, 1.25, 1);
+        lg.add(core);
+        var light = new T.PointLight(color, 0, dist, 1.7);
+        light.position.y = r * 0.8;
+        lg.add(light);
+        g.add(lg);
+        items.push({ group: lg, mat: bodyMat, coreMat: coreMat, light: light, target: 0, cur: 0, phase: i * 1.7, maxI: maxI });
+      }
+      g.userData.lanterns = items;
+      g.userData.setLit = function (i, on) { if (items[i]) items[i].target = on ? 1 : 0; };
+      g.userData.setAll = function (on) { for (var j = 0; j < items.length; j++) items[j].target = on ? 1 : 0; };
+      g.userData.update = function (dt, t, boost) {
+        var b = boost || 0;
+        for (var j = 0; j < items.length; j++) {
+          var it = items[j];
+          var k = Math.min(1, dt * 4.2);
+          it.cur += (it.target - it.cur) * k;
+          var flick = 1 + Math.sin(t * 8.7 + it.phase) * 0.055 + Math.sin(t * 21.3 + it.phase) * 0.03;
+          var lit = Math.max(0, it.cur);
+          it.mat.emissiveIntensity = 0.12 + lit * 1.25 * flick + b;
+          it.coreMat.opacity = lit * 0.82;
+          it.light.intensity = lit * it.maxI * flick + b * 0.8;
+          it.group.rotation.z = Math.sin(t * 1.25 + it.phase) * 0.03 * (0.4 + lit);
+        }
+      };
+      return g;
+    };
+
+    K.curtainRig = function (opts) {
+      opts = opts || {};
+      var w = opts.w || 3.2, h = opts.h || 2.6;
+      var layers = opts.layers || 2;
+      var segX = opts.segX || 16, segY = opts.segY || 10;
+      var g = new T.Group();
+      var tex = K.texLib.curtainVelvet();
+      var layersData = [];
+      for (var li = 0; li < layers; li++) {
+        var geo = new T.PlaneGeometry(w, h, segX, segY);
+        geo.translate(0, h / 2, 0);
+        var mat = K.std(li === 0 ? 0xffffff : 0x8a7e78, {
+          map: tex, roughness: 0.95, side: T.DoubleSide,
+          transparent: true, opacity: li === 0 ? 1 : 0.55,
+          emissive: 0x160504, emissiveIntensity: li === 0 ? 0.35 : 0.25
+        });
+        var mesh = new T.Mesh(geo, mat);
+        mesh.position.z = li * 0.055;
+        g.add(mesh);
+        var pos = geo.attributes.position;
+        var base = new Float32Array(pos.array.length);
+        base.set(pos.array);
+        layersData.push({ mesh: mesh, geo: geo, mat: mat, base: base, phase: li * 1.3 });
+      }
+      g.userData.layers = layersData;
+      g.userData.update = function (dt, t, amp) {
+        var a = amp != null ? amp : 1;
+        for (var k = 0; k < layersData.length; k++) {
+          var d = layersData[k];
+          var arr = d.geo.attributes.position.array;
+          var base = d.base;
+          for (var vi = 0; vi < arr.length; vi += 3) {
+            var x = base[vi], y = base[vi + 1];
+            var yn = Math.max(0, Math.min(1, y / h));
+            var depth = yn * yn;
+            arr[vi + 2] = base[vi + 2] + Math.sin(x * 2.3 + t * 1.35 + d.phase) * 0.045 * depth * a
+              + Math.sin(y * 3.1 + t * 0.9 + d.phase) * 0.02 * depth * a;
+            arr[vi] = x + Math.sin(t * 0.8 + y * 2.0 + d.phase) * 0.015 * depth * a;
+          }
+          d.geo.attributes.position.needsUpdate = true;
+          d.geo.computeVertexNormals();
+        }
+      };
+      g.userData.setOpacity = function (base) {
+        for (var k = 0; k < layersData.length; k++) {
+          layersData[k].mat.opacity = k === 0 ? base : base * 0.55;
+        }
+      };
+      g.userData.setGlow = function (intensity) {
+        for (var k = 0; k < layersData.length; k++) layersData[k].mat.emissiveIntensity = intensity;
+      };
       return g;
     };
 

@@ -99,7 +99,7 @@
     callbacks.onTapGround = opts.onTapGround || null;
     callbacks.onMove = opts.onMove || null;
     exitEl = opts.exit || null;
-    playerStyle = opts.playerStyle === 'cyber' ? 'cyber' : 'paper';
+    playerStyle = normalizePlayerStyle(opts.playerStyle);
 
     renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, 2));
@@ -270,8 +270,110 @@
     return g;
   }
 
+  function normalizePlayerStyle(style) {
+    if (style === 'cyber' || style === 'theatre') return style;
+    return 'paper';
+  }
+
+  function buildPlayerMesh() {
+    if (playerStyle === 'cyber') return makeCyberPlayer();
+    if (playerStyle === 'theatre') return makeTheatrePlayer();
+    return makePaperPlayer();
+  }
+
+  function makeTheatrePlayer() {
+    var g = new T.Group();
+    var skin = new T.MeshStandardMaterial({ color: 0xe6c3a1, roughness: 0.85 });
+    var robe = new T.MeshStandardMaterial({ color: 0x34566a, roughness: 0.85 });
+    var vest = new T.MeshStandardMaterial({ color: 0x22211f, roughness: 0.8 });
+    var cream = new T.MeshStandardMaterial({ color: 0xe9dcc3, roughness: 0.9 });
+    var red = new T.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.75, emissive: 0x3a0705, emissiveIntensity: 0.45 });
+    var gold = new T.MeshStandardMaterial({ color: 0xd9b45f, roughness: 0.5, metalness: 0.25 });
+    var black = new T.MeshStandardMaterial({ color: 0x1a1715, roughness: 0.85 });
+
+    var shoeL = new T.Mesh(new T.BoxGeometry(0.15, 0.09, 0.24), black);
+    shoeL.position.set(-0.11, 0.045, 0.03);
+    g.add(shoeL);
+    var shoeR = new T.Mesh(new T.BoxGeometry(0.15, 0.09, 0.24), black);
+    shoeR.position.set(0.11, 0.045, 0.03);
+    g.add(shoeR);
+
+    var skirt = new T.Mesh(new T.CylinderGeometry(0.21, 0.32, 0.58, 12), robe);
+    skirt.position.y = 0.33;
+    g.add(skirt);
+
+    var vestBody = new T.Mesh(new T.CylinderGeometry(0.215, 0.255, 0.34, 12), vest);
+    vestBody.position.y = 0.76;
+    g.add(vestBody);
+    var trim = new T.Mesh(new T.BoxGeometry(0.035, 0.32, 0.02), cream);
+    trim.position.set(0, 0.76, 0.236);
+    g.add(trim);
+    for (var bi = 0; bi < 3; bi++) {
+      var knot = new T.Mesh(new T.BoxGeometry(0.085, 0.022, 0.026), gold);
+      knot.position.set(0, 0.87 - bi * 0.095, 0.244);
+      g.add(knot);
+    }
+
+    var sash = new T.Mesh(new T.CylinderGeometry(0.252, 0.262, 0.09, 12), red);
+    sash.position.y = 0.6;
+    g.add(sash);
+    var tassel = new T.Mesh(new T.BoxGeometry(0.05, 0.32, 0.03), red);
+    tassel.position.set(0.1, 0.45, 0.272);
+    tassel.rotation.z = -0.06;
+    g.add(tassel);
+
+    var armL = new T.Mesh(new T.CylinderGeometry(0.065, 0.09, 0.38, 8), vest);
+    armL.position.set(-0.28, 0.74, 0.02);
+    armL.rotation.z = -0.1;
+    g.add(armL);
+    var armR = new T.Mesh(new T.CylinderGeometry(0.065, 0.09, 0.38, 8), vest);
+    armR.position.set(0.28, 0.74, 0.02);
+    armR.rotation.z = 0.1;
+    g.add(armR);
+    var cuffL = new T.Mesh(new T.CylinderGeometry(0.072, 0.072, 0.05, 8), cream);
+    cuffL.position.set(-0.3, 0.56, 0.02);
+    cuffL.rotation.z = -0.1;
+    g.add(cuffL);
+    var cuffR = new T.Mesh(new T.CylinderGeometry(0.072, 0.072, 0.05, 8), cream);
+    cuffR.position.set(0.3, 0.56, 0.02);
+    cuffR.rotation.z = 0.1;
+    g.add(cuffR);
+    var handL = new T.Mesh(new T.SphereGeometry(0.06, 8, 6), skin);
+    handL.position.set(-0.315, 0.51, 0.03);
+    g.add(handL);
+    var handR = new T.Mesh(new T.SphereGeometry(0.06, 8, 6), skin);
+    handR.position.set(0.315, 0.51, 0.03);
+    g.add(handR);
+
+    var collar = new T.Mesh(new T.CylinderGeometry(0.12, 0.135, 0.08, 10), vest);
+    collar.position.y = 0.95;
+    g.add(collar);
+    var head = new T.Mesh(new T.SphereGeometry(0.175, 14, 12), skin);
+    head.position.y = 1.01;
+    g.add(head);
+    var cap = new T.Mesh(new T.SphereGeometry(0.19, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), black);
+    cap.position.y = 1.045;
+    g.add(cap);
+    var capBand = new T.Mesh(new T.CylinderGeometry(0.19, 0.19, 0.035, 14), gold);
+    capBand.position.y = 1.045;
+    g.add(capBand);
+    var capKnob = new T.Mesh(new T.SphereGeometry(0.045, 10, 8), red);
+    capKnob.position.y = 1.235;
+    g.add(capKnob);
+    var eyeL = new T.Mesh(new T.BoxGeometry(0.045, 0.022, 0.02), black);
+    eyeL.position.set(-0.065, 1.03, 0.161);
+    g.add(eyeL);
+    var eyeR = new T.Mesh(new T.BoxGeometry(0.045, 0.022, 0.02), black);
+    eyeR.position.set(0.065, 1.03, 0.161);
+    g.add(eyeR);
+    var mouth = new T.Mesh(new T.BoxGeometry(0.062, 0.018, 0.02), red);
+    mouth.position.set(0, 0.945, 0.163);
+    g.add(mouth);
+    return g;
+  }
+
   function buildPlayer() {
-    playerMesh = playerStyle === 'cyber' ? makeCyberPlayer() : makePaperPlayer();
+    playerMesh = buildPlayerMesh();
     playerMesh.scale.setScalar(0.95);
     if (!playerShadow) {
       playerShadow = new T.Mesh(
@@ -284,13 +386,13 @@
   }
 
   function setPlayerStyle(style) {
-    style = style === 'cyber' ? 'cyber' : 'paper';
+    style = normalizePlayerStyle(style);
     if (style === playerStyle) return;
     playerStyle = style;
     if (!inited || !scene || !playerMesh) return;
     var attached = playerMesh.parent === scene;
     if (attached) scene.remove(playerMesh);
-    playerMesh = playerStyle === 'cyber' ? makeCyberPlayer() : makePaperPlayer();
+    playerMesh = buildPlayerMesh();
     playerMesh.scale.setScalar(0.95);
     if (attached) {
       playerMesh.position.set(player.x, 0, player.z);
